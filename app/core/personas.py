@@ -8,9 +8,12 @@ from typing import Dict, Any, List
 
 # Hard limit for Vidu prompt text (user/platform constraint for this pipeline).
 VIDU_PROMPT_MAX_CHARS = 2000
-SCENE_DURATION_SEC = 15
-SCENE_COUNT = 4
-EPISODE_DURATION_SEC = SCENE_DURATION_SEC * SCENE_COUNT  # 60s target (40–60 ok)
+# ~10s Vidu clips (API duration 3–16). Five clips → ~55s master after FFmpeg merge.
+# Vidu reference2video allows max 3 audio refs per request — keep ≤3 speakers per clip.
+SCENE_DURATION_SEC = 11
+SCENE_COUNT = 5
+EPISODE_DURATION_SEC = SCENE_DURATION_SEC * SCENE_COUNT  # 55s target
+MAX_VIDU_SOUNDS = 3
 
 STYLE_SHORT = (
     "2D adult satirical cartoon series CRASH OUT, bold black outlines, flat cel-shading, "

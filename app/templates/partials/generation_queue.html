@@ -3,7 +3,8 @@
         <h3>Generation queue</h3>
     </div>
     <div class="inline-form" style="margin-bottom:0.75rem">
-        {% for sid in [1,2,3,4] %}
+        {% set scene_ids = (ep.script.scenes | map(attribute='scene_id') | list) if ep and ep.script and ep.script.scenes else [1,2,3,4,5] %}
+        {% for sid in scene_ids %}
         <button class="btn btn-sm btn-ghost" type="button"
                 hx-post="/ui/jobs/enqueue/{{ sid }}"
                 hx-target="#workspace" hx-swap="outerHTML" hx-indicator="#busy">Queue S{{ sid }}</button>

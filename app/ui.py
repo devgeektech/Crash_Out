@@ -94,8 +94,21 @@ def _static_cache_bust() -> str:
         return "1"
 
 
+_SHELL_STATS_TTL_SEC = 20.0
+_shell_stats_cache: Dict[str, Any] = {
+    "credits": None,
+    "credits_at": 0.0,
+    "unread": {},  # user_id -> (count, built_at)
+    "hitl": {},  # user_id -> (count, built_at)
+}
+
+
 def _get_total_credits_used() -> float:
     """Calculate cumulative credits consumed across all episodes."""
+    now = time.time()
+    cached = _shell_stats_cache.get("credits")
+    if cached is not None and (now - float(_shell_stats_cache.get("credits_at") or 0)) < _SHELL_STATS_TTL_SEC:
+        return float(cached)
     try:
         from app.state import state_manager
         from app.studio.generation import cost_summary
@@ -103,27 +116,46 @@ def _get_total_credits_used() -> float:
         total = 0.0
         for ep in state_manager.episodes.values():
             total += float(cost_summary(ep).get("total_credits") or 0.0)
-        return round(total, 1)
+        total = round(total, 1)
     except Exception:
-        return 0.0
+        total = 0.0
+    _shell_stats_cache["credits"] = total
+    _shell_stats_cache["credits_at"] = now
+    return total
 
 
 def _get_pending_hitl_count(user_id: Optional[int] = None) -> int:
     """Count episodes currently requiring human-in-the-loop sign-off."""
+    key = int(user_id) if user_id is not None else 0
+    now = time.time()
+    hitl_cache = _shell_stats_cache["hitl"]
+    cached = hitl_cache.get(key)
+    if cached and (now - float(cached[1])) < _SHELL_STATS_TTL_SEC:
+        return int(cached[0])
     try:
         from app.agents.agent_m_orchestrator import orchestrator
-        return len(orchestrator.get_pending_hitl_assignments(user_id=user_id))
+        count = len(orchestrator.get_pending_hitl_assignments(user_id=user_id))
     except Exception:
-        return 0
+        count = 0
+    hitl_cache[key] = (count, now)
+    return count
 
 
 def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     """Count unread push/system notifications."""
+    key = int(user_id) if user_id is not None else 0
+    now = time.time()
+    unread_cache = _shell_stats_cache["unread"]
+    cached = unread_cache.get(key)
+    if cached and (now - float(cached[1])) < _SHELL_STATS_TTL_SEC:
+        return int(cached[0])
     try:
         from app.infra.notifications import get_unread_notifications_count
-        return get_unread_notifications_count(user_id)
+        count = get_unread_notifications_count(user_id)
     except Exception:
-        return 0
+        count = 0
+    unread_cache[key] = (count, now)
+    return count
 
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
@@ -243,7 +275,7 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
                     "scene_id": sid,
                     "title": sc.get("title") or f"Clip {sid}",
                     "time_range": sc.get("time_range") or "",
-                    "duration_sec": sc.get("duration_sec") or sv.get("duration_sec") or 15,
+                    "duration_sec": sc.get("duration_sec") or sv.get("duration_sec") or 11,
                     "latency_sec": sv.get("latency_sec"),
                     "vidu_mode": sv.get("vidu_mode"),
                     "credits": scene_credits,
@@ -253,7 +285,7 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
             )
     else:
         # Record / legacy episodes may have renders without a script package.
-        for sid in sorted(by_id.keys()) or [1, 2, 3, 4]:
+        for sid in sorted(by_id.keys()) or [1, 2, 3, 4, 5]:
             sv = by_id.get(sid) or {}
             media = _resolve_scene_playable(ep, sid, sv)
             scene_credits = float(by_scene_credits.get(str(sid), 0.0))
@@ -262,7 +294,7 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
                     "scene_id": sid,
                     "title": sv.get("title") or f"Clip {sid}",
                     "time_range": sv.get("time_range") or "",
-                    "duration_sec": sv.get("duration_sec") or 15,
+                    "duration_sec": sv.get("duration_sec") or 11,
                     "latency_sec": sv.get("latency_sec"),
                     "vidu_mode": sv.get("vidu_mode"),
                     "credits": scene_credits,
@@ -331,9 +363,10 @@ FAMILY = [
 
 SCENE_BOUNDS = [
     {"id": 1, "start": 0, "label": "Scene 1"},
-    {"id": 2, "start": 8, "label": "Scene 2"},
+    {"id": 2, "start": 11, "label": "Scene 2"},
     {"id": 3, "start": 22, "label": "Scene 3"},
-    {"id": 4, "start": 38, "label": "Scene 4"},
+    {"id": 4, "start": 33, "label": "Scene 4"},
+    {"id": 5, "start": 44, "label": "Scene 5"},
 ]
 
 
@@ -352,18 +385,19 @@ def _ensure_episode(user_id: Optional[int] = None) -> Episode:
 
 
 def _platform_status() -> Dict[str, Any]:
-    from app.engines.factory import engine_display_name, get_video_engine, video_engine_mode
+    """Local engine badge for shell context — never network-probe on navigation."""
+    from app.engines.factory import engine_display_name, video_engine_mode
 
-    engine = get_video_engine()
-    status = engine.test_connection()
+    has_key = bool(config.vidu_api_key)
     return {
         "video_engine": video_engine_mode(),
         "engine_name": engine_display_name(),
         "vidu_model": config.vidu_model,
         "vidu_reference_model": config.vidu_reference_model,
-        "vidu_has_key": bool(config.vidu_api_key),
-        "vidu_connected": bool(status.get("connected")),
-        "vidu_authenticated": bool(status.get("authenticated")),
+        "vidu_has_key": has_key,
+        # Shell assumes key presence ≈ ready; Settings can still run a live probe.
+        "vidu_connected": has_key or video_engine_mode() == "mock",
+        "vidu_authenticated": has_key or video_engine_mode() == "mock",
         "vidu_resolution": config.vidu_resolution,
         "vidu_email": config.vidu_email,
     }
@@ -497,7 +531,8 @@ def _episode_has_local_renders(ep: Episode) -> bool:
     title = getattr(ep, "title", None)
     if find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title)):
         return True
-    for sid in range(1, 5):
+    from app.config import config as _cfg
+    for sid in range(1, int(_cfg.total_scenes) + 1):
         if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
             return True
     if ep.merged_video_url or ep.scenes_merged or (ep.scene_videos or []):
@@ -521,7 +556,8 @@ def _episode_render_score(ep: Episode) -> float:
     if ep.scenes_merged or ep.merged_video_url:
         score += 100
     score += len(ep.scene_videos or []) * 10
-    for sid in range(1, 5):
+    from app.config import config as _cfg
+    for sid in range(1, int(_cfg.total_scenes) + 1):
         if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
             score += 15
     # Prefer mid-pipeline progress (script approved) over a fresh Gate 1 shell.
@@ -550,7 +586,8 @@ def _attach_local_renders(ep: Episode) -> bool:
             continue
 
     folder = getattr(ep, "output_folder", None) or ensure_episode_output_folder(ep)
-    for sid in range(1, 5):
+    from app.config import config as _cfg
+    for sid in range(1, int(_cfg.total_scenes) + 1):
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=ep.title)
         )
@@ -997,6 +1034,7 @@ def build_context(
         "user": get_current_user(request),
         "pending_hitl_count": _get_pending_hitl_count(user_id),
         "unread_notifications_count": _get_unread_notifications_count(user_id),
+        "total_credits_used": _get_total_credits_used(),
         "ep": ep,
         "viewing_stage": stage,
         "show_completed": show_completed,
@@ -1093,6 +1131,7 @@ def _shell_context(request: Request, page: str, **extra: Any) -> Dict[str, Any]:
         "page": page,
         "pending_hitl_count": _get_pending_hitl_count(user_id),
         "unread_notifications_count": _get_unread_notifications_count(user_id),
+        "total_credits_used": _get_total_credits_used(),
         "platform": _platform_status(),
         "toast": extra.pop("toast", None),
         "toast_kind": extra.pop("toast_kind", "info"),
@@ -1248,7 +1287,8 @@ async def ui_agent_m_page(
         return RedirectResponse(url="/login?next=/agent-m", status_code=303)
 
     user_id = user.id if user else None
-    telemetry = await orchestrator.get_temporal_telemetry()
+    # First paint must not wait on Temporal gRPC — HTMX refreshes telemetry on load.
+    telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
@@ -2961,67 +3001,73 @@ def ui_save_script_scene(
     if not scene:
         return HTMLResponse('<span class="badge badge-warn">Scene not found</span>', status_code=404)
 
-    from app.core.prompts import format_vidu_prompt
+    from app.core.prompts import (
+        build_scene_prompt,
+        format_vidu_prompt,
+        merge_dialogue_preserve_staging,
+        parse_vidu_prompt_fields,
+        prompt_char_count,
+    )
     clean_prompt = format_vidu_prompt(source_prompt.strip())
     scene["source_prompt"] = clean_prompt
     scene["vidu_prompt"] = clean_prompt
     scene["vidu_prompt_chars"] = len(clean_prompt)
 
-    # Bidirectional sync: Parse dialogue, action, camera, and sfx from prompt text
-    import re
-    diag_match = re.search(r'Dialogue:\s*(.*?)(?=(?:\n\s*|(?<!\[)\s+)SFX\s*:|$)', clean_prompt, re.DOTALL | re.IGNORECASE)
-    if diag_match:
-        pattern = re.compile(
-            r'(?:\[(?:Camera|Shot|Angle)?\s*:?\s*(?P<camera>[^\]]+)\]\s*)?'
-            r'(?P<character>[A-Za-z0-9_-]+)\s*:\s*'
-            r'(?:\((?P<staging>[^)]+)\)\s*)?'
-            r'["\u201c](?P<text>[^"\u201d]+)["\u201d]'
-            r'(?:\s*\[(?:SFX|Sound)\s*:\s*(?P<sfx>[^\]]+)\])?',
-            re.DOTALL | re.IGNORECASE
+    # Top prompt drives speakers/lines; preserve voice/camera/gesture if prompt omitted them.
+    fields = parse_vidu_prompt_fields(clean_prompt)
+    previous_dialogue = list(scene.get("dialogue") or [])
+    scene["dialogue"] = merge_dialogue_preserve_staging(
+        list(fields.get("dialogue") or []),
+        previous_dialogue,
+    )
+    scene["characters"] = list(fields.get("characters") or []) or [
+        str(d.get("character") or "").lower()
+        for d in scene["dialogue"]
+        if d.get("character")
+    ]
+    if fields.get("scene_action"):
+        scene["scene_action"] = fields["scene_action"]
+    if fields.get("camera_cue"):
+        scene["camera_cue"] = fields["camera_cue"]
+    if fields.get("sfx"):
+        scene["sfx"] = fields["sfx"]
+
+    # Re-embed full staging into the Vidu prompt so cards + prompt stay aligned.
+    enriched = build_scene_prompt(scene, prefer_source=False)
+    scene["source_prompt"] = enriched
+    scene["vidu_prompt"] = enriched
+    scene["vidu_prompt_chars"] = prompt_char_count(enriched)
+
+    # Keep flat dialogue_lines aligned for this scene.
+    script = ep.script or {}
+    sid = int(scene.get("scene_id") or scene_id)
+    other_lines = [
+        ln for ln in (script.get("dialogue_lines") or [])
+        if int(ln.get("scene_id") or 0) != sid
+    ]
+    rebuilt = []
+    for i, d in enumerate(scene.get("dialogue") or [], start=1):
+        rebuilt.append(
+            {
+                "index": i,
+                "line_id": f"scene{sid}_line_{i}",
+                "scene_id": sid,
+                "character": str(d.get("character") or "gary").lower(),
+                "text": str(d.get("text") or "").strip(),
+                "camera_cue": d.get("camera_cue") or "",
+                "voice_tag": d.get("voice_tag") or "",
+                "emotion": d.get("voice_tag") or "",
+                "action": d.get("action") or "",
+                "vidu_action": d.get("action") or "",
+                "sfx": d.get("sfx") or "",
+            }
         )
-        matches = list(pattern.finditer(diag_match.group(1)))
-        if matches:
-            old_dialogue = scene.get("dialogue") or []
-            new_dialogue = []
-            for idx, m in enumerate(matches):
-                p_char = m.group("character").strip()
-                if p_char.lower() in ("dialogue", "camera", "action", "sfx", "native", "scene"):
-                    continue
-                p_text = (m.group("text") or "").strip()
-                p_cam = (m.group("camera") or "").strip()
-                p_staging = (m.group("staging") or "").strip()
-                p_sfx = (m.group("sfx") or "").strip()
-
-                existing = old_dialogue[idx] if idx < len(old_dialogue) else {}
-                entry = dict(existing)
-                entry["character"] = p_char.lower()
-                entry["text"] = p_text
-                if p_cam:
-                    entry["camera_cue"] = p_cam
-                if p_sfx:
-                    entry["sfx"] = p_sfx
-                if p_staging:
-                    parts = [p.strip() for p in p_staging.split(",") if p.strip()]
-                    if len(parts) >= 2:
-                        entry["voice_tag"] = parts[0]
-                        entry["action"] = ", ".join(parts[1:])
-                    else:
-                        entry["action"] = parts[0]
-                new_dialogue.append(entry)
-            if new_dialogue:
-                scene["dialogue"] = new_dialogue
-
-    act_match = re.search(r'Action:\s*(.*?)(?=\n\s*Camera:|\s+Camera:|\n\s*Native|\s+Native|\n\s*Dialogue:|\s+Dialogue:|$)', clean_prompt, re.DOTALL | re.IGNORECASE)
-    if act_match:
-        scene["scene_action"] = act_match.group(1).strip()
-
-    cam_match = re.search(r'Camera:\s*(.*?)(?=\n\s*Native|\s+Native|\n\s*Dialogue:|\s+Dialogue:|$)', clean_prompt, re.DOTALL | re.IGNORECASE)
-    if cam_match:
-        scene["camera_cue"] = cam_match.group(1).strip()
-
-    sfx_match = re.search(r'SFX:\s*(.*?)$', clean_prompt, re.DOTALL | re.IGNORECASE)
-    if sfx_match:
-        scene["sfx"] = sfx_match.group(1).strip()
+    merged = other_lines + rebuilt
+    for i, ln in enumerate(merged, start=1):
+        ln["index"] = i
+        ln["line_id"] = ln.get("line_id") or f"line_{i}"
+    script["dialogue_lines"] = merged
+    ep.script = script
 
     fname = scene.get("source_prompt_file")
     if fname:
@@ -3049,7 +3095,7 @@ def ui_save_script_scene(
         "partials/script_scene_block.html",
         viewing_stage=2,
         script_scene=scene_id,
-        toast="Scene saved & synchronized",
+        toast="Dialogue Review updated from Vidu prompt",
         toast_kind="ok",
     )
 
@@ -4192,9 +4238,9 @@ def ui_script_line_save(
     lines[line_index]["character"] = (character or "gary").lower().strip()
     scene["dialogue"] = lines
 
-    # Synchronize Vidu prompt text automatically
+    # Rebuild Vidu prompt from structured dialogue (keep Name + voice bindings).
     from app.core.prompts import build_scene_prompt, prompt_char_count
-    new_prompt = build_scene_prompt(scene)
+    new_prompt = build_scene_prompt(scene, prefer_source=False)
     scene["source_prompt"] = new_prompt
     scene["vidu_prompt"] = new_prompt
     scene["vidu_prompt_chars"] = prompt_char_count(new_prompt)

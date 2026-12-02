@@ -440,7 +440,7 @@ def _scene_result_payload(sc: Dict[str, Any], res) -> Dict[str, Any]:
         "scene_id": sc_id,
         "title": sc.get("title", f"Scene {sc_id}"),
         "time_range": sc.get("time_range", "00:00 - 00:15"),
-        "duration_sec": res.metadata.get("duration_sec", 15),
+        "duration_sec": res.metadata.get("duration_sec", 11),
         "primary_character": sc.get("primary_character", "gary"),
         "video_url": res.video_url,
         "local_path": res.local_path,
@@ -492,7 +492,7 @@ def render_all_episode_scenes(ep: Episode) -> List[Dict[str, Any]]:
         prompt_chars = sc.get("vidu_prompt_chars") or len(prompt)
         orchestrator.log(
             ep.id,
-            f"Queued Scene {sc_id}/4: '{sc.get('title')}' | prompt {prompt_chars}/2000 chars",
+            f"Queued Scene {sc_id}/{len(scenes)}: '{sc.get('title')}' | prompt {prompt_chars}/2000 chars",
         )
     state_manager.save()
 
@@ -631,7 +631,7 @@ def approve_gateway_2(payload: Dict[str, Any] = Body(...)):
     state_manager.save()
     orchestrator.log(
         ep.id,
-        f"Gateway 2 approved: generating 4 scenes via {engine_display_name()}...",
+        f"Gateway 2 approved: generating scenes via {engine_display_name()}...",
     )
 
     render_all_episode_scenes(ep)
@@ -699,7 +699,7 @@ def generate_single_scene(payload: Dict[str, Any] = Body(...)):
         if sc_info.get("scene_id") == scene_id:
             sc_info["video_url"] = res.video_url
             sc_info["local_path"] = res.local_path
-            sc_info["duration_sec"] = res.metadata.get("duration_sec", 15)
+            sc_info["duration_sec"] = res.metadata.get("duration_sec", 11)
             sc_info["latency_sec"] = res.latency_sec
             sc_info["job_id"] = res.job_id
             sc_info["vidu_mode"] = res.metadata.get("mode")

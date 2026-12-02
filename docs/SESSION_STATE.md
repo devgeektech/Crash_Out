@@ -7,6 +7,162 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-02 — Live pull master (`54.166.201.137`)
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `origin/master` `7a42389` → `13b59f3` (Merge branch `users/sushil/30Nov`).
+- Restarted `crashout.service` (`active`).
+- Set prod `.env` `TEMPORAL_CONNECT_TIMEOUT_SEC=8`; restarted service; `/login` HTTP 200 (local + public).
+
+### 2026-12-02 — Fix slow sidebar / Today's research navigation
+
+Completed:
+- Root cause: every authenticated request re-ran Postgres migrations (`ensure_auth_ready` → `init_db`), Agent M blocked on Temporal gRPC, and Today's research rebuilt presence/embeddings (~1–10s) on each hop.
+- `init_db()` now short-circuits after first success; credential apply is TTL-cached per user.
+- Agent M first paint uses offline/cached Temporal stub; HTMX loads live telemetry on `load` + every 15s; Temporal connect capped at 2s.
+- Research board (group + score + top viral) cached 45s so filter/toggle/nav reuse is ~25ms.
+- Shell `_platform_status()` no longer network-probes Vidu on every page.
+- Sidebar chrome (HITL badge, unread bell, credits) uses context + short TTL cache instead of re-querying on every render.
+
+Files: `app/db.py`, `app/auth/users.py`, `app/auth/middleware.py`, `app/auth/routes.py`, `app/infra/temporal.py`, `app/agents/agent_m_orchestrator.py`, `app/ui.py`, `app/trends/research_ui.py`, `app/templates/agent_m.html`, `app/templates/base.html`
+
+### 2026-12-01 — Free dialogue; keep ≤3 voices/clip only
+
+Completed:
+- Removed Agent 1 soft caps (2–3 turns / 5–9 words / 14–22 words per scene).
+- Dialogue is free natural banter; same speaker may have multiple lines.
+- Hard Vidu rule unchanged: ≤3 unique speaking character voices per clip (`MAX_VIDU_SOUNDS`).
+- Script QA no longer enforces a 2–3-turns density quota (floor = 1 line/scene average).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-01 — Dialogue Review keeps full card pattern on Sync
+
+Completed:
+- Sync still takes speakers/lines from the top Vidu prompt.
+- Missing voice tag / camera / gesture are **preserved** from the previous Dialogue Review row.
+- Prompt is re-built with those cues re-embedded so cards match the rich pattern (voice + camera + gesture + SFX).
+
+Files: `app/core/prompts.py`, `app/ui.py`, `app/core/__init__.py`
+
+### 2026-12-01 — Dialogue Review dynamic from Vidu clip prompt
+
+Completed:
+- Sync Screenplay / save rebuilds Dialogue Review cards from the top Vidu prompt (speakers, lines, camera, gesture/voice, SFX).
+- Parser supports `Name: [@reference_image_n] uses [reference_audio_n] (staging) "…"`.
+- Extra bottom-only turns are dropped so cards match the clip prompt.
+
+Files: `app/core/prompts.py`, `app/ui.py`, `app/core/__init__.py`, `app/templates/partials/script_scene_block.html`
+
+### 2026-12-01 — Fix Vidu prompt `Says:` mangling + keep voice bindings
+
+Completed:
+- Dialogue lines now keep **Name + camera + staging + `[@reference_image_n] uses [reference_audio_n]`**.
+- `format_vidu_prompt` no longer mis-parses `says` as the speaker; repairs bare `Says:` using Match bindings.
+- Dialogue-line sync rebuilds from structured script (`prefer_source=False`).
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/ui.py`
+
+### 2026-11-30 — Scriptwriter clip tabs stay on one row
+
+Completed:
+- `.scene-tabs` switched from 4-column grid to flex `nowrap` so Clip 1–5 stay on a single row (horizontal scroll on narrow screens).
+
+Files: `app/static/css/app.css`, `app/templates/partials/script_scene_block.html`
+
+### 2026-11-30 — ~10s Vidu clips + character voice `sounds` (max 3)
+
+Completed:
+- Episode layout: **5 × ~11s** clips → **~55s** FFmpeg master (merge path unchanged).
+- Agent 1 writes ~10s scenes, caps **≤3 speakers/clip**, Scriptwriter tabs show `duration_sec` (~11s).
+- Vidu `reference2video` now sends `sounds[]` from `characters/*_voice_sample.mp3` (admin uploads).
+- Prompts bind `[@reference_image_n]` + `[reference_audio_n]` so each speaker uses the matching voice sample.
+- Script QA expects 5 scenes, 50–60s, and enforces the 3-speaker voice cap.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/engines/vidu_engine.py`, `app/engines/benchmark.py`, `app/ui.py`, `app/main.py`, `app/infra/temporal.py`, templates (`stage_2`, `script_scene_block`, `generation_queue`, …), `AGENTS.md`
+
+### 2026-11-27 — Live pull master (`54.166.201.137`)
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `origin/master` `b1d8deb` → `7a42389` (Merge branch `users/vikas-Agent2`).
+- Restarted `crashout.service` (`active`); local `/login` HTTP 200.
+
+### 2026-11-27 — Social proof chips show platform name only
+
+Completed:
+- List social tags no longer append volume numbers (`TikTok 87` → `TikTok`).
+
+Files: `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-11-27 — Unify Joint score + fix list ranking
+
+Completed:
+- **Joint** and **cross_social** are now the same unified board number (Media×Social → `0.5M+0.5S+8`; social-only → social heat).
+- List / ring / breakdown use **Joint** only (removed duplicate Cross-social cell).
+- Top 10 is re-sorted by that joint score so rank order matches the number shown.
+
+Files: `app/trends/research_ui.py`, `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-11-27 — Clean Top-10 trending board finalize
+
+Completed:
+- Final Top 10 is a **clean trending topics** list: junk/gaming-only titles filtered, near-duplicate headlines collapsed, one story per theme, ranked by `trending_board_quality` (cross-social + media + news YT bonuses).
+- Scrape path can stay social-first; last-mile `finalize_clean_trending_board` owns list quality.
+
+Files: `app/trends/research_ui.py`
+
+### 2026-11-27 — YouTube News/Entertainment priority + mainstream bridge
+
+Completed:
+- YouTube trending order is **News (25) → Entertainment (24) → Gaming (20)** with higher pull/score for News/Entertainment and a thin Gaming cap.
+- After Layer B, top YouTube News/Entertainment titles seed Google News RSS **Layer A bridges** so viral YT can attach to mainstream coverage.
+
+Files: `app/trends/sources_b.py`, `app/trends/sources_a.py`, `app/trends/sources.py`
+
+### 2026-11-27 — Remove Layer C completely
+
+Completed:
+- Deleted `app/trends/sources_c.py`; ingest is **B → A only**.
+- Pipeline / cluster / friction / research_ui no longer count or collect Layer C; legacy `C` rows are filtered out on ingest.
+- Docs updated (`AGENTS.md`, `AGENT0_API_REQUIREMENTS.md`).
+
+Files: `app/trends/sources.py`, `app/trends/pipeline.py`, `app/trends/cluster.py`, `app/trends/friction.py`, `app/trends/research_ui.py`, `app/agents/agent_0_trend_ingest.py`, `AGENTS.md`, `docs/AGENT0_API_REQUIREMENTS.md`
+
+### 2026-11-27 — Social-first scrape + cross-social Top 10
+
+Completed:
+- Ingest order is now **B → A → C** (youth/social first, then mainstream); soft web-fill prefers Layer B queries.
+- Layer B: YouTube categories first; Reddit core + up to 5 dynamic subs (PRAW popular or day-rotated pool); Gen Z slang follow-up RSS from today’s youth/KYM phrases.
+- Top 10 board ranks by new **`cross_social_score`** (multi-platform Layer B heat). Prefer 2+ social families; pad with strong single-platform social — not media-only. Media/Social/Joint still shown on detail.
+- Research UI meta/list/ring captions switched to cross-social; breakdown adds Cross-social value.
+
+Files: `app/trends/sources.py`, `app/trends/sources_b.py`, `app/trends/research_ui.py`, `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-11-27 — Story Match uses embeddings (heuristic fallback)
+
+Completed:
+- Trend Research Story Match (outlet bars, `avg_match`, Media/Social alone scores, A↔B soft attach) now prefers **OpenAI `text-embedding-3-small` cosine** (`0.90×cosine% + 0.10×time`), batched per topic with a process-local text cache.
+- Lexical S/E/C/T formula kept as fallback when `OPENAI_API_KEY` is missing or the embed API fails.
+- Soft Mainstream↔Social attach threshold for embedding mode: cosine×100 ≥ **58** (aligned with cluster similarity).
+
+Files: `app/trends/research_ui.py`
+
+### 2026-11-27 — Trend board: Media×Social joint ≥ 75
+
+Completed:
+- Top viral list now **Media × Social only**, preferring `joint_score >= 75`.
+- If under 10, fills with other cross-checked topics below the floor — never pads with single-stream agenda/social-only rows.
+- Research meta + empty state explain the policy (`MIN_JOINT_BOARD_SCORE`).
+
+Files: `app/trends/research_ui.py`, `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-11-26 — Merged master into branches + live pull
+
+Completed:
+- Merged `master` (`b1d8deb`) into `dev`, `users/vikas/login-setup`, `users/vikas/ui-updates`, `users/sushil/ui_updates` (fast-forward) and `users/vikas/Agent0` (merge commit; conflicts resolved favoring master).
+- Pushed all updated branches to `origin`.
+- Live EC2 (`54.166.201.137` / `/var/www/Crash_Out`): fast-forward `da23bbc` → `b1d8deb`, restarted `crashout.service` (`active`), `/login` HTTP 200.
+
 ### 2026-11-26 — Sensitive topic confirm uses themed in-app dialog
 
 Completed:

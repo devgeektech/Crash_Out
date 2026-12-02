@@ -23,7 +23,8 @@ def _episode_folder(ep: Episode) -> str:
 def list_downloadable_assets(ep: Episode) -> List[Dict[str, Any]]:
     folder = _episode_folder(ep)
     assets = []
-    for sid in range(1, 5):
+    from app.config import config as _cfg
+    for sid in range(1, int(_cfg.total_scenes) + 1):
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=ep.output_folder, title=ep.title)
         )
