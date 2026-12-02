@@ -7,6 +7,13 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-02 — Live pull master (`54.166.201.137`)
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `origin/master` `7a42389` → `13b59f3` (Merge branch `users/sushil/30Nov`).
+- Restarted `crashout.service` (`active`).
+- Set prod `.env` `TEMPORAL_CONNECT_TIMEOUT_SEC=8`; restarted service; `/login` HTTP 200 (local + public).
+
 ### 2026-12-02 — Fix slow sidebar / Today's research navigation
 
 Completed:
