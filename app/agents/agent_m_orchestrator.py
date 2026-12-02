@@ -28,7 +28,7 @@ GATEWAY_METADATA = {
         "title": "Gate 2: Script & Merch Trigger Review",
         "agent": "Agent 1 (Scriptwriter & Punchline Architect)",
         "stage": 2,
-        "description": "4-scene dialogue script (40–60s) with Gary, Linda, Chris, and Chloe plus satirical merch punchline trigger awaiting sign-off.",
+        "description": "5-clip dialogue script (~10s each, ~55s total) with character voice refs (≤3/clip) plus satirical merch punchline trigger awaiting sign-off.",
         "badge_color": "#7c3aed",
         "badge_bg": "#f5f3ff",
         "action_label": "Review Script",
@@ -117,25 +117,31 @@ class AgentMOrchestrator:
         return True, "Pitch QA Passed: Complete premise and cultural hook."
 
     def validate_script_qa(self, script_data: Dict[str, Any]) -> Tuple[bool, str]:
-        """Validate 4 equal scenes, 40–60s total, merch trigger, and prompt budget."""
+        """Validate ~5 × ~10s scenes totaling ~55s, merch trigger, voice-cap, prompt budget."""
         if not script_data:
             return False, "Script data is empty."
 
+        from app.core.personas import MAX_VIDU_SOUNDS, SCENE_COUNT
+
         lines = script_data.get("dialogue_lines", [])
-        if len(lines) < 10:
+        # Soft floor only — no per-scene turn/word quota. Voice uniqueness is the hard Vidu cap.
+        min_lines = SCENE_COUNT
+        if len(lines) < min_lines:
             return False, (
-                f"Script QA Failed: Low dialogue density. Expected at least 10 dialogue lines across the episode "
-                f"(2–4 well-paced turns per scene), got only {len(lines)}."
+                f"Script QA Failed: Too few spoken lines. Expected at least {min_lines} dialogue lines "
+                f"across the episode (≈1+ per scene), got only {len(lines)}."
             )
 
         scenes = script_data.get("scenes", []) or []
-        if len(scenes) != 4:
-            return False, f"Script QA Failed: Expected exactly 4 scenes, got {len(scenes)}."
+        if len(scenes) != SCENE_COUNT:
+            return False, (
+                f"Script QA Failed: Expected exactly {SCENE_COUNT} scenes, got {len(scenes)}."
+            )
 
         est_duration = script_data.get("estimated_duration_sec", 0)
-        if est_duration < 55 or est_duration > 60:
+        if est_duration < 50 or est_duration > 60:
             return False, (
-                f"Script QA Failed: Duration {est_duration}s out of target 56–58s bounds."
+                f"Script QA Failed: Duration {est_duration}s out of target 50–60s bounds (~55s)."
             )
 
         merch_trigger = script_data.get("merch_punchline_trigger")
@@ -159,9 +165,19 @@ class AgentMOrchestrator:
                     f"Script QA Failed: Scene {sc.get('scene_id')} prompt is {chars} chars "
                     f"(Vidu limit 2000)."
                 )
+            speakers = {
+                str(d.get("character") or "").lower().strip()
+                for d in (sc.get("dialogue") or [])
+                if d.get("character")
+            }
+            if len(speakers) > MAX_VIDU_SOUNDS:
+                return False, (
+                    f"Script QA Failed: Scene {sc.get('scene_id')} has {len(speakers)} speakers "
+                    f"(Vidu max {MAX_VIDU_SOUNDS} voice refs per clip)."
+                )
 
         return True, (
-            f"Script QA Passed: 4 scenes, {len(lines)} lines, {est_duration}s, "
+            f"Script QA Passed: {SCENE_COUNT} scenes, {len(lines)} lines, {est_duration}s, "
             f"prompt budget OK, merch trigger verified."
         )
 
@@ -358,7 +374,7 @@ class AgentMOrchestrator:
                     summary = getattr(ep, "merch_punchline", None) or "4-Scene dialogue script & merch punchline"
                 elif gw == 3:
                     scenes = getattr(ep, "scene_videos", None) or []
-                    summary = f"4 scenes ({len(scenes)} rendered) - Master vertical 9:16 video"
+                    summary = f"{len(scenes)} clips rendered - Master vertical 9:16 video (~55s)"
                 elif gw == 4:
                     summary = "Social packaging (YouTube Shorts/TikTok/IG) & Shopify merch mockup"
                 elif gw == 5:
@@ -515,14 +531,13 @@ class AgentMOrchestrator:
         # Sort newest first
         return sorted(incidents, key=lambda x: -float(x.get("timestamp") or 0))[:limit]
 
-    async def get_temporal_telemetry(self) -> Dict[str, Any]:
-        """Query real-time Temporal server connection, schedules, and active workflows."""
-        from app.infra.temporal import (
-            get_temporal_client,
-            TEMPORAL_HOST,
-            TEMPORAL_NAMESPACE,
-            TEMPORAL_TASK_QUEUE,
-        )
+    _telemetry_cache: Dict[str, Any] = {"data": None, "built_at": 0.0}
+    _TELEMETRY_TTL_SEC = 12.0
+
+    @staticmethod
+    def offline_temporal_telemetry(*, mode: str = "Connecting…") -> Dict[str, Any]:
+        """Non-blocking Temporal stub so Agent M first paint never waits on gRPC."""
+        from app.infra.temporal import TEMPORAL_HOST, TEMPORAL_NAMESPACE, TEMPORAL_TASK_QUEUE
 
         display_host = os.getenv("TEMPORAL_DISPLAY_HOST", "").strip()
         if not display_host:
@@ -530,14 +545,13 @@ class AgentMOrchestrator:
                 display_host = "admin.crashout.tv (Port 7233)"
             else:
                 display_host = TEMPORAL_HOST
-
-        telemetry = {
+        return {
             "host": display_host,
             "raw_host": TEMPORAL_HOST,
             "namespace": TEMPORAL_NAMESPACE,
             "task_queue": TEMPORAL_TASK_QUEUE,
             "connected": False,
-            "mode": "Temporal Distributed Cluster",
+            "mode": mode,
             "schedule": {
                 "id": "agent0-daily-6am-est",
                 "cron": "Daily at 06:00 AM EST (America/New_York)",
@@ -547,6 +561,32 @@ class AgentMOrchestrator:
             },
             "active_workflows": [],
         }
+
+    def peek_temporal_telemetry(self) -> Optional[Dict[str, Any]]:
+        """Return cached telemetry only — never opens a Temporal connection."""
+        cached = self._telemetry_cache.get("data")
+        built_at = float(self._telemetry_cache.get("built_at") or 0)
+        if cached is None:
+            return None
+        if (time.time() - built_at) > self._TELEMETRY_TTL_SEC * 3:
+            return None
+        return dict(cached)
+
+    async def get_temporal_telemetry(self, *, force: bool = False) -> Dict[str, Any]:
+        """Query real-time Temporal server connection, schedules, and active workflows."""
+        now = time.time()
+        cached = self._telemetry_cache.get("data")
+        built_at = float(self._telemetry_cache.get("built_at") or 0)
+        if (
+            not force
+            and cached is not None
+            and (now - built_at) < self._TELEMETRY_TTL_SEC
+        ):
+            return dict(cached)
+
+        from app.infra.temporal import get_temporal_client
+
+        telemetry = self.offline_temporal_telemetry(mode="Temporal Distributed Cluster")
 
         try:
             client = await get_temporal_client()
@@ -615,6 +655,8 @@ class AgentMOrchestrator:
             telemetry["connected"] = False
             telemetry["mode"] = f"Local Fallback ({exc})"
 
+        self._telemetry_cache["data"] = dict(telemetry)
+        self._telemetry_cache["built_at"] = time.time()
         return telemetry
 
     def get_orchestration_overview(
@@ -709,7 +751,7 @@ class AgentMOrchestrator:
                 "status": "IN REVIEW" if pending_gate_2 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_2 > 0 else "#8b5cf6",
                 "cadence": "On-Demand (Per Pitch Approval)",
-                "description": "Generates 4-scene tight dialogue scripts with character prompt budgets and merch triggers.",
+                "description": "Generates 5×~10s dialogue scripts with ≤3 voice refs per clip, prompt budgets, and merch triggers.",
                 "metrics": f"{authored_scripts} scripts authored · {pending_gate_2} awaiting Gate 2 review",
             },
             {
@@ -1126,7 +1168,7 @@ class AgentMOrchestrator:
                     "final_status": "Success",
                     "status_badge_bg": "#e7f2ec",
                     "status_badge_color": "#166534",
-                    "details": f"Authored 4 scenes with character prompt budgets; punchline: '{ep.merch_punchline or 'Verified'}'",
+                    "details": f"Authored ~10s clips with character prompt budgets; punchline: '{ep.merch_punchline or 'Verified'}'",
                 })
 
             # Agents 2 & 3 renders & merge
@@ -1177,7 +1219,7 @@ class AgentMOrchestrator:
                     "final_status": "Success",
                     "status_badge_bg": "#e7f2ec",
                     "status_badge_color": "#166534",
-                    "details": "FFmpeg stitched 4 scenes into 60s seamless master video.",
+                    "details": "FFmpeg stitched ~10s clips into ~55s seamless master video.",
                 })
 
             # Agent 4

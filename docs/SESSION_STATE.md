@@ -7,6 +7,79 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-02 — Fix slow sidebar / Today's research navigation
+
+Completed:
+- Root cause: every authenticated request re-ran Postgres migrations (`ensure_auth_ready` → `init_db`), Agent M blocked on Temporal gRPC, and Today's research rebuilt presence/embeddings (~1–10s) on each hop.
+- `init_db()` now short-circuits after first success; credential apply is TTL-cached per user.
+- Agent M first paint uses offline/cached Temporal stub; HTMX loads live telemetry on `load` + every 15s; Temporal connect capped at 2s.
+- Research board (group + score + top viral) cached 45s so filter/toggle/nav reuse is ~25ms.
+- Shell `_platform_status()` no longer network-probes Vidu on every page.
+- Sidebar chrome (HITL badge, unread bell, credits) uses context + short TTL cache instead of re-querying on every render.
+
+Files: `app/db.py`, `app/auth/users.py`, `app/auth/middleware.py`, `app/auth/routes.py`, `app/infra/temporal.py`, `app/agents/agent_m_orchestrator.py`, `app/ui.py`, `app/trends/research_ui.py`, `app/templates/agent_m.html`, `app/templates/base.html`
+
+### 2026-12-01 — Free dialogue; keep ≤3 voices/clip only
+
+Completed:
+- Removed Agent 1 soft caps (2–3 turns / 5–9 words / 14–22 words per scene).
+- Dialogue is free natural banter; same speaker may have multiple lines.
+- Hard Vidu rule unchanged: ≤3 unique speaking character voices per clip (`MAX_VIDU_SOUNDS`).
+- Script QA no longer enforces a 2–3-turns density quota (floor = 1 line/scene average).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-01 — Dialogue Review keeps full card pattern on Sync
+
+Completed:
+- Sync still takes speakers/lines from the top Vidu prompt.
+- Missing voice tag / camera / gesture are **preserved** from the previous Dialogue Review row.
+- Prompt is re-built with those cues re-embedded so cards match the rich pattern (voice + camera + gesture + SFX).
+
+Files: `app/core/prompts.py`, `app/ui.py`, `app/core/__init__.py`
+
+### 2026-12-01 — Dialogue Review dynamic from Vidu clip prompt
+
+Completed:
+- Sync Screenplay / save rebuilds Dialogue Review cards from the top Vidu prompt (speakers, lines, camera, gesture/voice, SFX).
+- Parser supports `Name: [@reference_image_n] uses [reference_audio_n] (staging) "…"`.
+- Extra bottom-only turns are dropped so cards match the clip prompt.
+
+Files: `app/core/prompts.py`, `app/ui.py`, `app/core/__init__.py`, `app/templates/partials/script_scene_block.html`
+
+### 2026-12-01 — Fix Vidu prompt `Says:` mangling + keep voice bindings
+
+Completed:
+- Dialogue lines now keep **Name + camera + staging + `[@reference_image_n] uses [reference_audio_n]`**.
+- `format_vidu_prompt` no longer mis-parses `says` as the speaker; repairs bare `Says:` using Match bindings.
+- Dialogue-line sync rebuilds from structured script (`prefer_source=False`).
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/ui.py`
+
+### 2026-11-30 — Scriptwriter clip tabs stay on one row
+
+Completed:
+- `.scene-tabs` switched from 4-column grid to flex `nowrap` so Clip 1–5 stay on a single row (horizontal scroll on narrow screens).
+
+Files: `app/static/css/app.css`, `app/templates/partials/script_scene_block.html`
+
+### 2026-11-30 — ~10s Vidu clips + character voice `sounds` (max 3)
+
+Completed:
+- Episode layout: **5 × ~11s** clips → **~55s** FFmpeg master (merge path unchanged).
+- Agent 1 writes ~10s scenes, caps **≤3 speakers/clip**, Scriptwriter tabs show `duration_sec` (~11s).
+- Vidu `reference2video` now sends `sounds[]` from `characters/*_voice_sample.mp3` (admin uploads).
+- Prompts bind `[@reference_image_n]` + `[reference_audio_n]` so each speaker uses the matching voice sample.
+- Script QA expects 5 scenes, 50–60s, and enforces the 3-speaker voice cap.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/engines/vidu_engine.py`, `app/engines/benchmark.py`, `app/ui.py`, `app/main.py`, `app/infra/temporal.py`, templates (`stage_2`, `script_scene_block`, `generation_queue`, …), `AGENTS.md`
+
+### 2026-11-27 — Live pull master (`54.166.201.137`)
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `origin/master` `b1d8deb` → `7a42389` (Merge branch `users/vikas-Agent2`).
+- Restarted `crashout.service` (`active`); local `/login` HTTP 200.
+
 ### 2026-11-27 — Social proof chips show platform name only
 
 Completed:

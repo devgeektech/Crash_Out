@@ -14,13 +14,13 @@
             hx-swap="outerHTML"
             hx-push-url="/studio?stage=2&scene={{ sid }}"
             hx-indicator="#busy"
-            style="justify-content: center; text-align: center; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.6rem;"
+            style="justify-content: center; text-align: center; flex-direction: column; gap: 0.15rem; padding: 0.45rem 0.35rem;"
         >
-            <span class="scene-tab-num" style="font-size: 0.92rem; font-weight: 700; height: auto; padding: 0.2rem 0.75rem;">
+            <span class="scene-tab-num" style="font-size: 0.84rem; font-weight: 700; height: auto; padding: 0.15rem 0.5rem;">
                 Clip {{ sid }}
             </span>
-            <span style="font-size: 0.75rem; color: var(--muted); white-space: nowrap; font-weight: 500;">
-                {{ sc.time_range }} · {{ sc.duration_sec }}s
+            <span style="font-size: 0.68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-weight: 500;">
+                {{ sc.duration_sec }}s{% if sc.time_range %} · {{ sc.time_range }}{% endif %}
             </span>
         </button>
         {% endfor %}
@@ -75,7 +75,7 @@
                         >{{ active_script_scene.source_prompt or active_script_scene.vidu_prompt or '' }}</textarea>
                         
                         <div style="margin-top: 0.65rem; display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-                            <span class="muted" style="font-size: 0.78rem;">Editing prompt text updates dialogue, action, camera & SFX below</span>
+                            <span class="muted" style="font-size: 0.78rem;">Top Vidu prompt drives Dialogue Review below (camera, gesture, SFX per turn)</span>
                             <button
                                 type="button"
                                 class="btn btn-primary btn-sm"
@@ -84,7 +84,7 @@
                                 hx-swap="outerHTML"
                                 hx-include="closest form"
                                 style="font-size: 0.82rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
-                                title="Update screenplay dialogues & camera directions below from prompt text"
+                                title="Rebuild Dialogue Review cards from the Vidu prompt above"
                             >
                                 <span>🔄 Sync Screenplay</span>
                             </button>
@@ -114,7 +114,7 @@
                     {% if active_script_scene.scene_action %}
                     <div style="font-size: 0.92rem; line-height: 1.5; color: var(--text); margin-bottom: 0.4rem;">
                         <strong style="color: var(--brand); font-weight: 700;">🎬 Scene Action & Blocking:</strong> {{ active_script_scene.scene_action }}
-                        <span style="font-size: 0.76rem; color: var(--muted); font-weight: 400; display: block; margin-top: 0.15rem;">(The physical staging, character movements, and prop interactions across the 15-second clip)</span>
+                        <span style="font-size: 0.76rem; color: var(--muted); font-weight: 400; display: block; margin-top: 0.15rem;">(The physical staging, character movements, and prop interactions across the ~10-second clip)</span>
                     </div>
                     {% endif %}
                     <div style="display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.82rem; color: var(--muted);">

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": 1795416161.4527981,
+  "updated_at": 1796025793.979417,
   "characters": {
     "gary": {
       "id": "gary",
@@ -19,7 +19,7 @@
         "delivery": "[Gary, stressed suburban dad]:",
         "sample_file": "gary_voice_sample.mp3"
       },
-      "updated_at": 1794661498.8220425
+      "updated_at": 1796025720.6992912
     },
     "linda": {
       "id": "linda",
@@ -33,12 +33,12 @@
       "image_file": "linda_9x16.png",
       "voice": {
         "tone": "Breathy faux-zen that fractures into shrill status panic.",
-        "speed": "1.05x",
+        "speed": "1.00",
         "pitch": "medium",
         "delivery": "[Linda, breathy wellness panic]:",
         "sample_file": "linda_voice_sample.mp3"
       },
-      "updated_at": 1794660962.1695023
+      "updated_at": 1796025744.0308437
     },
     "chris": {
       "id": "chris",
@@ -52,12 +52,12 @@
       "image_file": "chris_9x16.png",
       "voice": {
         "tone": "Flat monotone teen drawl with zero emotional inflection.",
-        "speed": "0.9x",
+        "speed": "1.00",
         "pitch": "medium",
         "delivery": "[Chris, deadpan monotone]:",
         "sample_file": "chris_voice_sample.mp3"
       },
-      "updated_at": 1794661272.22637
+      "updated_at": 1796025773.8719923
     },
     "chloe": {
       "id": "chloe",
@@ -71,12 +71,12 @@
       "image_file": "chloe_9x16.png",
       "voice": {
         "tone": "Sugary influencer vocal fry flipping into corporate PR cadence.",
-        "speed": "1.15x",
+        "speed": "1.25",
         "pitch": "medium",
         "delivery": "[Chloe, influencer smirk]:",
         "sample_file": "chloe_voice_sample.mp3"
       },
-      "updated_at": 1794661285.5586438
+      "updated_at": 1796025793.9794164
     }
   },
   "deleted_ids": [

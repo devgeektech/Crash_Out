@@ -52,6 +52,9 @@ def should_embed_temporal_worker() -> bool:
     return True
 
 
+_CONNECT_TIMEOUT_SEC = float(os.getenv("TEMPORAL_CONNECT_TIMEOUT_SEC", "2.0") or "2.0")
+
+
 async def get_temporal_client():
     """Retrieve or initialize connected Temporal client."""
     global _temporal_client
@@ -61,7 +64,10 @@ async def get_temporal_client():
     try:
         from temporalio.client import Client
 
-        _temporal_client = await Client.connect(TEMPORAL_HOST, namespace=TEMPORAL_NAMESPACE)
+        _temporal_client = await asyncio.wait_for(
+            Client.connect(TEMPORAL_HOST, namespace=TEMPORAL_NAMESPACE),
+            timeout=max(0.5, _CONNECT_TIMEOUT_SEC),
+        )
         logger.info("Connected to Temporal server at %s (namespace: %s)", TEMPORAL_HOST, TEMPORAL_NAMESPACE)
         return _temporal_client
     except Exception as exc:
@@ -279,8 +285,8 @@ try:
             # Wait for Gateway 2 Human Approval
             await workflow.wait_condition(lambda: 2 in self.approved_gateways)
 
-            # Stage 2 -> 3: Video Rendering (Scenes 1 to 4)
-            for i in range(1, 5):
+            # Stage 2 -> 3: Video Rendering (5 × ~10s clips → ~55s master)
+            for i in range(1, 6):
                 await workflow.execute_activity(
                     render_vidu_scene_activity,
                     args=[i, episode_id],

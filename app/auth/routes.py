@@ -342,7 +342,7 @@ def settings_vidu(
         reference_model=vidu_reference_model or None,
         resolution=vidu_resolution or None,
     )
-    apply_user_credentials_to_config(user.id)
+    apply_user_credentials_to_config(user.id, force=True)
     msg = "Vidu API key cleared." if clear else "Vidu settings saved securely."
     return templates.TemplateResponse(
         request,
@@ -370,7 +370,7 @@ def settings_openai(
         clear_api_key=clear,
         model=(openai_model.strip() if openai_model else None),
     )
-    apply_user_credentials_to_config(user.id)
+    apply_user_credentials_to_config(user.id, force=True)
     msg = "OpenAI API key cleared." if clear else "OpenAI API key saved securely."
     return templates.TemplateResponse(
         request,

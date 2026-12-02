@@ -127,13 +127,20 @@ def get_conn() -> Iterator[DBConnectionWrapper]:
 def init_db() -> None:
     """Create schema and apply all pending migrations with version history in PostgreSQL."""
     global _initialized
-    from app.migrations import run_migrations
-    applied = run_migrations()
-    if applied:
-        logger.info("Applied %d database migration(s) on startup.", len(applied))
-    else:
-        logger.info("PostgreSQL database schema is up to date.")
-    _initialized = True
+    # Auth middleware hits ensure_auth_ready → init_db on every request.
+    # Migrations are a startup concern — never re-scan on each navigation.
+    if _initialized:
+        return
+    with _lock:
+        if _initialized:
+            return
+        from app.migrations import run_migrations
+        applied = run_migrations()
+        if applied:
+            logger.info("Applied %d database migration(s) on startup.", len(applied))
+        else:
+            logger.info("PostgreSQL database schema is up to date.")
+        _initialized = True
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +247,7 @@ def save_scripts_to_db(episode_id: str, scenes: List[Dict[str, Any]]) -> None:
             dialogue = str(scene.get("dialogue") or scene.get("dialogue_text") or scene.get("text") or "")
             visual = str(scene.get("visual_prompt") or scene.get("prompt") or scene.get("video_prompt") or "")
             audio = str(scene.get("audio_prompt") or scene.get("audio") or "")
-            duration = int(scene.get("duration_sec") or scene.get("duration") or 15)
+            duration = int(scene.get("duration_sec") or scene.get("duration") or 11)
             payload_json = json.dumps(scene)
 
             conn.execute(

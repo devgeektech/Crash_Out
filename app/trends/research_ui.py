@@ -1363,12 +1363,32 @@ def _interleave_by_layer(cards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 _RAW_CACHE: Dict[str, Any] = {"key": "", "bundle": None, "built_at": 0.0}
 _RAW_CACHE_TTL_SEC = 45.0
 
+# Expensive presence-grouping + card scoring (~1–10s). Cache independently of
+# selection/filter so Today's research / sidebar studio hops stay snappy.
+_BOARD_CACHE: Dict[str, Any] = {
+    "key": "",
+    "cards": None,
+    "viral_cards": None,
+    "board": None,
+    "items": None,
+    "day": "",
+    "built_at": 0.0,
+}
+_BOARD_CACHE_TTL_SEC = 45.0
+
 
 def clear_raw_feed_cache() -> None:
     """Drop the in-memory raw feed cache (call after a fresh Agent 0 ingest)."""
     _RAW_CACHE["key"] = ""
     _RAW_CACHE["bundle"] = None
     _RAW_CACHE["built_at"] = 0.0
+    _BOARD_CACHE["key"] = ""
+    _BOARD_CACHE["cards"] = None
+    _BOARD_CACHE["viral_cards"] = None
+    _BOARD_CACHE["board"] = None
+    _BOARD_CACHE["items"] = None
+    _BOARD_CACHE["day"] = ""
+    _BOARD_CACHE["built_at"] = 0.0
 
 
 def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
@@ -1385,7 +1405,62 @@ def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
     _RAW_CACHE["key"] = key
     _RAW_CACHE["bundle"] = bundle
     _RAW_CACHE["built_at"] = now
+    # New raw feed invalidates scored board.
+    _BOARD_CACHE["key"] = ""
+    _BOARD_CACHE["cards"] = None
+    _BOARD_CACHE["viral_cards"] = None
+    _BOARD_CACHE["board"] = None
+    _BOARD_CACHE["items"] = None
+    _BOARD_CACHE["built_at"] = 0.0
     return dict(bundle)
+
+
+def _cached_board_base(run_date: Optional[str] = None) -> Dict[str, Any]:
+    """Selection-neutral presence board (topics → scored cards → top viral)."""
+    import copy
+
+    bundle = _cached_raw_bundle(run_date)
+    day = str(bundle.get("run_date") or today_run_date())
+    now = time.time()
+    if (
+        _BOARD_CACHE.get("key") == day
+        and _BOARD_CACHE.get("cards") is not None
+        and _BOARD_CACHE.get("viral_cards") is not None
+        and (now - float(_BOARD_CACHE.get("built_at") or 0)) < _BOARD_CACHE_TTL_SEC
+    ):
+        return {
+            "day": day,
+            "items": list(_BOARD_CACHE["items"] or []),
+            "cards": copy.deepcopy(_BOARD_CACHE["cards"]),
+            "viral_cards": copy.deepcopy(_BOARD_CACHE["viral_cards"]),
+            "board": dict(_BOARD_CACHE["board"] or {}),
+        }
+
+    items = _research_feed_items(bundle.get("items") or [])
+    topics = group_items_by_presence(items)
+    cards = [
+        build_signal_card(topic, index=i, selected_ids=[], active_id=None)
+        for i, topic in enumerate(topics)
+    ]
+    cards.sort(key=trending_board_quality, reverse=True)
+    board = select_top_viral_cards(cards, limit=MAX_VIRAL_LIST, min_joint=MIN_JOINT_BOARD_SCORE)
+    viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])
+
+    _BOARD_CACHE["key"] = day
+    _BOARD_CACHE["items"] = list(items)
+    _BOARD_CACHE["cards"] = copy.deepcopy(cards)
+    _BOARD_CACHE["viral_cards"] = copy.deepcopy(viral_cards)
+    _BOARD_CACHE["board"] = dict(board)
+    _BOARD_CACHE["day"] = day
+    _BOARD_CACHE["built_at"] = now
+
+    return {
+        "day": day,
+        "items": list(items),
+        "cards": cards,
+        "viral_cards": viral_cards,
+        "board": dict(board),
+    }
 
 
 def _tokens(text: str) -> set[str]:
@@ -2179,29 +2254,21 @@ def build_research_context(
     run_date: Optional[str] = None,
     user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    bundle = _cached_raw_bundle(run_date)
-    # Research UI: Mainstream (A) + Social Proof (B) only.
-    items = _research_feed_items(bundle.get("items") or [])
     selected = list(selected_ids or [])[:MAX_SELECTED_SIGNALS]
     selected_signal_id = selected[0] if selected else ""
     pitch_btn_mode = pitch_mode_for_selection(selected, user_id=user_id)
     has_pitch = pitch_btn_mode == "view"
+    selected_set = set(selected)
 
-    # Post-scrape: group by presence (+ soft A×B social attach).
-    # Final board = clean trending topics (quality sort), regardless of scrape path.
-    topics = group_items_by_presence(items)
-    cards = [
-        build_signal_card(topic, index=i, selected_ids=selected, active_id=active_id)
-        for i, topic in enumerate(topics)
-    ]
-    cards.sort(key=trending_board_quality, reverse=True)
-
-    # Top N clean trending list (deduped headlines, theme diversity, junk filtered).
-    board = select_top_viral_cards(cards, limit=MAX_VIRAL_LIST, min_joint=MIN_JOINT_BOARD_SCORE)
-    viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])
+    # Heavy grouping/scoring is cached; selection/filter applied cheaply below.
+    base = _cached_board_base(run_date)
+    items = list(base.get("items") or [])
+    cards = list(base.get("cards") or [])
+    viral_cards: List[Dict[str, Any]] = list(base.get("viral_cards") or [])
+    board = dict(base.get("board") or {})
+    day = str(base.get("day") or today_run_date())
 
     # Keep any already-selected topics visible even if they fell outside Top 10.
-    selected_set = set(selected)
     if selected_set:
         have = {str(c.get("id")) for c in viral_cards}
         for c in cards:
@@ -2210,9 +2277,18 @@ def build_research_context(
                 viral_cards.append(c)
                 have.add(cid)
 
+    # Overlay selection / active flags without rebuilding scores.
+    for card in cards:
+        cid = str(card.get("id") or "")
+        card["selected"] = cid in selected_set
+        card["active"] = bool(active_id) and cid == str(active_id)
+
     # Rank order must match the number shown in the list (unified joint score).
     viral_cards.sort(key=_card_display_score, reverse=True)
     for i, card in enumerate(viral_cards):
+        cid = str(card.get("id") or "")
+        card["selected"] = cid in selected_set
+        card["active"] = bool(active_id) and cid == str(active_id)
         card["index"] = i + 1
         card["index_label"] = f"{i + 1:02d}"
         # Keep aliases identical on every card.
@@ -2275,7 +2351,6 @@ def build_research_context(
         detail["index_label"] = active.get("index_label")
         detail["detail_label"] = f"TREND SIGNAL {active.get('index_label') or '01'}"
 
-    day = str(bundle.get("run_date") or today_run_date())
     try:
         day_label = datetime.strptime(day, "%Y-%m-%d").strftime("%A, %B %d")
     except ValueError:
