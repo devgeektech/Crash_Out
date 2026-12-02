@@ -19,20 +19,23 @@ PLATFORM_BENCHMARKS = {
         },
         "metrics": {
             "max_scene_duration_sec": 16,
-            "episode_layout": "4 x 15s scenes -> 60s master",
+            "episode_layout": "5 x ~11s scenes -> ~55s master",
             "max_video_resolution": "540p / 720p / 1080p / 2K / 4K",
             "aspect_ratios": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-            "supported_audio": ["Native audio track in video (speech + SFX)"],
+            "supported_audio": ["Native audio + up to 3 character voice reference MP3s"],
             "reference_images": "1–15",
+            "reference_sounds": "0–3 (mp3, 3–12s each)",
         },
         "pros": [
             "Q4 Preview reference consistency across character stills",
             "Native audio generation inside the video container",
             "9:16 vertical aspect supported on reference2video",
-            "15s scene length fits within 3–16s duration limits",
+            "~10s clip length fits within 3–16s duration limits",
+            "Character voice samples via sounds[] with prompt audio bindings",
         ],
         "cons": [
             "No text-to-video on Q4 Preview — character reference images are required",
+            "Max 3 audio references per request — ≤3 speakers per clip",
         ],
     }
 }

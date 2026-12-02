@@ -2,10 +2,10 @@
 Vidu AI video engine — Vidu Q4 Preview (Video) only.
 
 Q4 Preview has no text-to-video. We use:
-  POST /ent/v2/reference2video  (character PNGs + prompt <= 2000 chars)
+  POST /ent/v2/reference2video  (character PNGs + optional voice MP3s + prompt)
   GET  /ent/v2/tasks/{id}/creations
 
-Each episode = 4 equal ~15s scenes, then FFmpeg merge to 40–60s master.
+Each episode = ~5 × ~11s scenes with ≤3 voice refs per request, then FFmpeg merge to ~55s master.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import base64
 import mimetypes
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -22,12 +22,18 @@ from app.engines.base import BaseVideoEngine, VideoJobResult
 from app.paths import CHARACTERS_DIR, OUTPUT_DIR, public_url
 from app.core.personas import (
     CHARACTERS,
+    MAX_VIDU_SOUNDS,
     SCENE_DURATION_SEC,
     VIDU_PROMPT_MAX_CHARS,
     characters_in_scene,
     get_vidu_character_persona_prompt,
 )
-from app.core.prompts import build_scene_prompt, prepare_api_prompt
+from app.core.prompts import (
+    build_scene_prompt,
+    ordered_cast_for_vidu,
+    prepare_api_prompt,
+    speakers_in_scene,
+)
 
 CHAR_DIR = CHARACTERS_DIR
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -36,6 +42,8 @@ os.makedirs(CHAR_DIR, exist_ok=True)
 POLL_INTERVAL_SEC = 5
 Q4_MODEL = "viduq4-preview"
 MAX_REFERENCE_IMAGES = 7  # stay well under Q4's 15 + keep request body small
+# Vidu docs: each reference audio 3–12s, mp3, ≤50MB; POST body ≤20MB.
+_MAX_SOUND_BYTES = 4 * 1024 * 1024  # keep request lean (~4MB per sample)
 
 
 class ViduEngine(BaseVideoEngine):
@@ -63,7 +71,7 @@ class ViduEngine(BaseVideoEngine):
         return {
             "Content-Type": "application/json",
             "Authorization": f"Token {self.api_key}",
-            "User-Agent": "CrashOut-Pipeline/3.1-Q4",
+            "User-Agent": "CrashOut-Pipeline/3.2-Q4",
         }
 
     def test_connection(self) -> Dict[str, Any]:
@@ -155,6 +163,33 @@ class ViduEngine(BaseVideoEngine):
                 return path
         return None
 
+    def _resolve_character_audio(self, character_id: str) -> Optional[str]:
+        """Resolve uploaded voice sample path from Character Library / characters/."""
+        cid = (character_id or "").lower().strip()
+        if not cid:
+            return None
+        try:
+            from app.studio.characters import get_character
+
+            entry = get_character(cid) or {}
+            sample = str((entry.get("voice") or {}).get("sample_file") or "").strip()
+            if sample:
+                path = sample if os.path.isabs(sample) else os.path.join(CHAR_DIR, sample)
+                if os.path.isfile(path) and os.path.getsize(path) > 1000:
+                    return path
+        except Exception:
+            pass
+        # Filename fallbacks when library entry is missing sample_file.
+        for name in (
+            f"{cid}_voice_sample.mp3",
+            f"{cid}_voice.mp3",
+            f"{cid}_voice_sample.wav",
+        ):
+            path = os.path.join(CHAR_DIR, name)
+            if os.path.isfile(path) and os.path.getsize(path) > 1000:
+                return path
+        return None
+
     def _image_to_data_uri(self, image_path: str) -> str:
         mime, _ = mimetypes.guess_type(image_path)
         if mime not in {"image/png", "image/jpeg", "image/jpg", "image/webp"}:
@@ -163,21 +198,69 @@ class ViduEngine(BaseVideoEngine):
             encoded = base64.b64encode(fh.read()).decode("ascii")
         return f"data:{mime};base64,{encoded}"
 
+    def _audio_to_data_uri(self, audio_path: str) -> str:
+        mime, _ = mimetypes.guess_type(audio_path)
+        # Vidu docs example uses data:video/mp3;base64 — prefer audio/mpeg for mp3.
+        if not mime or mime == "application/octet-stream":
+            ext = os.path.splitext(audio_path)[1].lower()
+            mime = {
+                ".mp3": "audio/mpeg",
+                ".wav": "audio/wav",
+                ".m4a": "audio/mp4",
+                ".ogg": "audio/ogg",
+                ".webm": "audio/webm",
+            }.get(ext, "audio/mpeg")
+        with open(audio_path, "rb") as fh:
+            raw = fh.read()
+        if len(raw) > _MAX_SOUND_BYTES:
+            raise RuntimeError(
+                f"Voice sample too large for Vidu POST body: {audio_path} "
+                f"({len(raw)} bytes > {_MAX_SOUND_BYTES})"
+            )
+        encoded = base64.b64encode(raw).decode("ascii")
+        return f"data:{mime};base64,{encoded}"
+
     def _collect_reference_images(self, scene_data: Dict[str, Any]) -> List[str]:
-        """Only attach characters present in this 15s scene (order = prompt bindings)."""
-        cast = characters_in_scene(scene_data)[:MAX_REFERENCE_IMAGES]
+        """Attach characters present in this ~10s scene (order = prompt bindings)."""
+        ordered = ordered_cast_for_vidu(scene_data, max_images=MAX_REFERENCE_IMAGES)
         images: List[str] = []
-        for cid in cast:
+        for cid in ordered:
             path = self._resolve_character_image(cid)
             if path:
                 images.append(self._image_to_data_uri(path))
         return images
+
+    def _collect_reference_sounds(
+        self, scene_data: Dict[str, Any]
+    ) -> Tuple[List[str], List[str]]:
+        """
+        Up to 3 voice samples for speakers in this clip.
+        Returns (data_uris, character_ids_in_sounds_order).
+        """
+        speakers = speakers_in_scene(scene_data, max_speakers=MAX_VIDU_SOUNDS)
+        if not speakers:
+            speakers = characters_in_scene(scene_data)[:MAX_VIDU_SOUNDS]
+        sounds: List[str] = []
+        sound_cast: List[str] = []
+        for cid in speakers:
+            if len(sounds) >= MAX_VIDU_SOUNDS:
+                break
+            path = self._resolve_character_audio(cid)
+            if not path:
+                continue
+            try:
+                sounds.append(self._audio_to_data_uri(path))
+                sound_cast.append(cid)
+            except Exception:
+                continue
+        return sounds, sound_cast
 
     def _create_task(
         self,
         prompt: str,
         duration: int,
         images: List[str],
+        sounds: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         if not images:
             raise RuntimeError(
@@ -200,6 +283,8 @@ class ViduEngine(BaseVideoEngine):
             "resolution": self.resolution,
             "audio": True,
         }
+        if sounds:
+            payload["sounds"] = sounds[:MAX_VIDU_SOUNDS]
         mode = "reference2video"
 
         resp = requests.post(endpoint, headers=headers, json=payload, timeout=120)
@@ -216,6 +301,7 @@ class ViduEngine(BaseVideoEngine):
         data["_endpoint"] = endpoint
         data["_model"] = payload.get("model")
         data["_prompt_chars"] = len(prompt)
+        data["_sound_count"] = len(sounds or [])
         return data
 
     def _poll_task(self, task_id: str) -> Dict[str, Any]:
@@ -276,11 +362,14 @@ class ViduEngine(BaseVideoEngine):
         )
         duration = max(3, min(duration, 16))
         images = self._collect_reference_images(scene_data)
+        sounds, sound_cast = self._collect_reference_sounds(scene_data)
         prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
         rel_output = output_filename.replace("\\", "/").lstrip("/")
 
         try:
-            created = self._create_task(prompt, duration, images=images)
+            created = self._create_task(
+                prompt, duration, images=images, sounds=sounds or None
+            )
             task_id = created.get("task_id") or created.get("id")
             result = self._poll_task(str(task_id))
             creations = result.get("creations") or []
@@ -310,10 +399,13 @@ class ViduEngine(BaseVideoEngine):
                     "remote_url": remote_url,
                     "cover_url": creations[0].get("cover_url"),
                     "reference_image_count": len(images),
+                    "reference_sound_count": len(sounds),
+                    "reference_sound_cast": sound_cast,
                     "prompt_chars": len(prompt),
                     "prompt_max_chars": self.prompt_max_chars,
                     "prompt_preview": prompt[:280],
                     "cast": characters_in_scene(scene_data),
+                    "speakers": speakers_in_scene(scene_data),
                 },
             )
         except Exception as exc:
@@ -328,6 +420,7 @@ class ViduEngine(BaseVideoEngine):
                     "native_audio": True,
                     "duration_sec": duration,
                     "reference_image_count": len(images),
+                    "reference_sound_count": len(sounds),
                     "prompt_chars": len(prompt),
                     "prompt_max_chars": self.prompt_max_chars,
                 },
@@ -342,6 +435,7 @@ class ViduEngine(BaseVideoEngine):
             "reference_model": self.reference_model,
             "prompt_max_chars": self.prompt_max_chars,
             "episode_layout": f"{config.total_scenes} x {SCENE_DURATION_SEC}s -> {config.total_duration_seconds}s",
+            "max_sounds_per_request": MAX_VIDU_SOUNDS,
             "endpoints": {
                 "reference2video": "POST /ent/v2/reference2video",
                 "poll": "GET /ent/v2/tasks/{id}/creations",

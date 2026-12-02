@@ -91,7 +91,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                     {
                         "video_url": res.video_url,
                         "local_path": res.local_path,
-                        "duration_sec": res.metadata.get("duration_sec", 15),
+                        "duration_sec": res.metadata.get("duration_sec", 11),
                         "latency_sec": res.latency_sec,
                         "job_id": res.job_id,
                         "vidu_mode": res.metadata.get("mode"),

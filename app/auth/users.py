@@ -78,6 +78,12 @@ def ensure_auth_ready() -> None:
     init_db()
 
 
+# Avoid re-decrypting / re-applying the same user's keys on every request.
+_creds_applied_for: Optional[int] = None
+_creds_applied_at: float = 0.0
+_CREDS_TTL_SEC = 45.0
+
+
 def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
@@ -430,11 +436,21 @@ def settings_public_view(settings: UserSettings) -> Dict[str, Any]:
     }
 
 
-def apply_user_credentials_to_config(user_id: int) -> None:
+def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> None:
     """Load this user's encrypted Vidu & OpenAI keys into the live process config."""
+    global _creds_applied_for, _creds_applied_at
     from app.config import config
 
-    settings = get_settings(user_id)
+    uid = int(user_id)
+    now = time.time()
+    if (
+        not force
+        and _creds_applied_for == uid
+        and (now - _creds_applied_at) < _CREDS_TTL_SEC
+    ):
+        return
+
+    settings = get_settings(uid)
     key = settings.decrypted_vidu_key()
     if key:
         config.vidu_api_key = key
@@ -464,3 +480,6 @@ def apply_user_credentials_to_config(user_id: int) -> None:
         env_model = os.getenv("OPENAI_MODEL", "gpt-6-luna")
         config.openai_model = env_model
         os.environ["OPENAI_MODEL"] = env_model
+
+    _creds_applied_for = uid
+    _creds_applied_at = now

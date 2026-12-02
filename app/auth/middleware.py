@@ -93,7 +93,7 @@ def login_user(request: Request, user: User) -> str:
     request.session.clear()
     request.session[SESSION_USER_KEY] = int(user.id)
     request.state.user = user
-    apply_user_credentials_to_config(user.id)
+    apply_user_credentials_to_config(user.id, force=True)
     token = create_access_token(user_id=user.id, email=user.email)
     request.state.jwt_token = token
     return token

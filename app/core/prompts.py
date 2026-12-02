@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 from app.core.personas import (
     CHARACTERS,
+    MAX_VIDU_SOUNDS,
     STYLE_SHORT,
     VIDU_PROMPT_MAX_CHARS,
     characters_in_scene,
@@ -58,11 +59,40 @@ def strip_character_bible(text: str) -> str:
     return cleaned
 
 
-def build_reference_bindings(cast: Sequence[str]) -> Tuple[str, List[str]]:
+def speakers_in_scene(scene_data: Dict[str, Any], *, max_speakers: int = MAX_VIDU_SOUNDS) -> List[str]:
+    """Ordered unique speaking cast from dialogue (capped for Vidu sounds limit)."""
+    ordered: List[str] = []
+    for line in scene_data.get("dialogue") or []:
+        cid = str(line.get("character") or "").lower().strip()
+        if not cid or cid in ordered:
+            continue
+        ordered.append(cid)
+        if len(ordered) >= max_speakers:
+            break
+    return ordered
+
+
+def ordered_cast_for_vidu(scene_data: Dict[str, Any], *, max_images: int = 7) -> List[str]:
+    """Speakers first (aligns image + sound indices), then remaining visual cast."""
+    speakers = speakers_in_scene(scene_data)
+    rest = characters_in_scene(scene_data)
+    ordered: List[str] = []
+    for cid in speakers + rest:
+        if cid and cid not in ordered:
+            ordered.append(cid)
+        if len(ordered) >= max_images:
+            break
+    return ordered or ["gary"]
+
+
+def build_reference_bindings(
+    cast: Sequence[str],
+    *,
+    voice_cast: Sequence[str] | None = None,
+) -> Tuple[str, List[str], Dict[str, int]]:
     """
-    Map cast order to Vidu [@reference_image_n] tags.
-    Returns (binding_line, cast_ids_in_order).
-    Pulls dynamic character overrides from characters/library.json.
+    Map cast order to Vidu [@reference_image_n] (+ optional [reference_audio_n]) tags.
+    Returns (binding_line, cast_ids_in_order, audio_index_by_cid).
     """
     parts = []
     ordered: List[str] = []
@@ -73,13 +103,28 @@ def build_reference_bindings(cast: Sequence[str]) -> Tuple[str, List[str]]:
             continue
         ordered.append(cid)
         parts.append(f"[@reference_image_{idx}]={c_name}")
+
+    audio_index: Dict[str, int] = {}
+    voice_ids = [str(c).lower().strip() for c in (voice_cast or []) if c]
+    if not voice_ids:
+        # Prefer dialogue speakers that appear in image cast, else first N cast.
+        voice_ids = [c for c in ordered if c][:MAX_VIDU_SOUNDS]
+    for a_idx, cid in enumerate(voice_ids[:MAX_VIDU_SOUNDS], start=1):
+        if cid not in ordered:
+            continue
+        char_data = _get_char(cid)
+        c_name = char_data.get("name") or (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
+        audio_index[cid] = a_idx
+        parts.append(f"[reference_audio_{a_idx}]={c_name}'s voice")
+
     if not parts:
-        return "", []
+        return "", [], {}
     return (
         "Match reference images exactly (no redesign/outfit changes): "
         + ", ".join(parts)
         + ".",
         ordered,
+        audio_index,
     )
 
 
@@ -97,86 +142,424 @@ def prepare_api_prompt(
     return build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
 
 
+_RESERVED_SPEAKER_TOKENS = frozenset(
+    {"dialogue", "camera", "action", "sfx", "native", "scene", "says", "say", "match", "audio"}
+)
+
+
+def _parse_binding_names(refs: str) -> Dict[str, str]:
+    """Map reference_image_N / reference_audio_N → character display name from Match line."""
+    names: Dict[str, str] = {}
+    if not refs:
+        return names
+    for m in re.finditer(
+        r"\[@?reference_image_(\d+)\]\s*=\s*([^,\]]+)",
+        refs,
+        re.IGNORECASE,
+    ):
+        names[f"image_{m.group(1)}"] = m.group(2).strip().rstrip(".")
+    for m in re.finditer(
+        r"\[reference_audio_(\d+)\]\s*=\s*([^,\]]+?)(?:'s voice)?(?:\s*[.,]|$)",
+        refs,
+        re.IGNORECASE,
+    ):
+        names[f"audio_{m.group(1)}"] = m.group(2).strip().rstrip(".")
+    return names
+
+
+_DIALOGUE_TURN_RE = re.compile(
+    r"(?:\[(?P<camera>[^\]]+)\]\s*)?"
+    r"(?:(?P<character>(?!says\b)[A-Za-z][A-Za-z0-9_-]*)\s*:\s*)?"
+    r"(?:\[@reference_image_(?P<img>\d+)\]\s*)?"
+    r"(?:uses?\s*\[reference_audio_(?P<audio>\d+)\]\s*)?"
+    r"(?:\((?P<staging>[^)]+)\)\s*)?"
+    r"(?:says\s*:\s*)?"
+    r'["\u201c](?P<text>[^"\u201d]+)["\u201d]'
+    r"(?:\s*\[(?:SFX|Sound)\s*:\s*(?P<sfx>[^\]]+)\])?",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _resolve_character_id(name: str) -> str:
+    """Map display name / id to lowercase character id."""
+    raw = (name or "").strip().lower()
+    if not raw or raw in _RESERVED_SPEAKER_TOKENS:
+        return ""
+    if raw in CHARACTERS:
+        return raw
+    try:
+        from app.studio.characters import list_characters
+
+        for c in list_characters() or []:
+            cid = str(c.get("id") or "").lower().strip()
+            cname = str(c.get("name") or "").lower().strip()
+            if raw in (cid, cname):
+                return cid or raw
+    except Exception:
+        pass
+    for cid, meta in CHARACTERS.items():
+        if str(meta.get("name") or "").lower() == raw:
+            return cid
+    return raw
+
+
+def parse_dialogue_turns_from_prompt(prompt: str) -> List[Dict[str, Any]]:
+    """
+    Parse Dialogue: from a Vidu clip prompt into Dialogue Review rows.
+    Top prompt is source of truth — returned length matches spoken lines in the prompt.
+    """
+    if not prompt:
+        return []
+    text = prompt.strip()
+    header_m = re.search(
+        r"^(.*?)(?=\bAction\s*:|\bCamera\s*:|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    header = header_m.group(1).strip() if header_m else ""
+    ref_m = re.search(r"(Match reference images.*)", header, re.DOTALL | re.IGNORECASE)
+    refs = ref_m.group(1).strip() if ref_m else ""
+    binding_names = _parse_binding_names(refs)
+
+    diag_m = re.search(
+        r"\bDialogue:\s*(.*?)(?=(?:\n\s*|(?<!\[)\s+)SFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if not diag_m:
+        return []
+
+    turns: List[Dict[str, Any]] = []
+    orphan_i = 0
+    for m in _DIALOGUE_TURN_RE.finditer(diag_m.group(1)):
+        char = (m.group("character") or "").strip()
+        if char.lower() in _RESERVED_SPEAKER_TOKENS:
+            char = ""
+        img_s = m.group("img")
+        aud_s = m.group("audio")
+        img_i = int(img_s) if img_s else None
+        aud_i = int(aud_s) if aud_s else None
+
+        if not char and not img_i and not aud_i:
+            orphan_i += 1
+            img_i = orphan_i
+            aud_i = orphan_i
+
+        if not char:
+            char = (
+                binding_names.get(f"image_{img_i}" if img_i else "")
+                or binding_names.get(f"audio_{aud_i}" if aud_i else "")
+                or ""
+            )
+
+        cid = _resolve_character_id(char)
+        text_line = (m.group("text") or "").strip()
+        if not text_line:
+            continue
+
+        staging = (m.group("staging") or "").strip()
+        voice_tag = ""
+        action = ""
+        if staging:
+            parts = [p.strip() for p in staging.split(",") if p.strip()]
+            if len(parts) >= 2:
+                voice_tag = parts[0]
+                action = ", ".join(parts[1:])
+            elif parts:
+                voice_tag = parts[0]
+
+        turns.append(
+            {
+                "character": cid or "gary",
+                "text": text_line,
+                "camera_cue": (m.group("camera") or "").strip(),
+                "voice_tag": voice_tag,
+                "action": action,
+                "sfx": (m.group("sfx") or "").strip(),
+            }
+        )
+    return turns
+
+
+def parse_vidu_prompt_fields(prompt: str) -> Dict[str, Any]:
+    """Extract scene_action / camera_cue / sfx / dialogue from Vidu clip prompt."""
+    text = (prompt or "").strip()
+    out: Dict[str, Any] = {
+        "dialogue": parse_dialogue_turns_from_prompt(text),
+        "scene_action": "",
+        "camera_cue": "",
+        "sfx": "",
+        "characters": [],
+    }
+    if not text:
+        return out
+
+    act_m = re.search(
+        r"\bAction\s*:\s*(.*?)(?=\bCamera\s*:|\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if act_m:
+        out["scene_action"] = act_m.group(1).strip()
+
+    cam_m = re.search(
+        r"\bCamera\s*:\s*(.*?)(?=\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if cam_m:
+        out["camera_cue"] = cam_m.group(1).strip()
+
+    sfx_m = re.search(
+        r"(?:^|\n|(?<!\[)\s+)\bSFX\s*:\s*(?!.*\bSFX\s*:)(.*?)$",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if not sfx_m:
+        sfx_m = re.search(
+            r"(?<!\[)\bSFX\s*:\s*([^\[\n]+(?:\.[^\[\n]+)*?)$",
+            text,
+            re.DOTALL | re.IGNORECASE,
+        )
+    if sfx_m:
+        out["sfx"] = sfx_m.group(1).strip().rstrip(".")
+
+    speakers: List[str] = []
+    for t in out["dialogue"]:
+        cid = str(t.get("character") or "").lower()
+        if cid and cid not in speakers:
+            speakers.append(cid)
+    out["characters"] = speakers
+    return out
+
+
+def merge_dialogue_preserve_staging(
+    parsed: List[Dict[str, Any]],
+    previous: List[Dict[str, Any]] | None = None,
+) -> List[Dict[str, Any]]:
+    """
+    Keep Dialogue Review rich: spoken lines follow the prompt, but preserve
+    voice_tag / camera_cue / gesture when the prompt line omitted them.
+    """
+    previous = list(previous or [])
+    if not parsed:
+        return []
+
+    used_prev: set[int] = set()
+    merged: List[Dict[str, Any]] = []
+
+    def _pick_prev(idx: int, cid: str) -> Dict[str, Any] | None:
+        if idx < len(previous) and idx not in used_prev:
+            p = previous[idx]
+            if str(p.get("character") or "").lower() == cid or not cid:
+                used_prev.add(idx)
+                return p
+        for j, p in enumerate(previous):
+            if j in used_prev:
+                continue
+            if str(p.get("character") or "").lower() == cid:
+                used_prev.add(j)
+                return p
+        if idx < len(previous) and idx not in used_prev:
+            used_prev.add(idx)
+            return previous[idx]
+        return None
+
+    for idx, turn in enumerate(parsed):
+        entry = dict(turn)
+        cid = str(entry.get("character") or "").lower()
+        prev = _pick_prev(idx, cid)
+        if prev:
+            if not str(entry.get("camera_cue") or "").strip():
+                entry["camera_cue"] = str(prev.get("camera_cue") or "").strip()
+            if not str(entry.get("voice_tag") or "").strip():
+                entry["voice_tag"] = str(
+                    prev.get("voice_tag") or prev.get("emotion") or ""
+                ).strip()
+            if not str(entry.get("action") or "").strip():
+                entry["action"] = str(
+                    prev.get("action") or prev.get("vidu_action") or ""
+                ).strip()
+            if not str(entry.get("sfx") or "").strip():
+                entry["sfx"] = str(prev.get("sfx") or "").strip()
+        if not entry.get("voice_tag") and entry.get("emotion"):
+            entry["voice_tag"] = entry["emotion"]
+        if entry.get("voice_tag") and not entry.get("emotion"):
+            entry["emotion"] = entry["voice_tag"]
+        if entry.get("action") and not entry.get("vidu_action"):
+            entry["vidu_action"] = entry["action"]
+        merged.append(entry)
+    return merged
+
+
+def _format_dialogue_turn(
+    *,
+    character: str,
+    text: str,
+    camera: str = "",
+    staging: str = "",
+    sfx: str = "",
+    image_idx: int | None = None,
+    audio_idx: int | None = None,
+) -> str:
+    """Readable Name: + Vidu image/audio bindings + staging + quoted line."""
+    parts: List[str] = []
+    if camera:
+        cam_clean = camera if camera.startswith("[") else f"[{camera}]"
+        parts.append(cam_clean)
+
+    name = (character or "").strip()
+    if name and name.lower() not in _RESERVED_SPEAKER_TOKENS:
+        name = name[:1].upper() + name[1:]
+    else:
+        name = ""
+
+    bind_bits: List[str] = []
+    if image_idx:
+        bind_bits.append(f"[@reference_image_{image_idx}]")
+    if audio_idx:
+        bind_bits.append(f"uses [reference_audio_{audio_idx}]")
+    bind_str = (" ".join(bind_bits) + " ") if bind_bits else ""
+
+    staging_str = f"({staging}) " if staging else ""
+    line = ""
+    if name:
+        line = f"{name}: {bind_str}{staging_str}\"{text}\""
+    elif bind_str:
+        line = f"{bind_str}{staging_str}says: \"{text}\""
+    else:
+        line = f"{staging_str}\"{text}\"".strip()
+
+    if sfx:
+        sfx_clean = sfx if sfx.lower().startswith(("sfx:", "sound:")) else f"SFX: {sfx}"
+        line += f" [{sfx_clean}]"
+    parts.append(line)
+    return "\n".join(parts)
+
+
 def format_vidu_prompt(text: str) -> str:
-    """Format any raw Vidu prompt into a beautifully structured, readable prompt with camera cuts and sounds."""
+    """Format any raw Vidu prompt into a structured prompt; preserve voice bindings."""
     if not text:
         return ""
     text = text.strip()
 
-    import re
-
     # 1. Header (Style, Scene, Match reference images)
-    header_m = re.search(r'^(.*?)(?=\bAction\s*:|\bCamera\s*:|\bDialogue\s*:|\bSFX\s*:|$)', text, re.DOTALL | re.IGNORECASE)
-    header = header_m.group(1).strip() if header_m else ''
-    
-    # Split by Match reference images if present
-    ref_m = re.search(r'(Match reference images.*)', header, re.DOTALL | re.IGNORECASE)
+    header_m = re.search(
+        r"^(.*?)(?=\bAction\s*:|\bCamera\s*:|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    header = header_m.group(1).strip() if header_m else ""
+
+    ref_m = re.search(r"(Match reference images.*)", header, re.DOTALL | re.IGNORECASE)
     if ref_m:
-        style_scene = header[:ref_m.start()].strip()
+        style_scene = header[: ref_m.start()].strip()
         refs = ref_m.group(1).strip()
     else:
         style_scene = header
-        refs = ''
+        refs = ""
+
+    binding_names = _parse_binding_names(refs)
 
     if "Scene:" in style_scene:
-        parts = re.split(r'\bScene\s*:\s*', style_scene, maxsplit=1)
+        parts = re.split(r"\bScene\s*:\s*", style_scene, maxsplit=1)
         if len(parts) == 2:
             style_part = parts[0].strip()
             scene_title = parts[1].strip()
-            style_scene = f"{style_part}\nScene: {scene_title}" if style_part else f"Scene: {scene_title}"
+            style_scene = (
+                f"{style_part}\nScene: {scene_title}" if style_part else f"Scene: {scene_title}"
+            )
 
     # 2. Action
-    act_m = re.search(r'\bAction\s*:\s*(.*?)(?=\bCamera\s*:|\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)', text, re.DOTALL | re.IGNORECASE)
-    action = act_m.group(1).strip() if act_m else ''
+    act_m = re.search(
+        r"\bAction\s*:\s*(.*?)(?=\bCamera\s*:|\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    action = act_m.group(1).strip() if act_m else ""
 
     # 3. Camera
-    cam_m = re.search(r'\bCamera\s*:\s*(.*?)(?=\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)', text, re.DOTALL | re.IGNORECASE)
-    camera = cam_m.group(1).strip() if cam_m else ''
+    cam_m = re.search(
+        r"\bCamera\s*:\s*(.*?)(?=\bNative spoken audio|\bDialogue\s*:|\bSFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    camera = cam_m.group(1).strip() if cam_m else ""
 
-    # 4. Dialogue with inline camera movements, gestures, and sounds
-    diag_m = re.search(r'\bDialogue:\s*(.*?)(?=(?:\n\s*|(?<!\[)\s+)SFX\s*:|$)', text, re.DOTALL | re.IGNORECASE)
-    dialogue_block = ''
+    # 4. Dialogue — support Name:, [@reference_image_n] uses [reference_audio_n], and legacy Says:
+    diag_m = re.search(
+        r"\bDialogue:\s*(.*?)(?=(?:\n\s*|(?<!\[)\s+)SFX\s*:|$)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    dialogue_block = ""
     if diag_m:
         diag_text = diag_m.group(1).strip()
         pattern = re.compile(
-            r'(?:\[(?:Camera|Shot|Angle)?\s*:?\s*(?P<camera>[^\]]+)\]\s*)?'
-            r'(?P<character>[A-Za-z0-9_-]+)\s*:\s*'
-            r'(?:\((?P<staging>[^)]+)\)\s*)?'
+            r"(?:\[(?P<camera>[^\]]+)\]\s*)?"
+            r"(?:(?P<character>(?!says\b)[A-Za-z][A-Za-z0-9_-]*)\s*:\s*)?"
+            r"(?:\[@reference_image_(?P<img>\d+)\]\s*)?"
+            r"(?:uses?\s*\[reference_audio_(?P<audio>\d+)\]\s*)?"
+            r"(?:\((?P<staging>[^)]+)\)\s*)?"
+            r"(?:says\s*:\s*)?"
             r'["\u201c](?P<text>[^"\u201d]+)["\u201d]'
-            r'(?:\s*\[(?:SFX|Sound)\s*:\s*(?P<sfx>[^\]]+)\])?',
-            re.DOTALL | re.IGNORECASE
+            r"(?:\s*\[(?:SFX|Sound)\s*:\s*(?P<sfx>[^\]]+)\])?",
+            re.DOTALL | re.IGNORECASE,
         )
         matches = list(pattern.finditer(diag_text))
         if matches:
             formatted_turns = []
+            orphan_i = 0
             for m in matches:
-                char = m.group("character").strip()
-                if char.lower() in ("dialogue", "camera", "action", "sfx", "native", "scene"):
-                    continue
-                cam = (m.group("camera") or "").strip()
-                staging = (m.group("staging") or "").strip()
-                t_val = (m.group("text") or "").strip()
-                s_val = (m.group("sfx") or "").strip()
+                char = (m.group("character") or "").strip()
+                if char.lower() in _RESERVED_SPEAKER_TOKENS:
+                    char = ""
+                img_s = m.group("img")
+                aud_s = m.group("audio")
+                img_i = int(img_s) if img_s else None
+                aud_i = int(aud_s) if aud_s else None
 
-                turn_str = ""
-                if cam:
-                    turn_str += f"[{cam}]\n"
-                
-                staging_str = f"({staging}) " if staging else ""
-                turn_str += f'{char.capitalize()}: {staging_str}"{t_val}"'
-                if s_val:
-                    sfx_clean = s_val if s_val.lower().startswith("sfx:") or s_val.lower().startswith("sound:") else f"SFX: {s_val}"
-                    turn_str += f" [{sfx_clean}]"
-                formatted_turns.append(turn_str)
+                # Repair bare Says: lines by mapping to Match bindings in order.
+                if not char and not img_i and not aud_i:
+                    orphan_i += 1
+                    img_i = orphan_i
+                    aud_i = orphan_i
+
+                if not char:
+                    char = (
+                        binding_names.get(f"image_{img_i}" if img_i else "")
+                        or binding_names.get(f"audio_{aud_i}" if aud_i else "")
+                        or ""
+                    )
+
+                formatted_turns.append(
+                    _format_dialogue_turn(
+                        character=char,
+                        text=(m.group("text") or "").strip(),
+                        camera=(m.group("camera") or "").strip(),
+                        staging=(m.group("staging") or "").strip(),
+                        sfx=(m.group("sfx") or "").strip(),
+                        image_idx=img_i,
+                        audio_idx=aud_i,
+                    )
+                )
             dialogue_block = "Dialogue:\n" + "\n\n".join(formatted_turns)
         else:
             dialogue_block = f"Dialogue:\n{diag_text}"
 
-    # 5. Master SFX (ensure it's not matching an inline [SFX: ...])
-    sfx_m = re.search(r'(?:^|\n|(?<!\[)\s+)\bSFX\s*:\s*(?!.*\bSFX\s*:)(.*?)$', text, re.DOTALL | re.IGNORECASE)
+    # 5. Master SFX
+    sfx_m = re.search(
+        r"(?:^|\n|(?<!\[)\s+)\bSFX\s*:\s*(?!.*\bSFX\s*:)(.*?)$",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
     if not sfx_m:
-        sfx_m = re.search(r'(?<!\[)\bSFX\s*:\s*([^\[\n]+(?:\.[^\[\n]+)*?)$', text, re.DOTALL | re.IGNORECASE)
-    sfx = sfx_m.group(1).strip().rstrip('.') if sfx_m else ''
+        sfx_m = re.search(
+            r"(?<!\[)\bSFX\s*:\s*([^\[\n]+(?:\.[^\[\n]+)*?)$",
+            text,
+            re.DOTALL | re.IGNORECASE,
+        )
+    sfx = sfx_m.group(1).strip().rstrip(".") if sfx_m else ""
 
     sections = []
     if style_scene:
@@ -184,34 +567,41 @@ def format_vidu_prompt(text: str) -> str:
     if refs:
         sections.append(refs)
     if action:
-        sections.append(f'Action: {action}')
+        sections.append(f"Action: {action}")
     if camera:
-        sections.append(f'Camera: {camera}\nNative spoken audio in video.')
-    elif 'native spoken audio' in text.lower():
-        sections.append('Native spoken audio in video.')
+        sections.append(f"Camera: {camera}\nNative spoken audio in video.")
+    elif "native spoken audio" in text.lower():
+        sections.append("Native spoken audio in video.")
     if dialogue_block:
         sections.append(dialogue_block)
     if sfx:
-        sections.append(f'SFX: {sfx}.')
+        sections.append(f"SFX: {sfx}.")
 
-    return '\n\n'.join(sections).strip()
+    return "\n\n".join(sections).strip()
 
 
 def build_scene_prompt(
     scene_data: Dict[str, Any],
     cast: Sequence[str] | None = None,
     max_chars: int = VIDU_PROMPT_MAX_CHARS,
+    *,
+    prefer_source: bool = True,
 ) -> str:
     """
     Build a rich, cinematic, well-structured single-scene Vidu prompt under max_chars (2000).
-    Includes per-character camera movements, physical gestures, and sound cues with dialogue.
+    Keeps character names + [@reference_image_n] / [reference_audio_n] voice bindings.
     """
     source_prompt = (scene_data.get("source_prompt") or "").strip()
-    if source_prompt:
+    if prefer_source and source_prompt:
         return format_vidu_prompt(source_prompt)
 
-    cast_ids = list(cast) if cast is not None else characters_in_scene(scene_data)
-    bind_line, ordered = build_reference_bindings(cast_ids)
+    cast_ids = list(cast) if cast is not None else ordered_cast_for_vidu(scene_data)
+    voice_cast = speakers_in_scene(scene_data)
+    for cid in voice_cast:
+        if cid not in cast_ids:
+            cast_ids.append(cid)
+    bind_line, ordered, audio_index = build_reference_bindings(cast_ids, voice_cast=voice_cast)
+    image_index = {cid: i for i, cid in enumerate(ordered, start=1)}
 
     title = scene_data.get("title") or f"Scene {scene_data.get('scene_id', 1)}"
     action = str(scene_data.get("scene_action") or "").strip()
@@ -232,15 +622,9 @@ def build_scene_prompt(
         vtag = str(line.get("voice_tag") or line.get("emotion") or "").strip()
         turn_sfx = str(line.get("sfx") or "").strip()
 
-        turn_parts = []
-        if cam:
-            cam_clean = cam if cam.startswith("[") else f"[{cam}]"
-            turn_parts.append(cam_clean)
-
-        # Remove redundant character name prefix from action if present (e.g. "Gary snaps..." -> "snaps...")
+        # Remove redundant character name prefix from action if present.
         if act and act.split()[0].lower() in (cid, name.lower()):
-            act_words = act.split()[1:]
-            act_clean = " ".join(act_words)
+            act_clean = " ".join(act.split()[1:])
         else:
             act_clean = act
 
@@ -249,49 +633,36 @@ def build_scene_prompt(
             staging_parts.append(vtag)
         if act_clean and act_clean != vtag:
             staging_parts.append(act_clean.rstrip("."))
-        staging_str = f"({', '.join(staging_parts)}) " if staging_parts else ""
+        staging_str = ", ".join(staging_parts)
 
-        line_str = f'{name}: {staging_str}"{text}"'
-        if turn_sfx and not turn_sfx.lower().startswith("sfx:"):
-            line_str += f" [SFX: {turn_sfx}]"
-        elif turn_sfx:
-            line_str += f" [{turn_sfx}]"
-
-        turn_parts.append(line_str)
-        dialogue_lines.append("\n".join(turn_parts))
+        dialogue_lines.append(
+            _format_dialogue_turn(
+                character=name,
+                text=text,
+                camera=cam,
+                staging=staging_str,
+                sfx=turn_sfx,
+                image_idx=image_index.get(cid),
+                audio_idx=audio_index.get(cid),
+            )
+        )
 
     def assemble(d_lines: List[str]) -> str:
         sections = []
-
-        # 1. Style & Scene
         sections.append(f"{STYLE_SHORT}\nScene: {title}.")
-
-        # 2. Reference Bindings
         if bind_line:
             sections.append(bind_line)
-
-        # 3. Action
         if action:
             sections.append(f"Action: {action}")
-
-        # 4. Camera & Audio
         cam_part = f"Camera: {camera}" if camera else "Camera: Dynamic 9:16 vertical framing."
         sections.append(f"{cam_part}\nNative spoken audio in video.")
-
-        # 5. Dialogue with inline camera movements, gestures, and sounds
         if d_lines:
-            dialogue_block = "Dialogue:\n" + "\n\n".join(d_lines)
-            sections.append(dialogue_block)
-
-        # 6. SFX
+            sections.append("Dialogue:\n" + "\n\n".join(d_lines))
         if sfx:
-            sfx_clean = sfx.rstrip(".")
-            sections.append(f"SFX: {sfx_clean}.")
-
+            sections.append(f"SFX: {sfx.rstrip('.')}.")
         return "\n\n".join(sections).strip()
 
     prompt = assemble(dialogue_lines)
-    # Drop trailing dialogue lines until under budget.
     while len(prompt) > max_chars and dialogue_lines:
         dialogue_lines.pop()
         prompt = assemble(dialogue_lines)

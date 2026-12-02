@@ -122,8 +122,8 @@
         </a>
     </div>
 
-    <!-- Live Telemetry Body (Auto-Refreshable via HTMX) -->
-    <div id="agent-m-telemetry-container" hx-get="/ui/agent-m/telemetry" hx-trigger="every 15s" hx-swap="innerHTML">
+    <!-- Live Telemetry Body (load on paint + auto-refresh; keeps sidebar nav instant) -->
+    <div id="agent-m-telemetry-container" hx-get="/ui/agent-m/telemetry" hx-trigger="load, every 15s" hx-swap="innerHTML">
         {% include "partials/agent_m_telemetry.html" %}
     </div>
 

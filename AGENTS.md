@@ -32,11 +32,11 @@ The system operates across **5 Autonomous Agents** coordinated by an Orchestrato
    - Generates embeddings and runs cosine similarity deduplication via pgvector against previous days' pitches.
    - Outputs top 5 friction intersection pitches.
 2. **Agent 1 (`app/agents/agent_1_scriptwriter.py`)**:
-   - Transforms approved pitch into a 4-scene, 60-second episodic dialogue script (Gary, Linda, Chris, Chloe).
-   - Crafts strict Vidu Q4 multi-character generation prompts per scene.
+   - Transforms approved pitch into a 5-clip (~11s each, ~55s total) episodic dialogue script.
+   - Caps ≤3 speaking characters per clip (Vidu `sounds` max) and crafts Vidu Q4 prompts with image + voice bindings.
 3. **Agent 2/3 (`app/studio/generation.py`, `app/engines/vidu_engine.py`)**:
-   - Manages scene-by-scene 9:16 vertical video renders using Vidu reference2video / img2video.
-   - Master FFmpeg stitcher (`app/media/merger.py`) stitches scenes into a seamless episode.
+   - Manages scene-by-scene 9:16 vertical video renders using Vidu reference2video (character PNGs + up to 3 voice MP3s).
+   - Master FFmpeg stitcher (`app/media/merger.py`) stitches clips into a seamless ~55s episode.
 4. **Agent 4 (`app/agents/agent_4_publisher.py`)**:
    - Produces viral episode title, YouTube Shorts/TikTok/Instagram descriptions, hashtags, and hoodie merch punchline.
 5. **Agent 5 (`app/agents/agent_5_seeder.py`)**:

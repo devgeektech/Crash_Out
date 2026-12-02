@@ -152,7 +152,7 @@ def combine_prompt(
         if tag or tone:
             voice_notes.append(f"{c.get('name')}: {tag} {tone}".strip())
     parts = [
-        "15s, 9:16 vertical satirical 2D sitcom CRASH OUT. Native dialogue audio in-clip.",
+        "~10s, 9:16 vertical satirical 2D sitcom CRASH OUT. Native dialogue audio in-clip.",
         tpl.get("scene_instructions") or "",
         f"CAMERA: {tpl.get('camera') or ''}",
         "CHARACTERS:\n" + "\n".join(char_blocks),
