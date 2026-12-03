@@ -425,6 +425,39 @@ class Agent1Scriptwriter:
                 passed, qa_msg = orchestrator.validate_script_qa(candidate_script)
                 if passed:
                     logger.info("Agent 1: Script QA Passed successfully on attempt %d! (%s)", attempt, qa_msg)
+                    try:
+                        from types import SimpleNamespace
+
+                        from app.studio.episode_text_archive import write_episode_archive
+
+                        archive_ep = None
+                        try:
+                            from app.state import store
+
+                            archive_ep = store.get_episode(str(meta["episode_id"]))
+                        except Exception:
+                            archive_ep = None
+                        if archive_ep is None:
+                            archive_ep = SimpleNamespace(
+                                id=meta["episode_id"],
+                                title=meta["episode_title"],
+                                output_folder=None,
+                                selected_concept=c,
+                                available_concepts=[c] if c else [],
+                                script=candidate_script,
+                            )
+                        else:
+                            archive_ep.script = candidate_script
+                        write_episode_archive(
+                            archive_ep,
+                            concept=c or getattr(archive_ep, "selected_concept", None),
+                            script=candidate_script,
+                            system_prompt=system_prompt,
+                            user_prompt=user_prompt,
+                            model=model,
+                        )
+                    except Exception as archive_exc:
+                        logger.warning("Agent 1: temp text archive skipped: %s", archive_exc)
                     return candidate_script
                 else:
                     last_error = qa_msg

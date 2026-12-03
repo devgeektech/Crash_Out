@@ -2619,6 +2619,12 @@ def _apply_regenerated_pitch(
     set_production_status(ep, "draft")
     state_manager.save()
     state_manager.set_active(ep.id)
+    try:
+        from app.studio.episode_text_archive import write_episode_archive
+
+        write_episode_archive(ep, concept=concept, script=getattr(ep, "script", None))
+    except Exception:
+        pass
     note = "Regenerated pitch from scratch" if mode == "fresh" else "Improved pitch with HITL notes"
     if guidance:
         note = f"{note}: {guidance[:160]}"

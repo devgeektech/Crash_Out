@@ -7,6 +7,15 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-03 — Single versioned episode archive txt
+
+Completed:
+- Replaced split temp txts with one combined file per generation: `APPROVED PITCH` → `PROMPT` → `SCRIPT`.
+- Named after episode title; same-episode regenerations add `Name (2).txt`, `Name (3).txt`, …
+- `write_episode_archive()` used by Gateway 1 (pitch snapshot) and Agent 1 (full prompt+script).
+
+Files: `app/studio/episode_text_archive.py`, `app/agents/agent_1_scriptwriter.py`, `app/ui.py`, `temp/episodes/...`
+
 ### 2026-12-03 — Full episode player timing matches scene clips
 
 Completed:
