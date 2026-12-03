@@ -385,12 +385,40 @@
         // Close menu when clicking nav links on narrow screens
         sidebar.querySelectorAll(".nav-link").forEach((link) => {
             link.addEventListener("click", () => {
+                // Abort in-flight HTMX (e.g. Agent M retry) so nav never sticks on the busy bar.
+                try {
+                    if (window.htmx && typeof window.htmx.ajax === "function") {
+                        document.querySelectorAll(".htmx-request").forEach((el) => {
+                            try { window.htmx.trigger(el, "htmx:abort"); } catch (_) { /* ignore */ }
+                        });
+                    }
+                } catch (_) { /* ignore */ }
+                const busy = document.getElementById("busy");
+                if (busy) busy.classList.remove("htmx-request");
                 if (window.innerWidth <= 980) {
                     closeSidebar();
                 }
             });
         });
     }
+
+    // Global: clear busy indicator if an HTMX request errors / aborts / times out.
+    document.body.addEventListener("htmx:sendError", () => {
+        const busy = document.getElementById("busy");
+        if (busy) busy.classList.remove("htmx-request");
+    });
+    document.body.addEventListener("htmx:responseError", () => {
+        const busy = document.getElementById("busy");
+        if (busy) busy.classList.remove("htmx-request");
+    });
+    document.body.addEventListener("htmx:timeout", () => {
+        const busy = document.getElementById("busy");
+        if (busy) busy.classList.remove("htmx-request");
+    });
+    window.addEventListener("pagehide", () => {
+        const busy = document.getElementById("busy");
+        if (busy) busy.classList.remove("htmx-request");
+    });
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", setupSidebarToggle);

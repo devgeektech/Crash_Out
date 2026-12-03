@@ -431,6 +431,8 @@ class AgentMOrchestrator:
                 jstatus = str(job.get("status") or "").lower()
                 jerr = job.get("error")
 
+                if jstatus == "cleared":
+                    continue
                 if jstatus in {"failed", "error"} or (jerr and jstatus != "completed"):
                     inc_id = f"job_{jid}"
                     if inc_id in seen_ids:
@@ -456,6 +458,8 @@ class AgentMOrchestrator:
                     else:
                         category = "Scene Render Pipeline"
 
+                    max_retries = 3
+                    needs_manual = retry_count >= max_retries
                     incidents.append({
                         "incident_id": inc_id,
                         "job_id": jid,
@@ -466,12 +470,14 @@ class AgentMOrchestrator:
                         "category": category,
                         "error_message": str(jerr or "Scene render failed unexpectedly."),
                         "retry_count": retry_count,
-                        "max_retries": 3,
+                        "max_retries": max_retries,
                         "status": "FAILED",
-                        "severity": "CRITICAL" if retry_count >= 2 else "ERROR",
+                        "severity": "CRITICAL" if needs_manual else "ERROR",
                         "timestamp": created_at,
                         "timestamp_str": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created_at)),
                         "can_retry": True,
+                        "needs_manual_retry": needs_manual,
+                        "can_clear": True,
                     })
 
         # 2. Add audit logs from PostgreSQL
@@ -480,7 +486,13 @@ class AgentMOrchestrator:
             resolved_ids = {
                 str((log.get("details") or {}).get("audit_id"))
                 for log in audit_logs
-                if str(log.get("event_type") or "") == "INCIDENT_RESOLVED"
+                if str(log.get("event_type") or "") in {"INCIDENT_RESOLVED", "INCIDENT_CLEARED"}
+            }
+            cleared_job_ids = {
+                str((log.get("details") or {}).get("job_id"))
+                for log in audit_logs
+                if str(log.get("event_type") or "") == "INCIDENT_CLEARED"
+                and (log.get("details") or {}).get("job_id")
             }
 
             for log in audit_logs:
@@ -491,9 +503,20 @@ class AgentMOrchestrator:
                     or "ERROR" in evt
                     or evt.startswith("AGENT")
                 )
-                if is_incident and evt not in ("INCIDENT_RESOLVED", "INCIDENT_RETRIED", "AGENT_0_MANUAL_TRIGGER", "AGENT_M_LOG"):
+                if is_incident and evt not in (
+                    "INCIDENT_RESOLVED",
+                    "INCIDENT_RETRIED",
+                    "INCIDENT_CLEARED",
+                    "AGENT_0_MANUAL_TRIGGER",
+                    "AGENT_M_LOG",
+                ):
                     log_id_str = str(log["id"])
                     if log_id_str in resolved_ids:
+                        continue
+
+                    details = log.get("details") or {}
+                    job_id = details.get("job_id")
+                    if job_id and str(job_id) in cleared_job_ids:
                         continue
 
                     inc_id = f"audit_{log['id']}"
@@ -501,16 +524,17 @@ class AgentMOrchestrator:
                         continue
                     seen_ids.add(inc_id)
 
-                    details = log.get("details") or {}
                     ts_val = log.get("created_at")
                     ts_str = str(ts_val)[:19] if ts_val else time.strftime("%Y-%m-%d %H:%M:%S")
 
                     retry_cnt = int(details.get("retry_count", 0) or 0)
-                    severity = "CRITICAL" if retry_cnt >= 3 or "CRITICAL" in evt else (details.get("severity") or "ERROR")
+                    max_retries = 3
+                    needs_manual = retry_cnt >= max_retries
+                    severity = "CRITICAL" if needs_manual or "CRITICAL" in evt else (details.get("severity") or "ERROR")
 
                     incidents.append({
                         "incident_id": inc_id,
-                        "job_id": details.get("job_id"),
+                        "job_id": job_id,
                         "episode_id": details.get("episode_id", "System"),
                         "episode_title": details.get("episode_title", "System Core"),
                         "scene_id": details.get("scene_id"),
@@ -518,13 +542,22 @@ class AgentMOrchestrator:
                         "category": details.get("category", "System Core"),
                         "error_message": details.get("error") or details.get("message") or "System execution error",
                         "retry_count": retry_cnt,
-                        "max_retries": 3,
+                        "max_retries": max_retries,
                         "status": "FAILED",
                         "severity": severity,
                         "timestamp": time.time(),
                         "timestamp_str": ts_str,
                         "can_retry": True,
+                        "needs_manual_retry": needs_manual,
+                        "can_clear": True,
                     })
+
+            # Drop in-memory job incidents that were manually cleared.
+            if cleared_job_ids:
+                incidents[:] = [
+                    i for i in incidents
+                    if not (str(i.get("job_id") or "") in cleared_job_ids)
+                ]
         except Exception as exc:
             logger.debug("Incident audit retrieval notice: %s", exc)
 
@@ -687,12 +720,9 @@ class AgentMOrchestrator:
                     in_flight_count += 1
             total_credits += float(cost_summary(ep).get("total_credits") or 0.0)
 
-        # Health determination
-        critical_incidents = [i for i in all_incidents if i.get("severity") == "CRITICAL"]
-        if critical_incidents:
-            overall_status = "DEGRADED"
-            status_color = "#ef4444"
-        elif in_flight_count > 0 or len(all_pending_gates) > 0:
+        # Health determination — Agent M is never DEGRADED (OPERATIONAL | IDLE only).
+        # Exhausted auto-retries surface as "Retry Manually" tags on the log board.
+        if in_flight_count > 0 or len(all_pending_gates) > 0 or len(all_incidents) > 0:
             overall_status = "OPERATIONAL"
             status_color = "#10b981"
         else:
@@ -813,7 +843,7 @@ class AgentMOrchestrator:
             active.append({
                 "agent_id": "agent_m",
                 "agent_name": "Agent M",
-                "icon": "🛡️",
+                "icon": "M",
                 "task": "HITL Approval Queue & SLA Heartbeat Monitoring",
                 "target": f"{pending_count} pending episode gates active across studio",
                 "cadence": "Continuous Real-Time",
@@ -825,7 +855,7 @@ class AgentMOrchestrator:
             active.append({
                 "agent_id": "agent_0",
                 "agent_name": "Agent 0",
-                "icon": "🌐",
+                "icon": "A0",
                 "task": "Cached Pitch Pool Maintenance & Deduplication Buffer",
                 "target": "5 ready pitches in catalog buffer",
                 "cadence": "Standing Ready / On-Demand",
@@ -839,7 +869,7 @@ class AgentMOrchestrator:
                 active.append({
                     "agent_id": "agent_1",
                     "agent_name": "Agent 1",
-                    "icon": "✍️",
+                    "icon": "A1",
                     "task": "4-Scene Episodic Script awaiting Human Sign-off (Gate 2)",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
@@ -853,7 +883,7 @@ class AgentMOrchestrator:
                 active.append({
                     "agent_id": "agent_2_3",
                     "agent_name": "Agents 2 & 3",
-                    "icon": "🎬",
+                    "icon": "A3",
                     "task": "Master 9:16 Video & Audio awaiting Human QA (Gate 3)",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
@@ -867,7 +897,7 @@ class AgentMOrchestrator:
                 active.append({
                     "agent_id": "agent_4",
                     "agent_name": "Agent 4",
-                    "icon": "🏷️",
+                    "icon": "A4",
                     "task": "Distribution & Shopify Merch Packaging awaiting Sign-off (Gate 4)",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
@@ -881,7 +911,7 @@ class AgentMOrchestrator:
                 active.append({
                     "agent_id": "agent_5",
                     "agent_name": "Agent 5",
-                    "icon": "🚀",
+                    "icon": "A5",
                     "task": "Guerrilla Seeding Publishing Drafts awaiting Sign-off (Gate 5)",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
@@ -896,7 +926,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_0",
                 "agent_name": "Agent 0",
-                "icon": "🌐",
+                "icon": "A0",
                 "task": "Scheduled Daily Trend Ingest & Friction Scoring Run",
                 "target": "US News, Reddit, Culture & Character Feeds",
                 "time_window": "Tomorrow 06:00 EST (America/New_York)",
@@ -908,7 +938,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_m",
                 "agent_name": "Agent M",
-                "icon": "🛡️",
+                "icon": "M",
                 "task": "Master Orchestrator SLA & Heartbeat Health Audit",
                 "target": "Global Episodic State & Background Workers",
                 "time_window": "Continuous 24/7 Heartbeat (Next Check: In 15s)",
@@ -920,7 +950,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_1",
                 "agent_name": "Agent 1",
-                "icon": "✍️",
+                "icon": "A1",
                 "task": "Automated 4-Scene Dialogue Script Generation",
                 "target": "Triggered on-demand upon tomorrow's Gate 1 pitch selection",
                 "time_window": "Post-Gate 1 Sign-off",
@@ -932,7 +962,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_2_3",
                 "agent_name": "Agents 2 & 3",
-                "icon": "🎬",
+                "icon": "A3",
                 "task": "Vidu Q4 Preview Video & Native Audio Generation Queue",
                 "target": "Triggered on-demand upon tomorrow's Gate 2 script approval",
                 "time_window": "Post-Gate 2 Sign-off",
@@ -944,7 +974,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_4",
                 "agent_name": "Agent 4",
-                "icon": "🏷️",
+                "icon": "A4",
                 "task": "Social Media & Shopify Hoodie Merch Packaging",
                 "target": "Triggered on-demand upon tomorrow's Gate 3 video sign-off",
                 "time_window": "Post-Gate 3 Sign-off",
@@ -956,7 +986,7 @@ class AgentMOrchestrator:
             scheduled.append({
                 "agent_id": "agent_5",
                 "agent_name": "Agent 5",
-                "icon": "🚀",
+                "icon": "A5",
                 "task": "Guerrilla Seeding Campaign Dispatch (Reddit/TikTok/Discord)",
                 "target": "Triggered on-demand upon tomorrow's Gate 4 packaging approval",
                 "time_window": "Post-Gate 4 Sign-off",
@@ -1028,7 +1058,7 @@ class AgentMOrchestrator:
                         "task_id": f"audit_res_{log['id']}",
                         "agent_id": "agent_m",
                         "agent_name": "Agent M",
-                        "agent_icon": "🛡️",
+                        "agent_icon": "M",
                         "title": f"Incident Recovery: Task re-enqueued & recovered (Audit #{details.get('audit_id', '')})",
                         "target": details.get("episode_title") or "Production Engine",
                         "finished_at": ts,
@@ -1043,7 +1073,7 @@ class AgentMOrchestrator:
                         "task_id": f"audit_trig_{log['id']}",
                         "agent_id": "agent_0",
                         "agent_name": "Agent 0",
-                        "agent_icon": "🌐",
+                        "agent_icon": "A0",
                         "title": "On-Demand Trend Ingestion & Friction Scoring",
                         "target": "Global RSS Feed Layers A/B/C",
                         "finished_at": ts,
@@ -1072,7 +1102,7 @@ class AgentMOrchestrator:
                         "task_id": f"audit_inc_{log['id']}",
                         "agent_id": "agent_2_3",
                         "agent_name": "Agents 2 & 3",
-                        "agent_icon": "🎬",
+                        "agent_icon": "A3",
                         "title": f"Scene {details.get('scene_id', 3)} Vidu Q4 Video Render",
                         "target": details.get("episode_title") or "Episode Scene",
                         "finished_at": ts,
@@ -1087,7 +1117,7 @@ class AgentMOrchestrator:
                         "task_id": f"audit_mlog_{log['id']}",
                         "agent_id": "agent_m",
                         "agent_name": "Agent M",
-                        "agent_icon": "🛡️",
+                        "agent_icon": "M",
                         "title": "HITL Gateway Validation & Pipeline State Progression",
                         "target": "Studio Episode",
                         "finished_at": ts,
@@ -1116,7 +1146,7 @@ class AgentMOrchestrator:
                         "task_id": f"agent0_run_{r.get('id')}",
                         "agent_id": "agent_0",
                         "agent_name": "Agent 0",
-                        "agent_icon": "🌐",
+                        "agent_icon": "A0",
                         "title": f"Daily Trend Ingestion & pgvector Deduplication (Run {r.get('run_date')})",
                         "target": "Layer A/B/C RSS News & Reddit Feeds",
                         "finished_at": ts,
@@ -1143,7 +1173,7 @@ class AgentMOrchestrator:
                     "task_id": f"gate_{ep.id}_{g.get('gateway')}",
                     "agent_id": "agent_m",
                     "agent_name": "Agent M",
-                    "agent_icon": "🛡️",
+                    "agent_icon": "M",
                     "title": f"Gateway {g.get('gateway')} Sign-off & QA Criteria Verification",
                     "target": ep.title,
                     "finished_at": g_ts,
@@ -1160,7 +1190,7 @@ class AgentMOrchestrator:
                     "task_id": f"script_{ep.id}",
                     "agent_id": "agent_1",
                     "agent_name": "Agent 1",
-                    "agent_icon": "✍️",
+                    "agent_icon": "A1",
                     "title": "4-Scene Episodic Dialogue Scriptwriting & Merch Trigger",
                     "target": ep.title,
                     "finished_at": ep_ts,
@@ -1195,7 +1225,7 @@ class AgentMOrchestrator:
                     "task_id": f"render_{ep.id}_{s_id}_{int(j_ts)}",
                     "agent_id": "agent_2_3",
                     "agent_name": "Agents 2 & 3",
-                    "agent_icon": "🎬",
+                    "agent_icon": "A3",
                     "title": f"Scene {s_id} Vidu Q4 Vertical Video Render (720p 9:16)",
                     "target": ep.title,
                     "finished_at": j_ts,
@@ -1211,7 +1241,7 @@ class AgentMOrchestrator:
                     "task_id": f"merge_{ep.id}",
                     "agent_id": "agent_2_3",
                     "agent_name": "Agents 2 & 3",
-                    "agent_icon": "🎬",
+                    "agent_icon": "A3",
                     "title": "Master 9:16 Vertical Video Stitching & Native Audio Merge (60s)",
                     "target": ep.title,
                     "finished_at": ep_ts,
@@ -1228,7 +1258,7 @@ class AgentMOrchestrator:
                     "task_id": f"distro_{ep.id}",
                     "agent_id": "agent_4",
                     "agent_name": "Agent 4",
-                    "agent_icon": "🏷️",
+                    "agent_icon": "A4",
                     "title": "Multi-Platform Social Distribution Package & Shopify Merch Mockup",
                     "target": ep.title,
                     "finished_at": ep_ts,
@@ -1245,7 +1275,7 @@ class AgentMOrchestrator:
                     "task_id": f"seed_{ep.id}",
                     "agent_id": "agent_5",
                     "agent_name": "Agent 5",
-                    "agent_icon": "🚀",
+                    "agent_icon": "A5",
                     "title": "Viral Guerrilla Seeding Draft Campaigns",
                     "target": ep.title,
                     "finished_at": ep_ts,
@@ -1276,13 +1306,13 @@ class AgentMOrchestrator:
 
         # Agent Tabs with counts
         agent_tabs = [
-            {"id": "all", "name": "All Agents", "icon": "⚡", "count": len(deduped)},
-            {"id": "agent_m", "name": "Agent M", "icon": "🛡️", "count": sum(1 for t in deduped if t["agent_id"] == "agent_m")},
-            {"id": "agent_0", "name": "Agent 0", "icon": "🌐", "count": sum(1 for t in deduped if t["agent_id"] == "agent_0")},
-            {"id": "agent_1", "name": "Agent 1", "icon": "✍️", "count": sum(1 for t in deduped if t["agent_id"] == "agent_1")},
-            {"id": "agent_2_3", "name": "Agents 2 & 3", "icon": "🎬", "count": sum(1 for t in deduped if t["agent_id"] == "agent_2_3")},
-            {"id": "agent_4", "name": "Agent 4", "icon": "🏷️", "count": sum(1 for t in deduped if t["agent_id"] == "agent_4")},
-            {"id": "agent_5", "name": "Agent 5", "icon": "🚀", "count": sum(1 for t in deduped if t["agent_id"] == "agent_5")},
+            {"id": "all", "name": "All Agents", "icon": "All", "count": len(deduped)},
+            {"id": "agent_m", "name": "Agent M", "icon": "M", "count": sum(1 for t in deduped if t["agent_id"] == "agent_m")},
+            {"id": "agent_0", "name": "Agent 0", "icon": "A0", "count": sum(1 for t in deduped if t["agent_id"] == "agent_0")},
+            {"id": "agent_1", "name": "Agent 1", "icon": "A1", "count": sum(1 for t in deduped if t["agent_id"] == "agent_1")},
+            {"id": "agent_2_3", "name": "Agents 2 & 3", "icon": "A3", "count": sum(1 for t in deduped if t["agent_id"] == "agent_2_3")},
+            {"id": "agent_4", "name": "Agent 4", "icon": "A4", "count": sum(1 for t in deduped if t["agent_id"] == "agent_4")},
+            {"id": "agent_5", "name": "Agent 5", "icon": "A5", "count": sum(1 for t in deduped if t["agent_id"] == "agent_5")},
         ]
 
         # Summary statistics
@@ -1312,12 +1342,65 @@ class AgentMOrchestrator:
             "scheduled_tomorrow": scheduled_tomorrow,
         }
 
+    def clear_incident(self, incident_id: str, actor: str = "Admin") -> Tuple[bool, str]:
+        """Clear one log-board row (per-log). Does not re-run the failed task."""
+        from app.db import delete_system_audit_log
+
+        if incident_id.startswith("audit_"):
+            audit_id = incident_id[6:]
+            try:
+                ok = delete_system_audit_log(int(audit_id))
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                return False, f"Audit log {audit_id} not found."
+            log_system_incident(
+                event_type="INCIDENT_CLEARED",
+                actor=actor,
+                details={"audit_id": audit_id, "incident_id": incident_id, "action": "Log cleared by operator"},
+            )
+            return True, f"Cleared log {incident_id}."
+
+        if incident_id.startswith("job_"):
+            jid = incident_id[4:]
+            target_ep = None
+            target_job = None
+            for ep in state_manager.episodes.values():
+                for job in (ep.generation_jobs or []):
+                    if job.get("id") == jid:
+                        target_ep = ep
+                        target_job = job
+                        break
+                if target_ep:
+                    break
+            if not target_ep or not target_job:
+                return False, f"Job {jid} not found."
+            target_job["status"] = "cleared"
+            target_job["error"] = None
+            state_manager.save()
+            log_system_incident(
+                event_type="INCIDENT_CLEARED",
+                actor=actor,
+                details={
+                    "job_id": jid,
+                    "incident_id": incident_id,
+                    "episode_id": target_ep.id,
+                    "action": "Job failure cleared from log board",
+                },
+            )
+            return True, f"Cleared job log {jid}."
+
+        return False, f"Incident {incident_id} cannot be cleared."
+
     def retry_task(self, incident_id: str, actor: str = "Admin") -> Tuple[bool, str]:
         """
-        One-click task retry:
-        Clears the failed status lock on the job, increments retry count,
-        logs an audit trail event, and triggers execution.
+        One-click / manual task retry.
+
+        Heavy Agent 0/1 work is queued on a background thread so the HTTP
+        response (and sidebar navigation) is never blocked.
         """
+        import threading
+
         if incident_id.startswith("job_"):
             jid = incident_id[4:]
             target_ep = None
@@ -1336,17 +1419,13 @@ class AgentMOrchestrator:
                 return False, f"Job {jid} not found."
 
             from app.studio.generation import update_job
-            from app.main import generate_single_scene
+            from app.studio.worker import enqueue_background
 
-            # Increment retry counter
             curr_retries = int(target_job.get("retry_count") or 0) + 1
             target_job["retry_count"] = curr_retries
-
-            # Clear failed status to waiting
             update_job(target_ep, jid, status="waiting", error=None)
             state_manager.save()
 
-            # Record audit incident in Postgres
             log_system_incident(
                 event_type="INCIDENT_RETRIED",
                 actor=actor,
@@ -1359,77 +1438,125 @@ class AgentMOrchestrator:
                 },
             )
 
-            # Trigger scene execution
             scene_id = int(target_job.get("scene_id") or 1)
             try:
-                generate_single_scene({"scene_id": scene_id})
-                return True, f"Retried Scene {scene_id} for '{target_ep.title}' (Attempt #{curr_retries})."
+                enqueue_background(target_ep, scene_id)
+                return True, f"Queued Scene {scene_id} retry for '{target_ep.title}' (Attempt #{curr_retries})."
             except Exception as exc:
                 update_job(target_ep, jid, status="failed", error=str(exc))
                 state_manager.save()
-                return False, f"Retry failed: {exc}"
+                return False, f"Retry enqueue failed: {exc}"
 
         elif incident_id.startswith("audit_"):
             audit_id = incident_id[6:]
             try:
-                # Check what type of audit incident this was
-                audit_logs = list_system_audit_logs(limit=20)
+                audit_logs = list_system_audit_logs(limit=50)
                 matching = next((lg for lg in audit_logs if str(lg.get("id")) == str(audit_id)), None)
                 evt_type = str(matching.get("event_type") or "") if matching else ""
                 details = matching.get("details") or {} if matching else {}
                 cat = str(details.get("category") or "")
+                prev_retries = int(details.get("retry_count", 0) or 0)
+                next_retries = prev_retries + 1
 
-                # If Agent 0 trend ingestion failed, re-run Agent 0 pipeline
-                if "AGENT0" in evt_type or "Agent 0" in cat:
-                    from app.trends.pipeline import fetch_daily_pitch_run
-                    run = fetch_daily_pitch_run(force_refresh=True)
-                    log_system_incident(
-                        event_type="INCIDENT_RESOLVED",
-                        actor=actor,
-                        details={
-                            "audit_id": audit_id,
-                            "incident_id": incident_id,
-                            "action": "Agent 0 Trend Ingest pipeline re-run succeeded",
-                            "pitches_generated": len(run.get("pitches") or []),
-                        },
-                    )
-                    return True, f"Agent 0 Trend Ingestion re-executed successfully ({len(run.get('pitches') or [])} pitches generated)!"
+                log_system_incident(
+                    event_type="INCIDENT_RETRIED",
+                    actor=actor,
+                    details={
+                        "audit_id": audit_id,
+                        "incident_id": incident_id,
+                        "retry_count": next_retries,
+                        "category": cat or "System Core",
+                        "task_name": details.get("task_name") or evt_type,
+                    },
+                )
 
-                # If Agent 1 scriptwriter failed, re-run Agent 1 script generation
-                elif "AGENT1" in evt_type or "Agent 1" in cat:
-                    from app.agents.agent_1_scriptwriter import scriptwriter_agent
-                    ep_id = details.get("episode_id")
-                    target_ep = state_manager.episodes.get(ep_id) if ep_id else None
-                    concept = target_ep.selected_concept if target_ep else None
-                    if not concept and ep_id:
-                        for e in state_manager.episodes.values():
-                            if e.id == ep_id and e.selected_concept:
-                                concept = e.selected_concept
-                                target_ep = e
-                                break
-                    if not concept:
-                        concept = {
-                            "id": ep_id or "ep_retry",
-                            "title": details.get("episode_title") or "Episode Script Retry",
-                            "headline": details.get("episode_title") or "Episode Script Retry",
-                            "crash_out_angle": "Suburban crisis retry",
-                            "proposed_merch_hook": "Prompted This",
-                        }
-                    new_script = scriptwriter_agent.generate_script(concept, episode_id=ep_id)
-                    if target_ep:
-                        target_ep.script = new_script
-                        state_manager.save()
-                    log_system_incident(
-                        event_type="INCIDENT_RESOLVED",
-                        actor=actor,
-                        details={
-                            "audit_id": audit_id,
-                            "incident_id": incident_id,
-                            "action": f"Agent 1 Scriptwriter re-run succeeded for episode {ep_id or 'new'}",
-                            "scenes_generated": len(new_script.get("scenes") or []),
-                        },
-                    )
-                    return True, f"Agent 1 Scriptwriter re-executed successfully for episode {ep_id or 'new'}!"
+                def _bg_agent0() -> None:
+                    try:
+                        from app.trends.pipeline import fetch_daily_pitch_run
+                        run = fetch_daily_pitch_run(force_refresh=True)
+                        log_system_incident(
+                            event_type="INCIDENT_RESOLVED",
+                            actor=actor,
+                            details={
+                                "audit_id": audit_id,
+                                "incident_id": incident_id,
+                                "action": "Agent 0 Trend Ingest pipeline re-run succeeded",
+                                "pitches_generated": len(run.get("pitches") or []),
+                            },
+                        )
+                    except Exception as exc:
+                        logger.exception("Background Agent 0 retry failed: %s", exc)
+                        log_system_incident(
+                            event_type="ERROR_AGENT0_RETRY",
+                            actor=actor,
+                            details={
+                                "audit_id": audit_id,
+                                "incident_id": incident_id,
+                                "category": "Agent 0 Trend Ingest",
+                                "task_name": "OpenAI Pitch Generation",
+                                "error": str(exc),
+                                "retry_count": next_retries,
+                                "severity": "CRITICAL" if next_retries >= 3 else "ERROR",
+                            },
+                        )
+
+                def _bg_agent1() -> None:
+                    try:
+                        from app.agents.agent_1_scriptwriter import scriptwriter_agent
+                        ep_id = details.get("episode_id")
+                        target_ep = state_manager.episodes.get(ep_id) if ep_id else None
+                        concept = target_ep.selected_concept if target_ep else None
+                        if not concept and ep_id:
+                            for e in state_manager.episodes.values():
+                                if e.id == ep_id and e.selected_concept:
+                                    concept = e.selected_concept
+                                    target_ep = e
+                                    break
+                        if not concept:
+                            concept = {
+                                "id": ep_id or "ep_retry",
+                                "title": details.get("episode_title") or "Episode Script Retry",
+                                "headline": details.get("episode_title") or "Episode Script Retry",
+                                "crash_out_angle": "Suburban crisis retry",
+                                "proposed_merch_hook": "Prompted This",
+                            }
+                        new_script = scriptwriter_agent.generate_script(concept, episode_id=ep_id)
+                        if target_ep:
+                            target_ep.script = new_script
+                            state_manager.save()
+                        log_system_incident(
+                            event_type="INCIDENT_RESOLVED",
+                            actor=actor,
+                            details={
+                                "audit_id": audit_id,
+                                "incident_id": incident_id,
+                                "action": f"Agent 1 Scriptwriter re-run succeeded for episode {ep_id or 'new'}",
+                                "scenes_generated": len(new_script.get("scenes") or []),
+                            },
+                        )
+                    except Exception as exc:
+                        logger.exception("Background Agent 1 retry failed: %s", exc)
+                        log_system_incident(
+                            event_type="ERROR_AGENT1_RETRY",
+                            actor=actor,
+                            details={
+                                "audit_id": audit_id,
+                                "incident_id": incident_id,
+                                "category": "Agent 1 Scriptwriter",
+                                "task_name": details.get("task_name") or "Script Generation",
+                                "error": str(exc),
+                                "retry_count": next_retries,
+                                "severity": "CRITICAL" if next_retries >= 3 else "ERROR",
+                            },
+                        )
+
+                if "AGENT0" in evt_type.upper() or "Agent 0" in cat:
+                    threading.Thread(target=_bg_agent0, name=f"retry-agent0-{audit_id}", daemon=True).start()
+                    return True, "Agent 0 Trend Ingestion queued for background retry. Navigate freely — status will update when finished."
+
+                if "AGENT1" in evt_type.upper() or "Agent 1" in cat:
+                    threading.Thread(target=_bg_agent1, name=f"retry-agent1-{audit_id}", daemon=True).start()
+                    return True, "Agent 1 Scriptwriter queued for background retry."
 
                 log_system_incident(
                     event_type="INCIDENT_RESOLVED",
@@ -1437,10 +1564,10 @@ class AgentMOrchestrator:
                     details={
                         "audit_id": audit_id,
                         "incident_id": incident_id,
-                        "action": "Task re-enqueued and recovered via one-click retry",
+                        "action": "Task marked recovered via one-click retry",
                     },
                 )
-                return True, f"Task {incident_id} re-enqueued and successfully resolved."
+                return True, f"Task {incident_id} marked resolved."
             except Exception as exc:
                 logger.exception("Audit incident retry failed: %s", exc)
                 return False, f"Incident retry failed: {exc}"

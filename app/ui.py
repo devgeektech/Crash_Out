@@ -1531,13 +1531,14 @@ async def ui_agent_m_retry_incident(
     hitl_page: int = 1,
     incidents_page: int = 1,
 ):
-    """One-click task retry for failed Vidu rendering, FFmpeg, or API tasks."""
+    """One-click / manual task retry — never blocks the event loop on Agent 0/1 work."""
     user = get_current_user(request)
     user_id = user.id if user else None
     actor = user.email if user else "Admin"
 
     success, message = orchestrator.retry_task(incident_id, actor=actor)
-    telemetry = await orchestrator.get_temporal_telemetry()
+    # Fast path: do not wait on Temporal for log-board swaps (keeps nav responsive).
+    telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
@@ -1553,6 +1554,44 @@ async def ui_agent_m_retry_incident(
             "request": request,
             "user": user,
             "overview": overview,
+            "toast": message,
+            "toast_kind": "ok" if success else "error",
+        },
+    )
+    if not request.headers.get("hx-request"):
+        return RedirectResponse(url="/agent-m", status_code=303)
+    return resp
+
+
+@router.post("/agent-m/incidents/{incident_id}/clear", response_class=HTMLResponse)
+async def ui_agent_m_clear_incident(
+    request: Request,
+    incident_id: str,
+    hitl_page: int = 1,
+    incidents_page: int = 1,
+):
+    """Clear a single incident log row from the Agent M log board."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    actor = user.email if user else "Admin"
+
+    success, message = orchestrator.clear_incident(incident_id, actor=actor)
+    telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
+    overview = orchestrator.get_orchestration_overview(
+        user_id=user_id,
+        temporal_info=telemetry,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
+    resp = templates.TemplateResponse(
+        request,
+        "partials/agent_m_incidents_section.html",
+        {
+            "request": request,
+            "user": user,
+            "overview": overview,
+            "toast": message,
+            "toast_kind": "ok" if success else "error",
         },
     )
     if not request.headers.get("hx-request"):
@@ -1629,17 +1668,26 @@ async def ui_agent_m_approve_gateway(
 
 @router.post("/agent-m/trigger-agent0")
 async def ui_agent_m_trigger_agent0(request: Request):
-    """Trigger Agent 0 daily trend ingestion on demand."""
+    """Trigger Agent 0 daily trend ingestion on demand (background — never blocks nav)."""
+    import threading
+
     user = get_current_user(request)
     actor = user.email if user else "Admin"
-    try:
-        from app.agents.agent_0_trend_ingest import trend_ingest_agent
-        trend_ingest_agent.fetch_daily_pitches(force_refresh=True)
-        from app.db import log_system_incident
-        log_system_incident("AGENT_0_MANUAL_TRIGGER", actor=actor, details={"action": "Manual trend ingestion run"})
-    except Exception as exc:
-        logger.warning("Manual Agent 0 trigger notice: %s", exc)
 
+    def _run() -> None:
+        try:
+            from app.agents.agent_0_trend_ingest import trend_ingest_agent
+            from app.db import log_system_incident
+            trend_ingest_agent.fetch_daily_pitches(force_refresh=True)
+            log_system_incident(
+                "AGENT_0_MANUAL_TRIGGER",
+                actor=actor,
+                details={"action": "Manual trend ingestion run"},
+            )
+        except Exception as exc:
+            logger.warning("Manual Agent 0 trigger notice: %s", exc)
+
+    threading.Thread(target=_run, name="agent0-manual-ingest", daemon=True).start()
     return RedirectResponse(url="/agent-m", status_code=303)
 
 

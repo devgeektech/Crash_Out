@@ -7,6 +7,27 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-02 — Match page margins to AI Production Studio density
+
+Completed:
+- Global shell padding now matches Studio (`--page-pad-x: 0.65rem`, `--page-pad-y: 0.55rem`).
+- Removed page max-width gutters (`page-shell` / Agent M / tasks full main-column width).
+- Tightened card gaps/padding on Dashboard, Agent M, Tasks, Notifications.
+
+Files: `app/static/css/app.css`, `app/templates/base.html`, `dashboard.html`, `tasks_schedule.html`, `notifications.html`, `credits.html`, Agent M partials
+
+### 2026-12-02 — Agent M: no DEGRADED, background retry, clear logs, responsive
+
+Completed:
+- Agent M status is only **OPERATIONAL** or **IDLE** (never DEGRADED).
+- Exhausted auto-retries show a **Retry Manually** tag; retry still available.
+- Retry / Agent 0 ingest run in background threads so sidebar nav no longer hangs.
+- Per-log clear control (`POST /agent-m/incidents/{id}/clear`) + `delete_system_audit_log`.
+- UI chrome emojis replaced with SVG / agent-chip labels (dashboard, Agent M, tasks, notifications, studio labels).
+- Responsive: topbar padding clears hamburger, overflow-x clipped, page-shell/min-width fixes, Agent M table scroll.
+
+Files: `app/agents/agent_m_orchestrator.py`, `app/db.py`, `app/ui.py`, `app/templates/agent_m.html`, `partials/agent_m_*.html`, `dashboard.html`, `notifications.html`, `app/static/css/app.css`, `app/static/js/ui.js`
+
 ### 2026-12-02 — Live pull master (`54.166.201.137`)
 
 Completed:

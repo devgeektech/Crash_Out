@@ -37,7 +37,7 @@
                 <!-- Vidu Q4 Video Prompt & Character References (Moved Above) -->
                 <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
                     <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm) var(--radius-sm) 0 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
-                        <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">⚡ Vidu Q4 Video Prompt & Character References</span>
+                        <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">Vidu Q4 Video Prompt &amp; Character References</span>
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
                             <span
                                 class="badge badge-info"
@@ -86,7 +86,7 @@
                                 style="font-size: 0.82rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
                                 title="Rebuild Dialogue Review cards from the Vidu prompt above"
                             >
-                                <span>🔄 Sync Screenplay</span>
+                                <span>Sync Screenplay</span>
                             </button>
                         </div>
                     </div>
@@ -113,7 +113,7 @@
                     {% endif %}
                     {% if active_script_scene.scene_action %}
                     <div style="font-size: 0.92rem; line-height: 1.5; color: var(--text); margin-bottom: 0.4rem;">
-                        <strong style="color: var(--brand); font-weight: 700;">🎬 Scene Action & Blocking:</strong> {{ active_script_scene.scene_action }}
+                        <strong style="color: var(--brand); font-weight: 700;">Scene Action &amp; Blocking:</strong> {{ active_script_scene.scene_action }}
                         <span style="font-size: 0.76rem; color: var(--muted); font-weight: 400; display: block; margin-top: 0.15rem;">(The physical staging, character movements, and prop interactions across the ~10-second clip)</span>
                     </div>
                     {% endif %}
@@ -171,7 +171,7 @@
                                 {% endif %}
                                 {% if line.action or line.vidu_action %}
                                 <div style="color: var(--text); line-height: 1.45;">
-                                    <strong style="color: var(--brand); font-weight: 600;">🎬 Gesture:</strong> {{ line.action or line.vidu_action }}
+                                    <strong style="color: var(--brand); font-weight: 600;">Gesture:</strong> {{ line.action or line.vidu_action }}
                                 </div>
                                 {% endif %}
                                 {% if line.sfx %}
