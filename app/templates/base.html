@@ -124,19 +124,44 @@
                 </a>
             </nav>
 
-            <div style="margin-top: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 0.5rem;">
-                <a class="sidebar-credits-panel {% if page == 'credits' %}active{% endif %}" href="/credits" title="View episode-by-episode credits breakdown" style="margin: 0;">
+            <div class="sidebar-credits-dock">
+                {% if vidu_credit_balance is defined %}
+                {% set _vidu_bal = vidu_credit_balance %}
+                {% elif get_vidu_credit_balance is defined %}
+                {% set _vidu_bal = get_vidu_credit_balance() %}
+                {% else %}
+                {% set _vidu_bal = none %}
+                {% endif %}
+                <a class="sidebar-credits-panel {% if page == 'credits' %}active{% endif %} {% if _vidu_bal and _vidu_bal.is_low %}is-low{% endif %}" href="/credits" title="Vidu balance and episode credit usage">
                     <div class="credits-panel-head">
                         <span class="credits-panel-icon" aria-hidden="true">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                         </span>
-                        <span class="credits-panel-title">Credits Used</span>
+                        <span class="credits-panel-title">Available Credits</span>
+                        {% if _vidu_bal and _vidu_bal.is_low %}
+                        <span class="credits-alert-icon" title="Credits below {{ '{:,}'.format(_vidu_bal.threshold|default(5000)|int) }}" aria-label="Low credits alert">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        </span>
+                        {% endif %}
                     </div>
+                    {% if _vidu_bal and _vidu_bal.available and _vidu_bal.remaining is not none %}
+                    <div class="credits-panel-val {% if _vidu_bal.is_low %}is-low{% endif %}">
+                        <strong>{{ '{:,}'.format(_vidu_bal.remaining|int) }}</strong>
+                        <span class="credits-unit">available</span>
+                    </div>
+                    <div class="credits-panel-sub muted">
+                        Used {{ '%.0f'|format((total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0)) }}
+                        {% if _vidu_bal.is_low %} · Low (&lt; {{ '{:,}'.format(_vidu_bal.threshold|default(5000)|int) }}){% endif %}
+                    </div>
+                    {% else %}
                     <div class="credits-panel-val">
-                        <strong>{{ '%.1f'|format((total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0.0)) }}</strong>
-                        <span class="credits-unit">credits</span>
+                        <strong>{{ '%.0f'|format((total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0)) }}</strong>
+                        <span class="credits-unit">used</span>
                     </div>
-                    <div class="credits-panel-sub muted">Video Generations</div>
+                    <div class="credits-panel-sub muted">
+                        {% if _vidu_bal and _vidu_bal.error %}Balance unavailable{% else %}Video Generations{% endif %}
+                    </div>
+                    {% endif %}
                 </a>
             </div>
         </aside>
@@ -202,6 +227,9 @@
                         <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
                         <line x1="12" y1="9" x2="12" y2="13"></line>
                         <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                    <svg id="app-confirm-icon-action" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+                        <polygon points="6 3 20 12 6 21 6 3"></polygon>
                     </svg>
                 </div>
                 <div>

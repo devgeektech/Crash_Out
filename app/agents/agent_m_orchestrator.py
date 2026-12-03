@@ -14,53 +14,83 @@ from app.db import log_system_incident, list_system_audit_logs, get_conn
 
 logger = logging.getLogger("app.agent_m")
 
+# Matches AI Production Studio stepper (STAGE_LABELS / STAGE_MARKS in ui.py):
+# A0 Trend Research & Approve Pitch → A1 Scriptwriter → A2 Animation & Rendering
+# → A4 Publishing & Merchandising → A5 Community & Promotion (+ Agent M orchestrator).
 GATEWAY_METADATA = {
     1: {
-        "title": "Gate 1: Trend Pitch Selection",
-        "agent": "Agent 0 (Trend Ingest & Pitch Engine)",
+        "title": "Gate 1: Trend Research & Approve Pitch",
+        "agent": "Agent 0 (Trend Research & Approve Pitch)",
+        "agent_id": "agent_0",
         "stage": 0,
-        "description": "5 friction-intersection pitches generated across Layer A/B/C news and youth feeds. Awaiting human selection & sign-off.",
+        "description": "Top friction pitches from Layer A (news) + Layer B (youth/Reddit/meme). Awaiting human selection & Approve Pitch.",
         "badge_color": "#0284c7",
         "badge_bg": "#e0f2fe",
         "action_label": "Review Pitches",
     },
     2: {
-        "title": "Gate 2: Script & Merch Trigger Review",
-        "agent": "Agent 1 (Scriptwriter & Punchline Architect)",
+        "title": "Gate 2: Scriptwriter Review",
+        "agent": "Agent 1 (Scriptwriter)",
+        "agent_id": "agent_1",
         "stage": 2,
-        "description": "5-clip dialogue script (~10s each, ~55s total) with character voice refs (≤3/clip) plus satirical merch punchline trigger awaiting sign-off.",
+        "description": "5-clip dialogue script (~10s each, ~55s total) with ≤3 voice refs per clip plus merch punchline. Awaiting Scriptwriter sign-off.",
         "badge_color": "#7c3aed",
         "badge_bg": "#f5f3ff",
         "action_label": "Review Script",
     },
     3: {
-        "title": "Gate 3: 9:16 Master Video & Audio QA",
-        "agent": "Agents 2 & 3 (Vidu Q4 Preview & Native Audio)",
+        "title": "Gate 3: Animation & Rendering QA",
+        "agent": "Agent 2 (Animation & Rendering)",
+        "agent_id": "agent_2",
         "stage": 3,
-        "description": "Vertical 9:16 scene video generation and FFmpeg seamless stitch completed. Awaiting visual & audio QA approval.",
+        "description": "Vidu Q4 9:16 scene renders + FFmpeg master stitch. Awaiting Animation & Rendering approval.",
         "badge_color": "#db2777",
         "badge_bg": "#fdf2f8",
         "action_label": "Review Master Video",
     },
     4: {
-        "title": "Gate 4: Merch & Distribution Package",
-        "agent": "Agent 4 (Merch & Distribution Packager)",
+        "title": "Gate 4: Publishing & Merchandising",
+        "agent": "Agent 4 (Publishing & Merchandising)",
+        "agent_id": "agent_4",
         "stage": 4,
-        "description": "Viral YouTube Shorts, TikTok, and IG captions generated with automated Shopify hoodie mockups awaiting sign-off.",
+        "description": "Social titles/captions and merch mockup package. Awaiting Publishing & Merchandising sign-off.",
         "badge_color": "#ea580c",
         "badge_bg": "#fff7ed",
         "action_label": "Review Merch Package",
     },
     5: {
-        "title": "Gate 5: Guerrilla Seeding & Publishing Sign-Off",
-        "agent": "Agent 5 (Guerrilla Seeder & Community Distro)",
+        "title": "Gate 5: Community & Promotion",
+        "agent": "Agent 5 (Community & Promotion)",
+        "agent_id": "agent_5",
         "stage": 5,
-        "description": "Targeted Reddit, TikTok, and Discord engagement seeding drafts ready. Awaiting final authorization for broadcast.",
+        "description": "Reddit / TikTok / Discord seeding drafts ready. Awaiting Community & Promotion launch sign-off.",
         "badge_color": "#16a34a",
         "badge_bg": "#f0fdf4",
         "action_label": "Review Seeding & Launch",
     },
 }
+
+# Studio-aligned agent chips for Task & Schedule transparency.
+STUDIO_AGENTS = {
+    "agent_m": {"id": "agent_m", "name": "Agent M", "icon": "M", "role": "Orchestrator"},
+    "agent_0": {"id": "agent_0", "name": "Agent 0", "icon": "A0", "role": "Trend Research & Approve Pitch"},
+    "agent_1": {"id": "agent_1", "name": "Agent 1", "icon": "A1", "role": "Scriptwriter"},
+    "agent_2": {"id": "agent_2", "name": "Agent 2", "icon": "A2", "role": "Animation & Rendering"},
+    "agent_4": {"id": "agent_4", "name": "Agent 4", "icon": "A4", "role": "Publishing & Merchandising"},
+    "agent_5": {"id": "agent_5", "name": "Agent 5", "icon": "A5", "role": "Community & Promotion"},
+}
+
+
+def _normalize_agent_id(agent_id: Optional[str]) -> str:
+    key = (agent_id or "all").lower().strip()
+    # Legacy filter id from older Tasks UI / Agents 2 & 3 naming.
+    if key in {"agent_2_3", "agent_2&3", "agents_2_3", "a2", "a3"}:
+        return "agent_2"
+    return key
+
+
+def _studio_agent(agent_id: str) -> Dict[str, str]:
+    return STUDIO_AGENTS.get(_normalize_agent_id(agent_id), STUDIO_AGENTS["agent_m"])
 
 def paginate_items(items: List[Any], page: int = 1, page_size: int = 4) -> Dict[str, Any]:
     """Helper to paginate lists with boundary checks, item ranges, and page metadata."""
@@ -371,7 +401,7 @@ class AgentMOrchestrator:
                         hook = ep.selected_concept.get("cultural_hook") or ep.selected_concept.get("hook")
                     summary = hook or f"{len(getattr(ep, 'available_concepts', None) or [])} pitches available for review"
                 elif gw == 2:
-                    summary = getattr(ep, "merch_punchline", None) or "4-Scene dialogue script & merch punchline"
+                    summary = getattr(ep, "merch_punchline", None) or "5-clip Scriptwriter dialogue & merch punchline"
                 elif gw == 3:
                     scenes = getattr(ep, "scene_videos", None) or []
                     summary = f"{len(scenes)} clips rendered - Master vertical 9:16 video (~55s)"
@@ -767,51 +797,51 @@ class AgentMOrchestrator:
             {
                 "id": "agent_0",
                 "name": "Agent 0",
-                "role": "Trend Ingest & Pitch Engine",
+                "role": "Trend Research & Approve Pitch",
                 "status": "ACTIVE" if (temporal_info and temporal_info.get("schedule", {}).get("active")) else ("IN REVIEW" if pending_gate_1 > 0 else "READY"),
                 "status_color": "#10b981" if (temporal_info and temporal_info.get("schedule", {}).get("active")) else ("#f59e0b" if pending_gate_1 > 0 else "#6b7280"),
                 "cadence": "Daily 06:00 EST / On-Demand",
-                "description": "Fetches news feeds, calculates friction scores, and deduplicates pitch cards via pgvector.",
+                "description": "Layer A/B ingest, friction scoring, pgvector dedupe, and Approve Pitch handoff (Studio A0).",
                 "metrics": f"Run {latest_run_date}: {latest_pitch_count} pitches · {pending_gate_1} awaiting Gate 1 selection",
             },
             {
                 "id": "agent_1",
                 "name": "Agent 1",
-                "role": "Scriptwriter & Dialogue Architect",
+                "role": "Scriptwriter",
                 "status": "IN REVIEW" if pending_gate_2 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_2 > 0 else "#8b5cf6",
                 "cadence": "On-Demand (Per Pitch Approval)",
-                "description": "Generates 5×~10s dialogue scripts with ≤3 voice refs per clip, prompt budgets, and merch triggers.",
+                "description": "Writes 5×~10s dialogue scripts with ≤3 voice refs per clip and merch punchline (Studio A1).",
                 "metrics": f"{authored_scripts} scripts authored · {pending_gate_2} awaiting Gate 2 review",
             },
             {
-                "id": "agent_2_3",
-                "name": "Agent 2 & 3",
-                "role": "Vidu Q4 Preview Video & Native Audio",
+                "id": "agent_2",
+                "name": "Agent 2",
+                "role": "Animation & Rendering",
                 "status": "RENDERING" if in_flight_count > 0 else ("IN REVIEW" if pending_gate_3 > 0 else "IDLE"),
                 "status_color": "#db2777" if in_flight_count > 0 else ("#f59e0b" if pending_gate_3 > 0 else "#6b7280"),
                 "cadence": "Continuous Render Pipeline",
-                "description": "Generates 9:16 vertical video scenes with synchronized native audio via Vidu reference2video.",
+                "description": "Vidu Q4 9:16 scene renders with native audio + FFmpeg master stitch (Studio Animation & Rendering).",
                 "metrics": f"{rendered_clips} scene clips · {merged_masters} master 9:16 videos · {pending_gate_3} awaiting Gate 3 QA",
             },
             {
                 "id": "agent_4",
                 "name": "Agent 4",
-                "role": "Merch & Distribution Packager",
+                "role": "Publishing & Merchandising",
                 "status": "IN REVIEW" if pending_gate_4 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_4 > 0 else "#ea580c",
                 "cadence": "Per Episode Video Sign-off",
-                "description": "Packages multi-platform social titles, tags, and generates automated Shopify hoodie merch mockups.",
+                "description": "Builds social publish metadata and merch mockups (Studio Publishing & Merchandising).",
                 "metrics": f"{packaged_episodes} distribution packages · {pending_gate_4} awaiting Gate 4 sign-off",
             },
             {
                 "id": "agent_5",
                 "name": "Agent 5",
-                "role": "Guerrilla Seeder & Community Distro",
+                "role": "Community & Promotion",
                 "status": "IN REVIEW" if pending_gate_5 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_5 > 0 else "#059669",
                 "cadence": "Post-Distribution",
-                "description": "Crafts contextual viral engagement drafts for target Reddit, TikTok, and Discord channels.",
+                "description": "Drafts Reddit / TikTok / Discord seeding (Studio Community & Promotion).",
                 "metrics": f"{seeded_campaigns} campaigns drafted · {pending_gate_5} awaiting Gate 5 sign-off",
             },
         ]
@@ -837,82 +867,103 @@ class AgentMOrchestrator:
 
     def _get_active_upcoming_tasks(self, agent_id: str, episodes: List[Any]) -> List[Dict[str, Any]]:
         active = []
+        agent_key = _normalize_agent_id(agent_id)
+
+        def _match(aid: str) -> bool:
+            return agent_key in ("all", aid)
+
         # Agent M
-        if agent_id in ("all", "agent_m"):
+        if _match("agent_m"):
+            a = _studio_agent("agent_m")
             pending_count = sum(1 for ep in episodes if (ep.current_gateway or 1) <= 5 and ep.status not in ("COMPLETED", "PUBLISHED_FINAL"))
             active.append({
-                "agent_id": "agent_m",
-                "agent_name": "Agent M",
-                "icon": "M",
-                "task": "HITL Approval Queue & SLA Heartbeat Monitoring",
-                "target": f"{pending_count} pending episode gates active across studio",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "HITL gateway queue & SLA heartbeat (Studio orchestrator)",
+                "target": f"{pending_count} episode gates open across Production Studio",
                 "cadence": "Continuous Real-Time",
                 "status": "MONITORING",
                 "status_color": "#10b981",
             })
-        # Agent 0
-        if agent_id in ("all", "agent_0"):
-            active.append({
-                "agent_id": "agent_0",
-                "agent_name": "Agent 0",
-                "icon": "A0",
-                "task": "Cached Pitch Pool Maintenance & Deduplication Buffer",
-                "target": "5 ready pitches in catalog buffer",
-                "cadence": "Standing Ready / On-Demand",
-                "status": "READY",
-                "status_color": "#10b981",
-            })
-        # Agent 1
-        if agent_id in ("all", "agent_1"):
-            g2_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 2]
-            for ep in g2_eps[:3]:
+        # Agent 0 — Trend Research & Approve Pitch
+        if _match("agent_0"):
+            a = _studio_agent("agent_0")
+            g1_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 1]
+            if g1_eps:
+                for ep in g1_eps[:3]:
+                    active.append({
+                        "agent_id": a["id"],
+                        "agent_name": a["name"],
+                        "icon": a["icon"],
+                        "task": "Trend Research & Approve Pitch awaiting Gate 1 sign-off",
+                        "target": ep.title,
+                        "cadence": "Awaiting Human Review",
+                        "status": "IN REVIEW",
+                        "status_color": "#f59e0b",
+                    })
+            else:
                 active.append({
-                    "agent_id": "agent_1",
-                    "agent_name": "Agent 1",
-                    "icon": "A1",
-                    "task": "4-Scene Episodic Script awaiting Human Sign-off (Gate 2)",
+                    "agent_id": a["id"],
+                    "agent_name": a["name"],
+                    "icon": a["icon"],
+                    "task": "Pitch pool ready · Trend Research standing by",
+                    "target": "Layer A/B feeds + Approve Pitch catalog",
+                    "cadence": "Standing Ready / On-Demand",
+                    "status": "READY",
+                    "status_color": "#10b981",
+                })
+        # Agent 1 — Scriptwriter
+        if _match("agent_1"):
+            a = _studio_agent("agent_1")
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 2][:3]:
+                active.append({
+                    "agent_id": a["id"],
+                    "agent_name": a["name"],
+                    "icon": a["icon"],
+                    "task": "Scriptwriter 5-clip dialogue awaiting Gate 2 sign-off",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
                     "status": "IN REVIEW",
                     "status_color": "#f59e0b",
                 })
-        # Agents 2 & 3
-        if agent_id in ("all", "agent_2_3"):
-            g3_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 3]
-            for ep in g3_eps[:3]:
+        # Agent 2 — Animation & Rendering
+        if _match("agent_2"):
+            a = _studio_agent("agent_2")
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 3][:3]:
                 active.append({
-                    "agent_id": "agent_2_3",
-                    "agent_name": "Agents 2 & 3",
-                    "icon": "A3",
-                    "task": "Master 9:16 Video & Audio awaiting Human QA (Gate 3)",
+                    "agent_id": a["id"],
+                    "agent_name": a["name"],
+                    "icon": a["icon"],
+                    "task": "Animation & Rendering master 9:16 awaiting Gate 3 QA",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
                     "status": "IN REVIEW",
                     "status_color": "#f59e0b",
                 })
-        # Agent 4
-        if agent_id in ("all", "agent_4"):
-            g4_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 4]
-            for ep in g4_eps[:3]:
+        # Agent 4 — Publishing & Merchandising
+        if _match("agent_4"):
+            a = _studio_agent("agent_4")
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 4][:3]:
                 active.append({
-                    "agent_id": "agent_4",
-                    "agent_name": "Agent 4",
-                    "icon": "A4",
-                    "task": "Distribution & Shopify Merch Packaging awaiting Sign-off (Gate 4)",
+                    "agent_id": a["id"],
+                    "agent_name": a["name"],
+                    "icon": a["icon"],
+                    "task": "Publishing & Merchandising package awaiting Gate 4 sign-off",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
                     "status": "IN REVIEW",
                     "status_color": "#f59e0b",
                 })
-        # Agent 5
-        if agent_id in ("all", "agent_5"):
-            g5_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 5]
-            for ep in g5_eps[:3]:
+        # Agent 5 — Community & Promotion
+        if _match("agent_5"):
+            a = _studio_agent("agent_5")
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 5][:3]:
                 active.append({
-                    "agent_id": "agent_5",
-                    "agent_name": "Agent 5",
-                    "icon": "A5",
-                    "task": "Guerrilla Seeding Publishing Drafts awaiting Sign-off (Gate 5)",
+                    "agent_id": a["id"],
+                    "agent_name": a["name"],
+                    "icon": a["icon"],
+                    "task": "Community & Promotion seeding drafts awaiting Gate 5 sign-off",
                     "target": ep.title,
                     "cadence": "Awaiting Human Review",
                     "status": "IN REVIEW",
@@ -922,73 +973,84 @@ class AgentMOrchestrator:
 
     def _get_scheduled_tomorrow_tasks(self, agent_id: str) -> List[Dict[str, Any]]:
         scheduled = []
-        if agent_id in ("all", "agent_0"):
+        agent_key = _normalize_agent_id(agent_id)
+
+        def _match(aid: str) -> bool:
+            return agent_key in ("all", aid)
+
+        if _match("agent_0"):
+            a = _studio_agent("agent_0")
             scheduled.append({
-                "agent_id": "agent_0",
-                "agent_name": "Agent 0",
-                "icon": "A0",
-                "task": "Scheduled Daily Trend Ingest & Friction Scoring Run",
-                "target": "US News, Reddit, Culture & Character Feeds",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Daily Trend Research ingest (Layer A/B) & friction scoring",
+                "target": "US news + Reddit / meme / youth feeds",
                 "time_window": "Tomorrow 06:00 EST (America/New_York)",
                 "engine": "Temporal Schedule agent0-daily-6am-est",
                 "status": "QUEUED",
                 "status_color": "#0ea5e9",
             })
-        if agent_id in ("all", "agent_m"):
+        if _match("agent_m"):
+            a = _studio_agent("agent_m")
             scheduled.append({
-                "agent_id": "agent_m",
-                "agent_name": "Agent M",
-                "icon": "M",
-                "task": "Master Orchestrator SLA & Heartbeat Health Audit",
-                "target": "Global Episodic State & Background Workers",
-                "time_window": "Continuous 24/7 Heartbeat (Next Check: In 15s)",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Orchestrator SLA & heartbeat health audit",
+                "target": "Production Studio episodic state & workers",
+                "time_window": "Continuous 24/7 Heartbeat",
                 "engine": "Temporal Engine + In-Memory Supervisor",
                 "status": "SCHEDULED",
                 "status_color": "#10b981",
             })
-        if agent_id in ("all", "agent_1"):
+        if _match("agent_1"):
+            a = _studio_agent("agent_1")
             scheduled.append({
-                "agent_id": "agent_1",
-                "agent_name": "Agent 1",
-                "icon": "A1",
-                "task": "Automated 4-Scene Dialogue Script Generation",
-                "target": "Triggered on-demand upon tomorrow's Gate 1 pitch selection",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Scriptwriter 5-clip dialogue generation",
+                "target": "Triggers after Gate 1 Approve Pitch",
                 "time_window": "Post-Gate 1 Sign-off",
                 "engine": "Scriptwriter Dialogue Pipeline",
                 "status": "PENDING TRIGGER",
                 "status_color": "#8b5cf6",
             })
-        if agent_id in ("all", "agent_2_3"):
+        if _match("agent_2"):
+            a = _studio_agent("agent_2")
             scheduled.append({
-                "agent_id": "agent_2_3",
-                "agent_name": "Agents 2 & 3",
-                "icon": "A3",
-                "task": "Vidu Q4 Preview Video & Native Audio Generation Queue",
-                "target": "Triggered on-demand upon tomorrow's Gate 2 script approval",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Animation & Rendering Vidu Q4 queue",
+                "target": "Triggers after Gate 2 Scriptwriter approval",
                 "time_window": "Post-Gate 2 Sign-off",
-                "engine": "Vidu reference2video + ElevenLabs Engine",
+                "engine": "Vidu reference2video + FFmpeg stitch",
                 "status": "PENDING TRIGGER",
                 "status_color": "#db2777",
             })
-        if agent_id in ("all", "agent_4"):
+        if _match("agent_4"):
+            a = _studio_agent("agent_4")
             scheduled.append({
-                "agent_id": "agent_4",
-                "agent_name": "Agent 4",
-                "icon": "A4",
-                "task": "Social Media & Shopify Hoodie Merch Packaging",
-                "target": "Triggered on-demand upon tomorrow's Gate 3 video sign-off",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Publishing & Merchandising package build",
+                "target": "Triggers after Gate 3 Animation & Rendering approval",
                 "time_window": "Post-Gate 3 Sign-off",
-                "engine": "Publisher Engine + Shopify Store Sync",
+                "engine": "Publisher Engine + Merch Mockup",
                 "status": "PENDING TRIGGER",
                 "status_color": "#ea580c",
             })
-        if agent_id in ("all", "agent_5"):
+        if _match("agent_5"):
+            a = _studio_agent("agent_5")
             scheduled.append({
-                "agent_id": "agent_5",
-                "agent_name": "Agent 5",
-                "icon": "A5",
-                "task": "Guerrilla Seeding Campaign Dispatch (Reddit/TikTok/Discord)",
-                "target": "Triggered on-demand upon tomorrow's Gate 4 packaging approval",
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "icon": a["icon"],
+                "task": "Community & Promotion seeding draft dispatch",
+                "target": "Triggers after Gate 4 Publishing & Merchandising approval",
                 "time_window": "Post-Gate 4 Sign-off",
                 "engine": "Seeder Distribution Engine",
                 "status": "PENDING TRIGGER",
@@ -1012,308 +1074,292 @@ class AgentMOrchestrator:
           3. Scheduled (Tomorrow): Queued tasks planned for next day.
         """
         now = time.time()
-        agent_key = (agent_id or "all").lower().strip()
+        agent_key = _normalize_agent_id(agent_id)
         episodes = state_manager.list_episodes_sorted(user_id=user_id)
-        
+        window_hours = max(1, int(hours or 24))
+        cutoff_ts = now - (window_hours * 3600)
+
+        def _rel(ts: float) -> str:
+            diff = max(0.0, now - ts)
+            if diff < 60:
+                return "Just now"
+            if diff < 3600:
+                return f"{int(diff // 60)}m ago"
+            if diff < 86400:
+                return f"{int(diff // 3600)}h ago"
+            return f"{int(diff // 86400)}d ago"
+
+        def _parse_ts(ts_val: Any, default: float = now) -> float:
+            if isinstance(ts_val, (int, float)):
+                return float(ts_val)
+            if isinstance(ts_val, datetime):
+                return ts_val.timestamp()
+            if isinstance(ts_val, str):
+                try:
+                    return datetime.fromisoformat(ts_val.replace("Z", "+00:00")).timestamp()
+                except Exception:
+                    return default
+            return default
+
+        def _task_row(
+            *,
+            task_id: str,
+            agent_id_key: str,
+            title: str,
+            target: str,
+            finished_at: float,
+            final_status: str,
+            details: str,
+            status_badge_bg: str = "#e7f2ec",
+            status_badge_color: str = "#166534",
+        ) -> Dict[str, Any]:
+            a = _studio_agent(agent_id_key)
+            time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(finished_at))
+            return {
+                "task_id": task_id,
+                "agent_id": a["id"],
+                "agent_name": a["name"],
+                "agent_icon": a["icon"],
+                "agent_role": a["role"],
+                "title": title,
+                "target": target,
+                "finished_at": finished_at,
+                "finished_at_str": f"{time_str} ({_rel(finished_at)})",
+                "final_status": final_status,
+                "status_badge_bg": status_badge_bg,
+                "status_badge_color": status_badge_color,
+                "details": details,
+            }
+
         all_tasks: List[Dict[str, Any]] = []
-        
-        # 1. Audit logs
+
+        # 1. Audit logs (orchestrator / ingest / render incidents)
         try:
-            audit_logs = list_system_audit_logs(limit=100)
+            audit_logs = list_system_audit_logs(limit=200)
             resolved_audit_ids = {
                 str((l.get("details") or {}).get("audit_id"))
                 for l in audit_logs
                 if l.get("event_type") == "INCIDENT_RESOLVED"
             }
-            
-            for log in audit_logs:
-                ts_val = log.get("created_at")
-                if isinstance(ts_val, (int, float)):
-                    ts = float(ts_val)
-                elif isinstance(ts_val, datetime):
-                    ts = ts_val.timestamp()
-                elif isinstance(ts_val, str):
-                    try:
-                        ts = datetime.fromisoformat(ts_val.replace("Z", "+00:00")).timestamp()
-                    except Exception:
-                        ts = now
-                else:
-                    ts = now
 
+            for log in audit_logs:
+                ts = _parse_ts(log.get("created_at"))
+                if ts < cutoff_ts:
+                    continue
                 evt = str(log.get("event_type") or "")
                 details = log.get("details") or {}
-                time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
-                diff = max(0.0, now - ts)
-                if diff < 60:
-                    rel_time = "Just now"
-                elif diff < 3600:
-                    rel_time = f"{int(diff // 60)}m ago"
-                elif diff < 86400:
-                    rel_time = f"{int(diff // 3600)}h ago"
-                else:
-                    rel_time = f"{int(diff // 86400)}d ago"
 
                 if evt == "INCIDENT_RESOLVED":
-                    all_tasks.append({
-                        "task_id": f"audit_res_{log['id']}",
-                        "agent_id": "agent_m",
-                        "agent_name": "Agent M",
-                        "agent_icon": "M",
-                        "title": f"Incident Recovery: Task re-enqueued & recovered (Audit #{details.get('audit_id', '')})",
-                        "target": details.get("episode_title") or "Production Engine",
-                        "finished_at": ts,
-                        "finished_at_str": f"{time_str} ({rel_time})",
-                        "final_status": "Success",
-                        "status_badge_bg": "#e7f2ec",
-                        "status_badge_color": "#166534",
-                        "details": details.get("action") or "Task recovered via 1-click retry.",
-                    })
+                    all_tasks.append(_task_row(
+                        task_id=f"audit_res_{log['id']}",
+                        agent_id_key="agent_m",
+                        title=f"Incident recovery · re-enqueued task (Audit #{details.get('audit_id', '')})",
+                        target=details.get("episode_title") or "Production Studio",
+                        finished_at=ts,
+                        final_status="Success",
+                        details=details.get("action") or "Recovered via 1-click retry.",
+                    ))
                 elif evt == "AGENT_0_MANUAL_TRIGGER":
-                    all_tasks.append({
-                        "task_id": f"audit_trig_{log['id']}",
-                        "agent_id": "agent_0",
-                        "agent_name": "Agent 0",
-                        "agent_icon": "A0",
-                        "title": "On-Demand Trend Ingestion & Friction Scoring",
-                        "target": "Global RSS Feed Layers A/B/C",
-                        "finished_at": ts,
-                        "finished_at_str": f"{time_str} ({rel_time})",
-                        "final_status": "Success",
-                        "status_badge_bg": "#e7f2ec",
-                        "status_badge_color": "#166534",
-                        "details": "Manual ingestion triggered; raw trends and friction evaluated.",
-                    })
+                    all_tasks.append(_task_row(
+                        task_id=f"audit_trig_{log['id']}",
+                        agent_id_key="agent_0",
+                        title="Trend Research · on-demand ingest & friction scoring",
+                        target="Layer A (news) + Layer B (youth/Reddit/meme)",
+                        finished_at=ts,
+                        final_status="Success",
+                        details="Manual Trend Research run; pitches refreshed for Approve Pitch.",
+                    ))
                 elif evt.startswith("INCIDENT_VIDU"):
                     is_res = str(log["id"]) in resolved_audit_ids
                     retry_cnt = int(details.get("retry_count", 1) or 1)
                     if is_res:
-                        st = "Success"
-                        bg = "#e7f2ec"
-                        col = "#166534"
+                        st, bg, col = "Success", "#e7f2ec", "#166534"
                     elif retry_cnt < 3:
-                        st = "Retrying"
-                        bg = "#fffbeb"
-                        col = "#b45309"
+                        st, bg, col = "Retrying", "#fffbeb", "#b45309"
                     else:
-                        st = "Failed"
-                        bg = "#fff1f2"
-                        col = "#be123c"
-                    all_tasks.append({
-                        "task_id": f"audit_inc_{log['id']}",
-                        "agent_id": "agent_2_3",
-                        "agent_name": "Agents 2 & 3",
-                        "agent_icon": "A3",
-                        "title": f"Scene {details.get('scene_id', 3)} Vidu Q4 Video Render",
-                        "target": details.get("episode_title") or "Episode Scene",
-                        "finished_at": ts,
-                        "finished_at_str": f"{time_str} ({rel_time})",
-                        "final_status": st,
-                        "status_badge_bg": bg,
-                        "status_badge_color": col,
-                        "details": details.get("error") or "Gateway timeout during frame interpolation.",
-                    })
+                        st, bg, col = "Failed", "#fff1f2", "#be123c"
+                    all_tasks.append(_task_row(
+                        task_id=f"audit_inc_{log['id']}",
+                        agent_id_key="agent_2",
+                        title=f"Animation & Rendering · Scene {details.get('scene_id', '?')} Vidu Q4 render",
+                        target=details.get("episode_title") or "Episode scene",
+                        finished_at=ts,
+                        final_status=st,
+                        details=details.get("error") or "Render incident during Vidu Q4 generation.",
+                        status_badge_bg=bg,
+                        status_badge_color=col,
+                    ))
                 elif evt == "AGENT_M_LOG":
-                    all_tasks.append({
-                        "task_id": f"audit_mlog_{log['id']}",
-                        "agent_id": "agent_m",
-                        "agent_name": "Agent M",
-                        "agent_icon": "M",
-                        "title": "HITL Gateway Validation & Pipeline State Progression",
-                        "target": "Studio Episode",
-                        "finished_at": ts,
-                        "finished_at_str": f"{time_str} ({rel_time})",
-                        "final_status": "Success",
-                        "status_badge_bg": "#e7f2ec",
-                        "status_badge_color": "#166534",
-                        "details": details.get("message") or "Gateway criteria validated.",
-                    })
+                    msg = str(details.get("message") or "Pipeline state update.")
+                    # Attribute gateway progression to the Studio stage agent, not Agent M.
+                    owner = "agent_m"
+                    title = "Orchestrator · pipeline state progression"
+                    for gw_num, meta in GATEWAY_METADATA.items():
+                        if f"Gateway {gw_num}" in msg or f"HITL Gateway {gw_num}" in msg:
+                            owner = meta.get("agent_id") or "agent_m"
+                            title = f"{meta['agent'].split('(')[0].strip()} · {meta['title']}"
+                            break
+                    all_tasks.append(_task_row(
+                        task_id=f"audit_mlog_{log['id']}",
+                        agent_id_key=owner,
+                        title=title,
+                        target=details.get("episode_title") or details.get("episode_id") or "Studio Episode",
+                        finished_at=ts,
+                        final_status="Success",
+                        details=msg,
+                    ))
         except Exception as exc:
             logger.debug("Task audit log retrieval notice: %s", exc)
 
-        # 2. Agent 0 Pitch Runs from PostgreSQL
+        # 2. Agent 0 pitch runs
         try:
             with get_conn() as conn:
-                cur = conn.execute("SELECT id, run_date, created_at, pitches FROM agent0_pitch_runs ORDER BY created_at DESC LIMIT 5")
+                cur = conn.execute(
+                    "SELECT id, run_date, created_at, pitches FROM agent0_pitch_runs ORDER BY created_at DESC LIMIT 20"
+                )
                 for r in cur.fetchall():
-                    ts_val = r.get("created_at")
-                    if isinstance(ts_val, datetime):
-                        ts = ts_val.timestamp()
-                    else:
-                        ts = now
-                    time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+                    ts = _parse_ts(r.get("created_at"))
+                    if ts < cutoff_ts:
+                        continue
                     p_count = len(r.get("pitches") or [])
-                    all_tasks.append({
-                        "task_id": f"agent0_run_{r.get('id')}",
-                        "agent_id": "agent_0",
-                        "agent_name": "Agent 0",
-                        "agent_icon": "A0",
-                        "title": f"Daily Trend Ingestion & pgvector Deduplication (Run {r.get('run_date')})",
-                        "target": "Layer A/B/C RSS News & Reddit Feeds",
-                        "finished_at": ts,
-                        "finished_at_str": time_str,
-                        "final_status": "Success",
-                        "status_badge_bg": "#e7f2ec",
-                        "status_badge_color": "#166534",
-                        "details": f"Generated {p_count} deduplicated pitch cards ready for Gate 1.",
-                    })
+                    all_tasks.append(_task_row(
+                        task_id=f"agent0_run_{r.get('id')}",
+                        agent_id_key="agent_0",
+                        title=f"Trend Research · daily ingest & dedupe (Run {r.get('run_date')})",
+                        target="Layer A/B feeds → Approve Pitch catalog",
+                        finished_at=ts,
+                        final_status="Success",
+                        details=f"Generated {p_count} deduplicated pitch cards for Gate 1.",
+                    ))
         except Exception:
             pass
 
-        # 3. Tasks from Episodes
+        # 3. Episode pipeline events mapped to Studio agents
         for ep in episodes:
             ep_ts = float(getattr(ep, "updated_at", None) or ep.created_at or now)
-            ep_time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ep_ts))
-            diff = max(0.0, now - ep_ts)
-            rel_ep = "Just now" if diff < 60 else (f"{int(diff // 60)}m ago" if diff < 3600 else f"{int(diff // 3600)}h ago")
 
-            # Agent M approvals
+            # Gate sign-offs → owning Studio stage agent (not Agent M)
             for g in (ep.gate_history or []):
-                g_ts = ep_ts
-                all_tasks.append({
-                    "task_id": f"gate_{ep.id}_{g.get('gateway')}",
-                    "agent_id": "agent_m",
-                    "agent_name": "Agent M",
-                    "agent_icon": "M",
-                    "title": f"Gateway {g.get('gateway')} Sign-off & QA Criteria Verification",
-                    "target": ep.title,
-                    "finished_at": g_ts,
-                    "finished_at_str": f"{ep_time_str} ({rel_ep})",
-                    "final_status": "Success",
-                    "status_badge_bg": "#e7f2ec",
-                    "status_badge_color": "#166534",
-                    "details": g.get("summary") or f"Gateway {g.get('gateway')} passed human sign-off.",
-                })
+                gw_num = int(g.get("gateway") or 0)
+                meta = GATEWAY_METADATA.get(gw_num)
+                if not meta:
+                    continue
+                g_ts = _parse_ts(g.get("approved_at"), default=ep_ts)
+                if g_ts < cutoff_ts:
+                    continue
+                owner = meta.get("agent_id") or "agent_m"
+                all_tasks.append(_task_row(
+                    task_id=f"gate_{ep.id}_{gw_num}",
+                    agent_id_key=owner,
+                    title=f"{meta['title']} · human sign-off",
+                    target=ep.title,
+                    finished_at=g_ts,
+                    final_status="Success",
+                    details=g.get("summary") or f"{meta['agent']} stage cleared.",
+                ))
 
-            # Agent 1 scripts
+            # Agent 1 — Scriptwriter
             if ep.script:
-                all_tasks.append({
-                    "task_id": f"script_{ep.id}",
-                    "agent_id": "agent_1",
-                    "agent_name": "Agent 1",
-                    "agent_icon": "A1",
-                    "title": "4-Scene Episodic Dialogue Scriptwriting & Merch Trigger",
-                    "target": ep.title,
-                    "finished_at": ep_ts,
-                    "finished_at_str": f"{ep_time_str} ({rel_ep})",
-                    "final_status": "Success",
-                    "status_badge_bg": "#e7f2ec",
-                    "status_badge_color": "#166534",
-                    "details": f"Authored ~10s clips with character prompt budgets; punchline: '{ep.merch_punchline or 'Verified'}'",
-                })
+                scene_count = len((ep.script or {}).get("scenes") or []) or 5
+                if ep_ts >= cutoff_ts:
+                    all_tasks.append(_task_row(
+                        task_id=f"script_{ep.id}",
+                        agent_id_key="agent_1",
+                        title=f"Scriptwriter · {scene_count}-clip dialogue (~10s each, ~55s total)",
+                        target=ep.title,
+                        finished_at=ep_ts,
+                        final_status="Success",
+                        details=f"Voice refs ≤3/clip; merch punchline: '{ep.merch_punchline or '—'}'",
+                    ))
 
-            # Agents 2 & 3 renders & merge
+            # Agent 2 — Animation & Rendering
             for j in (ep.generation_jobs or []):
                 j_ts = float(j.get("updated_at") or j.get("created_at") or ep_ts)
-                j_time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(j_ts))
+                if j_ts < cutoff_ts:
+                    continue
                 j_st = j.get("status")
                 s_id = j.get("scene_id", 1)
                 retry_c = int(j.get("retry_count") or 0)
                 if j_st == "completed":
-                    st = "Success"
-                    bg = "#e7f2ec"
-                    col = "#166534"
+                    st, bg, col = "Success", "#e7f2ec", "#166534"
                 elif j_st in ("waiting", "processing") or retry_c < 3:
-                    st = "Retrying"
-                    bg = "#fffbeb"
-                    col = "#b45309"
+                    st, bg, col = "Retrying", "#fffbeb", "#b45309"
                 else:
-                    st = "Failed"
-                    bg = "#fff1f2"
-                    col = "#be123c"
+                    st, bg, col = "Failed", "#fff1f2", "#be123c"
+                all_tasks.append(_task_row(
+                    task_id=f"render_{ep.id}_{s_id}_{int(j_ts)}",
+                    agent_id_key="agent_2",
+                    title=f"Animation & Rendering · Scene {s_id} Vidu Q4 (540p 9:16)",
+                    target=ep.title,
+                    finished_at=j_ts,
+                    final_status=st,
+                    details="reference2video scene render with synchronized native audio.",
+                    status_badge_bg=bg,
+                    status_badge_color=col,
+                ))
 
-                all_tasks.append({
-                    "task_id": f"render_{ep.id}_{s_id}_{int(j_ts)}",
-                    "agent_id": "agent_2_3",
-                    "agent_name": "Agents 2 & 3",
-                    "agent_icon": "A3",
-                    "title": f"Scene {s_id} Vidu Q4 Vertical Video Render (720p 9:16)",
-                    "target": ep.title,
-                    "finished_at": j_ts,
-                    "finished_at_str": j_time_str,
-                    "final_status": st,
-                    "status_badge_bg": bg,
-                    "status_badge_color": col,
-                    "details": "Vidu reference2video scene rendering with synchronized native audio.",
-                })
+            if ep.scenes_merged and ep_ts >= cutoff_ts:
+                all_tasks.append(_task_row(
+                    task_id=f"merge_{ep.id}",
+                    agent_id_key="agent_2",
+                    title="Animation & Rendering · master 9:16 stitch (~55s)",
+                    target=ep.title,
+                    finished_at=ep_ts,
+                    final_status="Success",
+                    details="FFmpeg stitched scene clips into seamless vertical master.",
+                ))
 
-            if ep.scenes_merged:
-                all_tasks.append({
-                    "task_id": f"merge_{ep.id}",
-                    "agent_id": "agent_2_3",
-                    "agent_name": "Agents 2 & 3",
-                    "agent_icon": "A3",
-                    "title": "Master 9:16 Vertical Video Stitching & Native Audio Merge (60s)",
-                    "target": ep.title,
-                    "finished_at": ep_ts,
-                    "finished_at_str": f"{ep_time_str} ({rel_ep})",
-                    "final_status": "Success",
-                    "status_badge_bg": "#e7f2ec",
-                    "status_badge_color": "#166534",
-                    "details": "FFmpeg stitched ~10s clips into ~55s seamless master video.",
-                })
+            # Agent 4 — Publishing & Merchandising
+            if (ep.social_posts or ep.merch_listing) and ep_ts >= cutoff_ts:
+                all_tasks.append(_task_row(
+                    task_id=f"distro_{ep.id}",
+                    agent_id_key="agent_4",
+                    title="Publishing & Merchandising · social package + merch mockup",
+                    target=ep.title,
+                    finished_at=ep_ts,
+                    final_status="Success",
+                    details="YouTube Shorts / TikTok / IG metadata and hoodie mockup.",
+                ))
 
-            # Agent 4
-            if ep.social_posts or ep.merch_listing:
-                all_tasks.append({
-                    "task_id": f"distro_{ep.id}",
-                    "agent_id": "agent_4",
-                    "agent_name": "Agent 4",
-                    "agent_icon": "A4",
-                    "title": "Multi-Platform Social Distribution Package & Shopify Merch Mockup",
-                    "target": ep.title,
-                    "finished_at": ep_ts,
-                    "finished_at_str": f"{ep_time_str} ({rel_ep})",
-                    "final_status": "Success",
-                    "status_badge_bg": "#e7f2ec",
-                    "status_badge_color": "#166534",
-                    "details": "Generated YouTube Shorts/TikTok/IG metadata and Shopify hoodie mockup.",
-                })
+            # Agent 5 — Community & Promotion
+            if ep.seeding_drafts and ep_ts >= cutoff_ts:
+                all_tasks.append(_task_row(
+                    task_id=f"seed_{ep.id}",
+                    agent_id_key="agent_5",
+                    title="Community & Promotion · guerrilla seeding drafts",
+                    target=ep.title,
+                    finished_at=ep_ts,
+                    final_status="Success",
+                    details=f"Prepared {len(ep.seeding_drafts)} Reddit / TikTok / Discord drafts.",
+                ))
 
-            # Agent 5
-            if ep.seeding_drafts:
-                all_tasks.append({
-                    "task_id": f"seed_{ep.id}",
-                    "agent_id": "agent_5",
-                    "agent_name": "Agent 5",
-                    "agent_icon": "A5",
-                    "title": "Viral Guerrilla Seeding Draft Campaigns",
-                    "target": ep.title,
-                    "finished_at": ep_ts,
-                    "finished_at_str": f"{ep_time_str} ({rel_ep})",
-                    "final_status": "Success",
-                    "status_badge_bg": "#e7f2ec",
-                    "status_badge_color": "#166534",
-                    "details": f"Prepared {len(ep.seeding_drafts)} seeding drafts for Reddit, TikTok comments, and Discord.",
-                })
-
-        # Deduplicate tasks
+        # Deduplicate (newest first) — no hard execution cap; full last-24h set paginates.
         seen = set()
-        deduped: List[Dict[str, Any]] = []
+        recent: List[Dict[str, Any]] = []
         for t in sorted(all_tasks, key=lambda x: -float(x.get("finished_at") or 0)):
             key = (t["agent_id"], t["title"], t["target"], int(float(t.get("finished_at") or 0) // 60))
             if key not in seen:
                 seen.add(key)
-                deduped.append(t)
+                recent.append(t)
 
-        # Filter by agent
         if agent_key and agent_key != "all":
-            filtered_tasks = [t for t in deduped if t["agent_id"] == agent_key]
+            filtered_tasks = [t for t in recent if t["agent_id"] == agent_key]
         else:
-            filtered_tasks = deduped
+            filtered_tasks = recent
 
-        # Pagination for Completed (Last 24 Hours)
         pagination = paginate_items(filtered_tasks, page=page, page_size=page_size)
 
-        # Agent Tabs with counts
         agent_tabs = [
-            {"id": "all", "name": "All Agents", "icon": "All", "count": len(deduped)},
-            {"id": "agent_m", "name": "Agent M", "icon": "M", "count": sum(1 for t in deduped if t["agent_id"] == "agent_m")},
-            {"id": "agent_0", "name": "Agent 0", "icon": "A0", "count": sum(1 for t in deduped if t["agent_id"] == "agent_0")},
-            {"id": "agent_1", "name": "Agent 1", "icon": "A1", "count": sum(1 for t in deduped if t["agent_id"] == "agent_1")},
-            {"id": "agent_2_3", "name": "Agents 2 & 3", "icon": "A3", "count": sum(1 for t in deduped if t["agent_id"] == "agent_2_3")},
-            {"id": "agent_4", "name": "Agent 4", "icon": "A4", "count": sum(1 for t in deduped if t["agent_id"] == "agent_4")},
-            {"id": "agent_5", "name": "Agent 5", "icon": "A5", "count": sum(1 for t in deduped if t["agent_id"] == "agent_5")},
+            {"id": "all", "name": "All Agents", "icon": "All", "count": len(recent)},
         ]
+        for aid in ("agent_m", "agent_0", "agent_1", "agent_2", "agent_4", "agent_5"):
+            meta = _studio_agent(aid)
+            agent_tabs.append({
+                "id": meta["id"],
+                "name": meta["name"],
+                "icon": meta["icon"],
+                "count": sum(1 for t in recent if t["agent_id"] == aid),
+            })
 
         # Summary statistics
         total_cnt = len(filtered_tasks)

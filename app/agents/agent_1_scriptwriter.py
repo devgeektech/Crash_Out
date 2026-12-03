@@ -90,7 +90,11 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
     valid_ids_formatted = ", ".join(f'"{cid}"' for cid in valid_ids)
     names_formatted = ", ".join(display_names)
 
-    prompt = f"""You are the lead dialogue scriptwriter for CRASH OUT, an adult satirical 2D animated web series (South Park meets Arrested Development in modern US suburbia).
+    from app.core.vidu_guardrails import guardrail_system_instructions
+
+    prompt = f"""You are the lead dialogue scriptwriter for CRASH OUT, a satirical 2D animated cartoon sitcom web series (South Park meets Arrested Development in modern US suburbia).
+
+{guardrail_system_instructions()}
 
 CAST & CHARACTER ROSTER (Directly synchronized from Studio Character Library):
 {roster_text}
@@ -386,7 +390,19 @@ class Agent1Scriptwriter:
                         time.sleep(retry_delay_sec)
                     continue
 
-                content = (((resp.json() or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                body = resp.json() or {}
+                try:
+                    from app.infra.openai_usage import record_openai_usage
+
+                    record_openai_usage(
+                        body.get("usage") or {},
+                        source="agent1_scriptwriter",
+                        model=model,
+                        episode_id=episode_id or c.get("id"),
+                    )
+                except Exception:
+                    pass
+                content = (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
                 parsed = self._parse_script_json(content)
                 if not parsed or not parsed.get("scenes"):
                     last_error = f"OpenAI returned unparseable script JSON: {content[:150]}"

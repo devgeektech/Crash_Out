@@ -94,13 +94,42 @@ def _static_cache_bust() -> str:
         return "1"
 
 
-_SHELL_STATS_TTL_SEC = 20.0
+_SHELL_STATS_TTL_SEC = 45.0
 _shell_stats_cache: Dict[str, Any] = {
     "credits": None,
     "credits_at": 0.0,
+    "vidu_balance": None,
+    "vidu_balance_at": 0.0,
+    "vidu_refreshing": False,
     "unread": {},  # user_id -> (count, built_at)
     "hitl": {},  # user_id -> (count, built_at)
 }
+
+
+def _refresh_vidu_balance_background() -> None:
+    """Fetch Vidu balance off the request path so nav clicks stay snappy."""
+    if _shell_stats_cache.get("vidu_refreshing"):
+        return
+    _shell_stats_cache["vidu_refreshing"] = True
+
+    def _run() -> None:
+        try:
+            from app.engines.vidu_credits import fetch_vidu_credit_balance
+
+            payload = fetch_vidu_credit_balance(force=True, maybe_alert=True)
+            _shell_stats_cache["vidu_balance"] = payload
+            _shell_stats_cache["vidu_balance_at"] = time.time()
+        except Exception:
+            pass
+        finally:
+            _shell_stats_cache["vidu_refreshing"] = False
+
+    try:
+        import threading
+
+        threading.Thread(target=_run, daemon=True, name="vidu-balance-refresh").start()
+    except Exception:
+        _shell_stats_cache["vidu_refreshing"] = False
 
 
 def _get_total_credits_used() -> float:
@@ -122,6 +151,46 @@ def _get_total_credits_used() -> float:
     _shell_stats_cache["credits"] = total
     _shell_stats_cache["credits_at"] = now
     return total
+
+
+def _get_vidu_credit_balance() -> Dict[str, Any]:
+    """Cached Vidu balance with stale-while-revalidate (never blocks nav on live API)."""
+    now = time.time()
+    cached = _shell_stats_cache.get("vidu_balance")
+    age = now - float(_shell_stats_cache.get("vidu_balance_at") or 0)
+    if cached is not None and age < _SHELL_STATS_TTL_SEC:
+        return dict(cached)
+
+    # Expired shell cache: serve stale and refresh off-request.
+    if cached is not None:
+        _refresh_vidu_balance_background()
+        return dict(cached)
+
+    # No shell cache yet — peek Vidu module cache only (no network).
+    try:
+        from app.engines.vidu_credits import peek_vidu_credit_balance
+
+        peeked = peek_vidu_credit_balance()
+        if peeked is not None:
+            _shell_stats_cache["vidu_balance"] = peeked
+            _shell_stats_cache["vidu_balance_at"] = now
+            return dict(peeked)
+    except Exception:
+        pass
+
+    placeholder = {
+        "ok": False,
+        "available": False,
+        "remaining": None,
+        "threshold": 5000,
+        "is_low": False,
+        "error": "loading",
+        "mode": "loading",
+    }
+    _shell_stats_cache["vidu_balance"] = placeholder
+    _shell_stats_cache["vidu_balance_at"] = now
+    _refresh_vidu_balance_background()
+    return dict(placeholder)
 
 
 def _get_pending_hitl_count(user_id: Optional[int] = None) -> int:
@@ -160,6 +229,7 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
+templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
 
@@ -200,13 +270,29 @@ def _scene_file_candidates(ep: Episode, scene_id: int) -> list[str]:
     )
 
 
+def _path_belongs_to_episode(ep: Episode, path: str) -> bool:
+    """Reject cross-episode leftovers (e.g. old MOCK paths from another folder)."""
+    if not path:
+        return False
+    folder = (_episode_folder(ep) or "").replace("\\", "/").strip("/")
+    if not folder:
+        return True
+    norm = os.path.normpath(path).replace("\\", "/").lower()
+    return folder.lower() in norm
+
+
 def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Prefer a local /outputs file so the browser can always play the clip."""
     local_path = (sv or {}).get("local_path") or ""
     video_url = (sv or {}).get("video_url") or ""
 
-    for path in [local_path, *_scene_file_candidates(ep, scene_id)]:
-        if path and os.path.exists(path):
+    candidates = []
+    if local_path and _path_belongs_to_episode(ep, local_path):
+        candidates.append(local_path)
+    candidates.extend(_scene_file_candidates(ep, scene_id))
+
+    for path in candidates:
+        if path and os.path.exists(path) and _path_belongs_to_episode(ep, path):
             return {
                 "has_video": True,
                 "playable_url": _public_output_url(relpath_from_outputs(path), path),
@@ -246,11 +332,71 @@ def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, A
     }
 
 
+def _scene_job_progress(job: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Estimate clip progress for the Animation loading UI."""
+    if not job:
+        return {
+            "job_status": None,
+            "job_error": None,
+            "progress_pct": 0,
+            "is_loading": False,
+            "is_failed": False,
+        }
+    status = str(job.get("status") or "").lower()
+    err = job.get("error")
+    now = time.time()
+    started = float(job.get("updated_at") or job.get("created_at") or now)
+    created = float(job.get("created_at") or started)
+    resume_attempts = int(job.get("resume_attempts") or 0)
+    is_reconnecting = status == "waiting" and resume_attempts > 0
+    if status == "waiting":
+        pct = 8 if not is_reconnecting else int(min(40, 10 + resume_attempts * 4))
+    elif status == "processing":
+        # Typical Vidu Q4 clip is ~2–3 minutes; cap under 95 until complete.
+        elapsed = max(0.0, now - started)
+        pct = int(min(95, 12 + (elapsed / 180.0) * 83))
+    elif status == "failed":
+        pct = 100
+    elif status == "completed":
+        pct = 100
+    else:
+        pct = 0
+    return {
+        "job_status": status or None,
+        "job_error": err,
+        "job_id": job.get("id"),
+        "progress_pct": pct,
+        "is_loading": status in {"waiting", "processing"},
+        "is_reconnecting": is_reconnecting,
+        "resume_attempts": resume_attempts,
+        "is_failed": status == "failed",
+        "job_age_sec": int(max(0.0, now - created)),
+    }
+
+
+def _latest_jobs_by_scene(ep: Episode) -> Dict[int, Dict[str, Any]]:
+    latest: Dict[int, Dict[str, Any]] = {}
+    for job in ep.generation_jobs or []:
+        try:
+            sid = int(job.get("scene_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if sid <= 0:
+            continue
+        prev = latest.get(sid)
+        if prev is None or float(job.get("updated_at") or job.get("created_at") or 0) >= float(
+            prev.get("updated_at") or prev.get("created_at") or 0
+        ):
+            latest[sid] = job
+    return latest
+
+
 def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
     from app.studio.generation import cost_summary
 
     c_summary = cost_summary(ep)
     by_scene_credits = c_summary.get("by_scene") or {}
+    jobs_by_scene = _latest_jobs_by_scene(ep)
 
     scenes = (ep.script or {}).get("scenes") or []
     by_id: Dict[int, Dict[str, Any]] = {}
@@ -260,6 +406,66 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
         except (TypeError, ValueError):
             continue
 
+    def _card_for(sid: int, sc: Optional[Dict[str, Any]], sv: Dict[str, Any]) -> Dict[str, Any]:
+        job = jobs_by_scene.get(sid)
+        progress = _scene_job_progress(job)
+        media = _resolve_scene_playable(ep, sid, sv)
+        # While regenerating, never show stale/mock MP4 — show percent loader instead.
+        if progress.get("is_loading"):
+            media = {
+                "has_video": False,
+                "playable_url": None,
+                "local_path": None,
+                "source": None,
+            }
+        # Failed job with no current-episode file → error card.
+        # If the MP4 is already on disk (poll/network fail then later recovery), show it.
+        elif progress.get("is_failed") and media.get("has_video"):
+            progress = {
+                **progress,
+                "is_failed": False,
+                "job_error": None,
+                "job_status": "completed",
+                "progress_pct": 100,
+            }
+        err = str(progress.get("job_error") or "")
+        audit_failed = bool(progress.get("is_failed")) and (
+            "AuditSubmitIllegal" in err or "content audit" in err.lower()
+        )
+        audio_format_failed = bool(progress.get("is_failed")) and (
+            "AudioFormatInvalid" in err or "audioformatinvalid" in err.lower()
+        )
+        scene_credits = float(by_scene_credits.get(str(sid), 0.0))
+        if audit_failed:
+            failure_label = "AuditSubmitIllegal"
+        elif audio_format_failed:
+            failure_label = "AudioFormatInvalid"
+        elif progress.get("is_failed"):
+            failure_label = "Render failed"
+        else:
+            failure_label = None
+        return {
+            "scene_id": sid,
+            "title": (sc or {}).get("title") or sv.get("title") or f"Clip {sid}",
+            "time_range": (sc or {}).get("time_range") or sv.get("time_range") or "",
+            "duration_sec": (sc or {}).get("duration_sec") or sv.get("duration_sec") or 11,
+            "latency_sec": None if progress.get("is_loading") else sv.get("latency_sec"),
+            "vidu_mode": None if progress.get("is_loading") else sv.get("vidu_mode"),
+            "credits": scene_credits,
+            "audit_failed": audit_failed,
+            "audio_format_failed": audio_format_failed,
+            "failure_label": failure_label,
+            "prompt": (
+                (sc or {}).get("source_prompt")
+                or (sc or {}).get("vidu_prompt")
+                or (sc or {}).get("visual_prompt")
+                or sv.get("prompt")
+                or ""
+            ),
+            **media,
+            **progress,
+        }
+
     cards: list[Dict[str, Any]] = []
     if scenes:
         for sc in scenes:
@@ -267,41 +473,11 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
                 sid = int(sc.get("scene_id", 0))
             except (TypeError, ValueError):
                 continue
-            sv = by_id.get(sid) or {}
-            media = _resolve_scene_playable(ep, sid, sv)
-            scene_credits = float(by_scene_credits.get(str(sid), 0.0))
-            cards.append(
-                {
-                    "scene_id": sid,
-                    "title": sc.get("title") or f"Clip {sid}",
-                    "time_range": sc.get("time_range") or "",
-                    "duration_sec": sc.get("duration_sec") or sv.get("duration_sec") or 11,
-                    "latency_sec": sv.get("latency_sec"),
-                    "vidu_mode": sv.get("vidu_mode"),
-                    "credits": scene_credits,
-                    "prompt": sc.get("source_prompt") or sc.get("vidu_prompt") or sc.get("visual_prompt") or "",
-                    **media,
-                }
-            )
+            cards.append(_card_for(sid, sc, by_id.get(sid) or {}))
     else:
         # Record / legacy episodes may have renders without a script package.
         for sid in sorted(by_id.keys()) or [1, 2, 3, 4, 5]:
-            sv = by_id.get(sid) or {}
-            media = _resolve_scene_playable(ep, sid, sv)
-            scene_credits = float(by_scene_credits.get(str(sid), 0.0))
-            cards.append(
-                {
-                    "scene_id": sid,
-                    "title": sv.get("title") or f"Clip {sid}",
-                    "time_range": sv.get("time_range") or "",
-                    "duration_sec": sv.get("duration_sec") or 11,
-                    "latency_sec": sv.get("latency_sec"),
-                    "vidu_mode": sv.get("vidu_mode"),
-                    "credits": scene_credits,
-                    "prompt": sv.get("prompt") or sv.get("source_prompt") or sv.get("visual_prompt") or "",
-                    **media,
-                }
-            )
+            cards.append(_card_for(sid, None, by_id.get(sid) or {}))
     return cards
 
 
@@ -622,6 +798,19 @@ def _attach_local_renders(ep: Episode) -> bool:
             ep.merged_video_url = url
             ep.video_url = url
             ep.scenes_merged = True
+            changed = True
+    else:
+        # Don't keep a sibling/foreign master URL that blocks auto-merge.
+        foreign = ep.merged_video_url or ""
+        owns = bool(folder and folder in str(foreign).replace("%20", " ")) or (
+            ep.id and ep.id in str(foreign)
+        )
+        if ep.scenes_merged or (foreign and not owns):
+            ep.scenes_merged = False
+            if foreign and not owns:
+                ep.merged_video_url = None
+                if ep.video_url == foreign:
+                    ep.video_url = None
             changed = True
     return changed
 
@@ -973,6 +1162,7 @@ def build_context(
     char_id: str = "gary",
     script_scene: Optional[int] = None,
     error: Optional[str] = None,
+    **extra: Any,
 ) -> Dict[str, Any]:
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -1008,26 +1198,40 @@ def build_context(
         # Keep explicit today from URL/session; do not clobber history.
         if research_view != "history":
             research_view = "today"
-    research = (
-        _research_context_for_request(request)
-        if int(stage) == 0 and agent0_tab == "research" and research_view != "history"
-        else {
-            "signals": [],
-            "selected_count": 0,
-            "can_create_pitches": False,
-            "max_selected": 1,
-            "pitch_btn_mode": "disabled",
-            "selected_signal_id": "",
-            "has_pitch_for_selection": False,
-            "total_count": 0,
-            "filter_bucket": "all",
-            "query": "",
-            "active_signal": None,
-            "character_count": 0,
-            "mainstream_count": 0,
-            "social_count": 0,
-        }
-    )
+    empty_research = {
+        "signals": [],
+        "selected_count": 0,
+        "can_create_pitches": False,
+        "max_selected": 1,
+        "pitch_btn_mode": "disabled",
+        "selected_signal_id": "",
+        "has_pitch_for_selection": False,
+        "total_count": 0,
+        "filter_bucket": "all",
+        "query": "",
+        "active_signal": None,
+        "character_count": 0,
+        "mainstream_count": 0,
+        "social_count": 0,
+        "deferred": False,
+    }
+    if int(stage) == 0 and agent0_tab == "research" and research_view != "history":
+        from app.trends.research_ui import board_cache_ready, _refresh_board_cache_background
+
+        if board_cache_ready():
+            research = _research_context_for_request(request)
+            research["deferred"] = False
+        else:
+            # Don't block Studio navigation on a cold 10–20s board rebuild.
+            _refresh_board_cache_background()
+            research = {
+                **empty_research,
+                "deferred": True,
+                "day_label": "Loading…",
+                "board_policy_label": "Preparing today's viral topics",
+            }
+    else:
+        research = empty_research
 
     ctx = {
         "request": request,
@@ -1035,6 +1239,7 @@ def build_context(
         "pending_hitl_count": _get_pending_hitl_count(user_id),
         "unread_notifications_count": _get_unread_notifications_count(user_id),
         "total_credits_used": _get_total_credits_used(),
+        "vidu_credit_balance": _get_vidu_credit_balance(),
         "ep": ep,
         "viewing_stage": stage,
         "show_completed": show_completed,
@@ -1050,6 +1255,7 @@ def build_context(
         "toast": error or toast,
         "toast_kind": "error" if error else toast_kind,
         "scene_cards": _build_scene_cards(ep),
+        "all_clips_ready": False,  # set below after cards built
         "master_video": _resolve_master_video(ep),
         "catalog_cards": catalog_cards,
         "history_cards": _work_history_cards(catalog_cards),
@@ -1062,6 +1268,10 @@ def build_context(
         "episode_list": state_manager.list_episodes_sorted(user_id=user_id),
         "production_statuses": list(PRODUCTION_STATUSES),
         "generation_jobs": list(reversed(ep.generation_jobs or []))[:20],
+        "has_active_render_jobs": any(
+            str(j.get("status") or "").lower() in {"waiting", "processing"}
+            for j in (ep.generation_jobs or [])
+        ),
         "revision_notes": list(reversed(list(ep.revision_notes or [])))[:20],
         "clip_history": ep.clip_history or {},
         "library_characters": list_characters(),
@@ -1082,6 +1292,16 @@ def build_context(
         "active_script_clip_ready": False,
     }
     ctx.update(_script_scene_bundle(ep, script_scene))
+    cards = ctx.get("scene_cards") or []
+    ctx["all_clips_ready"] = bool(cards) and all(
+        bool(c.get("has_video"))
+        and not c.get("is_loading")
+        and not c.get("is_failed")
+        for c in cards
+    )
+    # Allow partials (e.g. single scene card) to inject extra template vars.
+    if extra:
+        ctx.update(extra)
     return ctx
 
 
@@ -1107,11 +1327,13 @@ def render(
         ep_obj = ctx.get("ep")
         ep_id = getattr(ep_obj, "id", None) if ep_obj else None
         research_view = ctx.get("research_view")
+        focus = kwargs.get("script_focus") or ctx.get("script_focus")
         response.headers["HX-Push-Url"] = _studio_push_url(
             int(viewing_stage),
             scene,
             ep_id=ep_id,
             research=research_view if int(viewing_stage) == 0 else None,
+            focus=focus if int(viewing_stage) == 2 else None,
         )
     return response
 
@@ -1132,6 +1354,7 @@ def _shell_context(request: Request, page: str, **extra: Any) -> Dict[str, Any]:
         "pending_hitl_count": _get_pending_hitl_count(user_id),
         "unread_notifications_count": _get_unread_notifications_count(user_id),
         "total_credits_used": _get_total_credits_used(),
+        "vidu_credit_balance": _get_vidu_credit_balance(),
         "platform": _platform_status(),
         "toast": extra.pop("toast", None),
         "toast_kind": extra.pop("toast_kind", "info"),
@@ -1218,10 +1441,14 @@ def _studio_push_url(
     scene: Optional[int] = None,
     ep_id: Optional[str] = None,
     research: Optional[str] = None,
+    focus: Optional[str] = None,
 ) -> str:
     url = f"/studio?stage={int(stage)}"
     if int(stage) == 2 and scene is not None:
         url += f"&scene={int(scene)}"
+    focus_clean = str(focus or "").strip().lower()
+    if int(stage) == 2 and focus_clean in {"vidu", "vidu-prompt", "prompt"}:
+        url += "&focus=vidu"
     if int(stage) == 0:
         view = str(research or "").strip().lower()
         if view in {"history", "trend-history", "28"}:
@@ -1233,14 +1460,48 @@ def _studio_push_url(
     return url
 
 
+def _parse_credits_window(request: Request, days: int = 30) -> int:
+    from app.infra.openai_usage import normalize_usage_window
+
+    raw_days = request.query_params.get("days", days)
+    try:
+        raw_days_int = int(float(str(raw_days).strip()))
+    except (TypeError, ValueError):
+        raw_days_int = 30
+    return int(normalize_usage_window(raw_days_int))
+
+
+def _credits_openai_payload(*, user_id: Optional[int], window_days: int) -> Dict[str, Any]:
+    """Local + cached live OpenAI usage for the Credits OpenAI card."""
+    from app.infra.openai_usage import summarize_openai_usage_with_live
+
+    try:
+        openai_usage = summarize_openai_usage_with_live(
+            user_id=user_id,
+            days=window_days,
+            force=False,
+        )
+    except TypeError:
+        # Older process still missing `force=` during hot-reload races.
+        openai_usage = summarize_openai_usage_with_live(user_id=user_id, days=window_days)
+    openai_usage["window_days"] = int(window_days)
+    openai_usage["window_options"] = [int(x) for x in (openai_usage.get("window_options") or [1, 7, 30, 90])]
+    return openai_usage
+
+
 @router.get("/credits", response_class=HTMLResponse)
-def ui_credits_page(request: Request):
+def ui_credits_page(request: Request, days: int = 30):
     """Episode-by-episode credits usage and Video Generations details."""
+    from urllib.parse import quote
+
+    from app.infra.openai_usage import summarize_openai_usage
+    from app.studio.generation import cost_summary
+
+    window_days = _parse_credits_window(request, days)
     user = get_current_user(request)
     if not user:
-        return RedirectResponse(url="/login?next=/credits", status_code=303)
-
-    from app.studio.generation import cost_summary
+        next_url = quote(f"/credits?days={window_days}", safe="")
+        return RedirectResponse(url=f"/login?next={next_url}", status_code=303)
 
     breakdown = []
     total = 0.0
@@ -1249,6 +1510,7 @@ def ui_credits_page(request: Request):
             continue
         c_info = cost_summary(ep)
         ep_total = float(c_info.get("total_credits") or 0.0)
+        ep_openai = int(c_info.get("openai_tokens") or 0)
         total += ep_total
         breakdown.append(
             {
@@ -1258,9 +1520,18 @@ def ui_credits_page(request: Request):
                 "status": getattr(ep, "production_status", None) or getattr(ep, "status", None) or "draft",
                 "by_scene": c_info.get("by_scene") or {},
                 "total_credits": ep_total,
+                "openai_tokens": ep_openai,
             }
         )
-    breakdown.sort(key=lambda r: (r["total_credits"], r.get("episode_number") or 0), reverse=True)
+    breakdown.sort(key=lambda r: (r["total_credits"], r.get("openai_tokens") or 0, r.get("episode_number") or 0), reverse=True)
+
+    # Fast first paint: local ledger only. Live Admin spend loads via HTMX panel.
+    local_usage = summarize_openai_usage(user_id=user.id, days=window_days)
+    by_episode_map = local_usage.get("by_episode") or {}
+    for row in breakdown:
+        tracked = int(by_episode_map.get(str(row["id"]), 0) or 0)
+        if tracked > int(row.get("openai_tokens") or 0):
+            row["openai_tokens"] = tracked
 
     return templates.TemplateResponse(
         request,
@@ -1270,7 +1541,32 @@ def ui_credits_page(request: Request):
             "credits",
             total_credits=round(total, 1),
             episode_breakdown=breakdown,
+            vidu_credit_balance=_get_vidu_credit_balance(),
+            credits_window_days=int(window_days),
+            credits_window_options=[1, 7, 30, 90],
+            openai_usage=None,
         ),
+    )
+
+
+@router.get("/ui/credits/openai-panel", response_class=HTMLResponse)
+def ui_credits_openai_panel(request: Request, days: int = 30):
+    """HTMX partial: OpenAI Usage card with live Admin spend for the selected window."""
+    user = get_current_user(request)
+    if not user:
+        return HTMLResponse("", status_code=401)
+
+    window_days = _parse_credits_window(request, days)
+    openai_usage = _credits_openai_payload(user_id=user.id, window_days=window_days)
+    return templates.TemplateResponse(
+        request,
+        "partials/credits_openai_card.html",
+        {
+            "request": request,
+            "credits_window_days": int(window_days),
+            "credits_window_options": openai_usage.get("window_options") or [1, 7, 30, 90],
+            "openai_usage": openai_usage,
+        },
     )
 
 
@@ -1804,7 +2100,19 @@ def ui_studio(
     if ep:
         _remember_studio_ui(ep, stage, scene if stage == 2 else None)
 
-    return render(request, "studio.html", viewing_stage=stage, script_scene=scene)
+    focus_clean = str(request.query_params.get("focus") or "").strip().lower()
+    if focus_clean not in {"vidu", "vidu-prompt", "prompt"}:
+        focus_clean = None
+    else:
+        focus_clean = "vidu"
+
+    return render(
+        request,
+        "studio.html",
+        viewing_stage=stage,
+        script_scene=scene,
+        script_focus=focus_clean if int(stage or 0) == 2 else None,
+    )
 
 
 @router.get("/queue", response_class=HTMLResponse)
@@ -2952,6 +3260,7 @@ def ui_stage(
     stage_num: int,
     char: str = "gary",
     scene: Optional[int] = None,
+    focus: Optional[str] = None,
 ):
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -2963,6 +3272,11 @@ def ui_stage(
         stage_num = 0
     if scene is None and stage_num == 2 and getattr(ep, "studio_ui_scene", None):
         scene = int(ep.studio_ui_scene)
+    focus_clean = str(focus or request.query_params.get("focus") or "").strip().lower()
+    if focus_clean not in {"vidu", "vidu-prompt", "prompt"}:
+        focus_clean = None
+    else:
+        focus_clean = "vidu"
     _remember_studio_ui(ep, stage_num, scene if stage_num == 2 else None)
     return render(
         request,
@@ -2970,6 +3284,7 @@ def ui_stage(
         viewing_stage=stage_num,
         char_id=char,
         script_scene=scene,
+        script_focus=focus_clean,
     )
 
 
@@ -2989,9 +3304,13 @@ def ui_script_scene(request: Request, scene_id: int):
 
 
 @router.post("/ui/script/scene/{scene_id}/generate", response_class=HTMLResponse)
-def ui_generate_script_scene_clip(request: Request, scene_id: int):
-    """Generate a single Vidu clip for the active script scene, then open Video stage."""
-    from app.main import generate_single_scene
+def ui_generate_script_scene_clip(
+    request: Request,
+    scene_id: int,
+    source_prompt: str = Form(""),
+):
+    """Queue a single clip for the active script scene, then open Animation & Rendering."""
+    from app.studio.worker import enqueue_background
 
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -3005,15 +3324,61 @@ def ui_generate_script_scene_clip(request: Request, scene_id: int):
             error="No script loaded. Approve a pitch first.",
         )
 
+    # Persist the textarea prompt first so this clip uses the latest screenplay text.
+    prompt_text = (source_prompt or "").strip()
+    if prompt_text:
+        scenes = (ep.script or {}).get("scenes") or []
+        scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
+        if scene is not None:
+            from app.core.prompts import (
+                build_scene_prompt,
+                format_vidu_prompt,
+                merge_dialogue_preserve_staging,
+                parse_vidu_prompt_fields,
+                prompt_char_count,
+            )
+
+            clean_prompt = format_vidu_prompt(prompt_text)
+            scene["source_prompt"] = clean_prompt
+            scene["vidu_prompt"] = clean_prompt
+            fields = parse_vidu_prompt_fields(clean_prompt)
+            previous_dialogue = list(scene.get("dialogue") or [])
+            scene["dialogue"] = merge_dialogue_preserve_staging(
+                list(fields.get("dialogue") or []),
+                previous_dialogue,
+            )
+            scene["characters"] = list(fields.get("characters") or []) or [
+                str(d.get("character") or "").lower()
+                for d in scene["dialogue"]
+                if d.get("character")
+            ]
+            if fields.get("scene_action"):
+                scene["scene_action"] = fields["scene_action"]
+            if fields.get("camera_cue"):
+                scene["camera_cue"] = fields["camera_cue"]
+            if fields.get("sfx"):
+                scene["sfx"] = fields["sfx"]
+            enriched = build_scene_prompt(scene, prefer_source=False)
+            scene["source_prompt"] = enriched
+            scene["vidu_prompt"] = enriched
+            scene["vidu_prompt_chars"] = prompt_char_count(enriched)
+            state_manager.save()
+
     try:
-        generate_single_scene({"scene_id": scene_id})
-    except HTTPException as exc:
+        set_production_status(ep, "generating")
+        job = enqueue_background(ep, scene_id)
+        orchestrator.log(
+            ep.id,
+            f"Queued Scene {scene_id} from Scriptwriter · job={job.get('id')}",
+        )
+        state_manager.save()
+    except ValueError as exc:
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=2,
             script_scene=scene_id,
-            error=str(exc.detail),
+            error=str(exc),
         )
     except Exception as exc:
         return render(
@@ -3024,12 +3389,13 @@ def ui_generate_script_scene_clip(request: Request, scene_id: int):
             error=str(exc),
         )
 
+    _remember_studio_ui(ep, 3, scene_id, persist=False)
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
         script_scene=scene_id,
-        toast=f"Scene {scene_id} clip ready",
+        toast=f"Scene {scene_id} queued",
         toast_kind="ok",
     )
 
@@ -3513,27 +3879,44 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
 
 @router.post("/ui/gateway/2/approve", response_class=HTMLResponse)
 def ui_approve_gateway_2(request: Request):
-    from app.main import merge_episode_scenes, render_all_episode_scenes
+    """Approve script and enqueue scene renders in the background (live log on stage 3)."""
+    from app.engines.factory import engine_display_name, video_engine_mode
+    from app.studio.worker import enqueue_background
 
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
+        if not ep.script or not (ep.script.get("scenes") or []):
+            raise HTTPException(status_code=400, detail="No script loaded. Approve a pitch first.")
         orchestrator.approve_gateway(ep.id, 2, {"script": ep.script})
         # Keep SCRIPT_APPROVED visible after Generate Video (do not overwrite with WAITING_GATEWAY_3).
         ep.status = "SCRIPT_APPROVED"
         ep.current_gateway = 3
         set_production_status(ep, "generating")
-        state_manager.save()
-        orchestrator.log(ep.id, "Gateway 2 approved: generating 4 Vidu scenes...")
-        render_all_episode_scenes(ep)
-        merge_episode_scenes(ep)
-        ep.video_engine_used = f"Vidu AI ({config.vidu_model} / {config.vidu_reference_model})"
+        mode = video_engine_mode()
+        ep.selected_engine = mode
         ep.native_audio_enabled = True
-        ep.selected_engine = "vidu"
-        ep.status = "SCRIPT_APPROVED"
-        ep.current_gateway = 3
-        set_production_status(ep, "generating")
+        ep.video_engine_used = engine_display_name()
+        state_manager.save()
+
+        scenes = ep.script.get("scenes") or []
+        orchestrator.log(
+            ep.id,
+            f"Gateway 2 approved · queueing {len(scenes)} scene clip(s) via {engine_display_name()}",
+        )
+        for sc in scenes:
+            sid = int(sc.get("scene_id") or 0)
+            if sid <= 0:
+                continue
+            try:
+                job = enqueue_background(ep, sid)
+                orchestrator.log(
+                    ep.id,
+                    f"Queued Scene {sid}/{len(scenes)} '{sc.get('title') or sid}' · job={job.get('id')} · status=waiting",
+                )
+            except ValueError as exc:
+                orchestrator.log(ep.id, f"Scene {sid} not queued: {exc}")
         state_manager.save()
     except HTTPException as exc:
         return render(
@@ -3556,55 +3939,121 @@ def ui_approve_gateway_2(request: Request):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast="Video generated · scenes ready",
+        toast=f"Rendering {len(ep.script.get('scenes') or [])} clips in background",
         toast_kind="ok",
     )
 
 
+def _scene_card_or_none(ep: Episode, scene_id: int) -> Optional[Dict[str, Any]]:
+    sid = int(scene_id)
+    for card in _build_scene_cards(ep):
+        if int(card.get("scene_id") or 0) == sid:
+            return card
+    return None
+
+
+@router.get("/ui/video/scene-card/{scene_id}", response_class=HTMLResponse)
+def ui_video_scene_card(request: Request, scene_id: int):
+    """HTMX poll for one loading clip — leaves other players untouched."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    _remember_studio_ui(ep, 3, persist=False)
+    card = _scene_card_or_none(ep, scene_id)
+    if not card:
+        raise HTTPException(status_code=404, detail=f"Scene {scene_id} not found")
+    return render(
+        request,
+        "partials/scene_video_card.html",
+        viewing_stage=3,
+        card=card,
+    )
+
+
+@router.get("/ui/video/scene-grid", response_class=HTMLResponse)
+def ui_video_scene_grid(request: Request):
+    """Full clip grid (legacy / manual refresh). Prefer per-card polling while rendering."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    _remember_studio_ui(ep, 3, persist=False)
+    return render(
+        request,
+        "partials/scene_videos_grid.html",
+        viewing_stage=3,
+    )
+
+
+@router.get("/ui/video/render-status", response_class=HTMLResponse)
+def ui_video_render_status(request: Request):
+    """Legacy poll endpoint — returns the scene grid only."""
+    return ui_video_scene_grid(request)
+
+
 @router.post("/ui/video/generate-all", response_class=HTMLResponse)
 def ui_generate_all_scenes(request: Request):
-    from app.main import render_all_episode_scenes
+    from app.engines.factory import engine_display_name
+    from app.studio.worker import enqueue_background
 
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
-    try:
-        render_all_episode_scenes(ep)
-    except HTTPException as exc:
+    scenes = (ep.script or {}).get("scenes") or []
+    if not scenes:
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            error=str(exc.detail),
+            error="No script scenes to render.",
         )
-    except Exception as exc:
-        return render(
-            request,
-            "partials/htmx_workspace.html",
-            viewing_stage=3,
-            error=str(exc),
-        )
+    set_production_status(ep, "generating")
+    orchestrator.log(
+        ep.id,
+        f"Generate all · queueing {len(scenes)} clip(s) via {engine_display_name()}",
+    )
+    queued = 0
+    for sc in scenes:
+        sid = int(sc.get("scene_id") or 0)
+        if sid <= 0:
+            continue
+        try:
+            job = enqueue_background(ep, sid)
+            queued += 1
+            orchestrator.log(ep.id, f"Queued Scene {sid} · job={job.get('id')}")
+        except ValueError as exc:
+            orchestrator.log(ep.id, f"Scene {sid} not queued: {exc}")
+    state_manager.save()
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast="All scenes generated",
+        toast=f"Queued {queued} clip(s)",
         toast_kind="ok",
     )
 
 
 @router.post("/ui/video/generate-scene/{scene_id}", response_class=HTMLResponse)
 def ui_generate_scene(request: Request, scene_id: int):
-    from app.main import generate_single_scene
+    """Queue one clip and swap only that card — other players keep playing."""
+    from app.studio.worker import enqueue_background
 
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
     try:
-        generate_single_scene({"scene_id": scene_id})
-    except HTTPException as exc:
+        set_production_status(ep, "generating")
+        job = enqueue_background(ep, scene_id)
+        orchestrator.log(
+            ep.id,
+            f"Queued Scene {scene_id} regenerate · job={job.get('id')}",
+        )
+        state_manager.save()
+    except ValueError as exc:
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            error=str(exc.detail),
+            error=str(exc),
         )
     except Exception as exc:
         return render(
@@ -3613,11 +4062,23 @@ def ui_generate_scene(request: Request, scene_id: int):
             viewing_stage=3,
             error=str(exc),
         )
+
+    card = _scene_card_or_none(ep, scene_id)
+    if not card:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=3,
+            toast=f"Scene {scene_id} queued",
+            toast_kind="ok",
+        )
+    # OOB toast so the single-card swap can still show feedback.
     return render(
         request,
-        "partials/htmx_workspace.html",
+        "partials/scene_video_card_with_toast.html",
         viewing_stage=3,
-        toast=f"Scene {scene_id} regenerated",
+        card=card,
+        toast=f"Scene {scene_id} queued",
         toast_kind="ok",
     )
 
@@ -4030,7 +4491,12 @@ def ui_job_retry(request: Request, job_id: str):
 
 
 @router.get("/characters", response_class=HTMLResponse)
-def ui_characters_page(request: Request, char_id: str = "gary"):
+def ui_characters_page(
+    request: Request,
+    char_id: str = "gary",
+    toast: Optional[str] = None,
+    toast_kind: str = "info",
+):
     cid = (char_id or "gary").lower()
     return templates.TemplateResponse(
         request,
@@ -4041,6 +4507,8 @@ def ui_characters_page(request: Request, char_id: str = "gary"):
             characters=list_characters(),
             active=get_character(cid),
             library_characters=list_characters(),
+            toast=toast,
+            toast_kind=toast_kind or "info",
         ),
     )
 
@@ -4181,14 +4649,18 @@ async def ui_characters_image(
     image: UploadFile = File(...),
 ):
     import tempfile
+    from urllib.parse import quote
 
     suffix = os.path.splitext(image.filename or "")[1] or ".png"
     raw = await image.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty image file")
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(raw)
         tmp_path = tmp.name
     try:
         save_character_image(char_id, tmp_path, ext=suffix)
+        note = ((get_character(char_id).get("image_meta") or {}).get("note") or "Portrait saved as Vidu-ready PNG.")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     finally:
@@ -4196,7 +4668,10 @@ async def ui_characters_image(
             os.remove(tmp_path)
         except OSError:
             pass
-    return RedirectResponse(url=f"/characters?char_id={char_id}", status_code=303)
+    return RedirectResponse(
+        url=f"/characters?char_id={char_id}&toast={quote(note)}&toast_kind=ok",
+        status_code=303,
+    )
 
 
 @router.post("/ui/characters/{char_id}/audio", response_class=HTMLResponse)
@@ -4206,6 +4681,7 @@ async def ui_characters_audio(
     audio: UploadFile = File(...),
 ):
     import tempfile
+    from urllib.parse import quote
 
     suffix = os.path.splitext(audio.filename or "")[1] or ".mp3"
     raw = await audio.read()
@@ -4216,6 +4692,10 @@ async def ui_characters_audio(
         tmp_path = tmp.name
     try:
         save_character_audio(char_id, tmp_path, ext=suffix)
+        note = (
+            ((get_character(char_id).get("voice") or {}).get("sample_note"))
+            or "Voice saved as Vidu-ready MP3 (~8s)."
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     finally:
@@ -4223,7 +4703,10 @@ async def ui_characters_audio(
             os.remove(tmp_path)
         except OSError:
             pass
-    return RedirectResponse(url=f"/characters?char_id={char_id}", status_code=303)
+    return RedirectResponse(
+        url=f"/characters?char_id={char_id}&toast={quote(note)}&toast_kind=ok",
+        status_code=303,
+    )
 
 
 # ---------------------------------------------------------------------------

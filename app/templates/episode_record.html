@@ -231,7 +231,16 @@
             <div class="master-merged-wrapper">
                 <div class="master-merged-player-box">
                     {% if master_video.has_video and master_video.playable_url %}
-                    <video id="main-video-player" controls playsinline loop preload="metadata" src="{{ master_video.playable_url }}"></video>
+                    <div class="scene-video-frame">
+                        <video
+                            id="main-video-player"
+                            class="scene-video"
+                            controls
+                            playsinline
+                            preload="metadata"
+                            src="{{ master_video.playable_url }}"
+                        ></video>
+                    </div>
                     {% else %}
                     <div class="scene-video-placeholder tall">No master video on file</div>
                     {% endif %}

@@ -76,7 +76,14 @@ def embed_texts(texts: List[str]) -> Optional[List[List[float]]]:
             if resp.status_code != 200:
                 logger.warning("Embedding API %s: %s", resp.status_code, resp.text[:180])
                 return None
-            data = (resp.json() or {}).get("data") or []
+            body = resp.json() or {}
+            try:
+                from app.infra.openai_usage import record_openai_usage
+
+                record_openai_usage(body.get("usage") or {}, source="embeddings", model=model)
+            except Exception:
+                pass
+            data = body.get("data") or []
             data = sorted(data, key=lambda row: int(row.get("index") or 0))
             all_embeddings.extend([list(row.get("embedding") or []) for row in data])
         return all_embeddings

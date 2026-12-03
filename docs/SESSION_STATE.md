@@ -7,6 +7,224 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-03 — Full episode player timing matches scene clips
+
+Completed:
+- Removed the custom `master-video-time` bar under the full-episode player (`0:00 / 0:55`).
+- Master player now uses the same `scene-video-frame` + native `<video controls>` pattern as individual clip players, so timing shows inside the control bar.
+
+Files: `app/templates/partials/stages/stage_3.html`, `app/templates/episode_record.html`, `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-03 — Fix: complete episode not merging after all clips ready
+
+Completed:
+- Root cause: episode carried `scenes_merged=True` + a **sibling** master URL (`ep_1796118007…/merged_60s.mp4`), so auto-merge skipped even though this episode had all 5 clips and no local master.
+- Auto-merge now requires on-disk scene files, clears foreign/stale merge URLs, and only skips when THIS episode’s `merged_60s.mp4` exists.
+- `_attach_local_renders` no longer keeps sibling master URLs when the local master is missing.
+- Stitched current ep master: `ep_1796281307_EP_2026-Dec-03/video/merged_60s.mp4`.
+
+Files: `app/studio/worker.py`, `app/ui.py`
+
+### 2026-12-03 — Root fix: Scene 1 AudioFormatInvalid + dead-task resume
+
+Completed:
+- Scene 1’s first Vidu reject was `AudioFormatInvalid` (Chloe/Chris/Linda library samples were 17–24s; Vidu requires MP3 3–12s).
+- Library voices are now rewritten **in place** to ~8s mono MP3 (`ensure_vidu_ready_voice_file`) before every create — no more long raw samples + sidecar-only caches.
+- Retry no longer resumes permanent fails (`AudioFormatInvalid`, `AuditSubmitIllegal`, local NameErrors). Only mid-poll/download interruptions resume the same `task_id`.
+- Clearer UI/error copy for `AudioFormatInvalid`.
+
+Files: `app/studio/character_media.py`, `app/engines/vidu_engine.py`, `app/studio/worker.py`, `app/ui.py`, `characters/*_voice_sample.mp3`
+
+### 2026-12-03 — Vidu AuditSubmitIllegal guardrails
+
+Completed:
+- Documented Vidu moderated categories (nudity/sex, violence/gore, offensive, public figures, living artists, minors).
+- New `app/core/vidu_guardrails.py` softens risky prompt phrasing before every Vidu create (also via `prepare_api_prompt`).
+- Style line no longer says “adult satirical”; Agent 1 system prompt includes the same guardrails.
+- Audit failure UI copy lists likely trigger categories when detectable.
+
+Files: `app/core/vidu_guardrails.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/engines/vidu_engine.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-03 — Fix: retrying one clip no longer freezes other players
+
+Completed:
+- Scene grid no longer re-polls/replaces itself every 2s while any job is active.
+- Only the loading clip card self-polls; Regenerate/Retry swaps that one card only so other videos keep playing.
+
+Files: `app/templates/partials/scene_video_card.html`, `app/templates/partials/scene_videos_grid.html`, `app/templates/partials/scene_video_card_with_toast.html`, `app/ui.py`
+
+### 2026-12-03 — Dynamic Vidu credits + resilient poll/resume
+
+Completed:
+- Clip credits are taken only from Vidu create/poll `credits` (no rate-table inventing).
+- Poll no longer aborts after a short network streak — retries until the poll deadline.
+- Download retries (5×); interruptions after task create are **auto-resumed** (same `vidu_task_id`, up to 8 attempts, 15s backoff) so Scene-3-style losses don’t fail hard on live.
+- UI shows “Reconnecting to Vidu…” while auto-resume is in flight.
+
+Files: `app/engines/vidu_engine.py`, `app/studio/worker.py`, `app/studio/generation.py`, `app/ui.py`, `app/templates/partials/scene_videos_grid.html`
+
+### 2026-12-03 — Concurrent Vidu renders + scene-3 recovery + real credits
+
+Completed:
+- Root cause for missing Scene 3: Vidu task succeeded (`1026008278397652992`) but poll died on `Max retries exceeded`; sequential worker also blocked later clips. Recovered Scene 3 MP4 from Vidu (209 credits) into the episode folder.
+- Generation worker now runs **up to 5 concurrent** scene jobs (Vidu concurrency), with per-episode locks, stale `processing` reclaim after reload, and **resume by `vidu_task_id`** when Retry is clicked.
+- Poller retries transient network/HTTP errors instead of failing the clip immediately; stores task id as soon as Vidu accepts the create.
+- Failed clips (including **AuditSubmitIllegal**) show the reason on the card; stale cross-episode MOCK paths are ignored.
+- Credits: use Vidu API `credits` (fallback `duration × rate`, e.g. 540p = 9/sec). Old hardcoded `1` ledger rows normalize in the UI; sidebar Used cache clears on `record_cost`.
+
+Files: `app/studio/worker.py`, `app/engines/vidu_engine.py`, `app/studio/generation.py`, `app/ui.py`, `app/templates/partials/scene_videos_grid.html`, `app/templates/partials/stages/stage_3.html`, `app/templates/base.html`, `app/static/css/app.css`, `app/config.py`
+
+### 2026-12-03 — Animation & Rendering: 540p + % loading, no blink/logs
+
+Completed:
+- Default Vidu resolution set to **540p** (`.env` / config); friendlier `AuditSubmitIllegal` error text on content audit rejects.
+- Clip cards show a **percent loading ring** while waiting/processing instead of stale MOCK SCENE MP4s.
+- HTMX now polls `/ui/video/scene-grid` only (not the full workspace), removing the 2s page-blink refresh.
+- Removed Generation log / Process log / per-clip `Ns render · mock` meta from Animation & Rendering.
+- Queued regenerations archive/clear the live clip immediately so loading UI appears right away.
+
+Files: `app/ui.py`, `app/templates/partials/stages/stage_3.html`, `app/templates/partials/scene_videos_grid.html`, `app/static/css/app.css`, `app/studio/worker.py`, `app/studio/generation.py`, `app/engines/vidu_engine.py`, `app/agents/agent_m_orchestrator.py`, `.env`
+
+### 2026-12-03 — Credits cards denser Vidu + darker headings
+
+Completed:
+- Card headings/subcopy darkened for contrast.
+- Vidu Usage redesigned: compact Available credits banner + tight 2×2 metrics (no empty center column); still equal-width with OpenAI card.
+
+Files: `app/templates/credits.html`, `app/templates/partials/credits_openai_card.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Credits cards layout polish
+
+Completed:
+- Smaller circular day chips; **Total spend** back in OpenAI card top-right.
+- Vidu Available credits as a featured metric.
+
+Files: `app/templates/partials/credits_openai_card.html`, `app/templates/credits.html`, `app/static/css/app.css`
+
+### 2026-12-03 — OpenAI Usage: circular day chips above spend
+
+Completed:
+- Removed “Org spend… live+local” and the Window label.
+- Day selectors (`1d` `7d` `30d` `90d`) as spaced circular chips; active chip filled brand circle.
+
+Files: `app/templates/partials/credits_openai_card.html`, `app/templates/credits.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Fix Credits force TypeError + nav lag
+
+Completed:
+- Hardened OpenAI live summary `force=` (hot-reload safe); Credits page no longer blocks on Admin API — OpenAI card loads via HTMX `/ui/credits/openai-panel`.
+- Removed per-request `load_dotenv` from Vidu credits hot path; Vidu balance is stale-while-revalidate (background refresh, 4s timeout).
+- Fixed Settings crash: missing `get_vidu_credit_balance` Jinja global on auth templates.
+- Studio cold nav: defer Trend Research board rebuild (`board_cache_ready` + HTMX load) so `/studio` paints in ~300ms instead of ~8–20s; board cache TTL/SWR extended.
+
+Files: `app/ui.py`, `app/infra/openai_usage.py`, `app/engines/vidu_credits.py`, `app/engines/vidu_engine.py`, `app/auth/routes.py`, `app/trends/research_ui.py`, `app/templates/credits.html`, `app/templates/partials/credits_openai_card.html`, `app/templates/partials/stages/stage_0_research.html`, `app/templates/base.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Credits: OpenAI window toggle inside card + fix
+
+Completed:
+- Moved 1d/7d/30d/90d window control into the **OpenAI Usage** card.
+- Fixed window switching: removed all-time episode token `max()` override that kept totals stuck; parse `?days=` robustly; force-refresh Admin fetch on toggle; preserve days through login redirect.
+
+Files: `app/templates/credits.html`, `app/ui.py`, `app/infra/openai_usage.py`, `app/static/css/app.css`
+
+### 2026-12-03 — Credits UI: equal Vidu / OpenAI cards + episode table
+
+Completed:
+- Replaced the five KPI strip + separate OpenAI panel with a **2-column equal card layout**: Vidu Usage | OpenAI Usage (same width/height, stacks under 980px).
+- Episode breakdown stays in its own card below with search toolbar.
+
+Files: `app/templates/credits.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Sidebar: pin Available Credits on short viewports
+
+Completed:
+- Available Credits no longer rides up when the window height shrinks.
+- Sidebar shell is fixed-height (`100dvh`) with `overflow: hidden`; only `.site-nav` scrolls.
+- Credits dock (`.sidebar-credits-dock`) stays flex-pinned at the bottom on desktop and ≤980px drawer.
+
+Files: `app/static/css/app.css`, `app/templates/base.html`
+
+### 2026-12-03 — Credits: day toggle + OpenAI spend panel
+
+Completed:
+- Credits page window toggle: **1d / 7d / 30d / 90d** (`?days=`), drives live Admin costs/usage + local ledger filter.
+- New **OpenAI Spend Details** panel: total spend, avg/day, input/output/total tokens, model requests, local studio ledger, and by-source attribution table.
+- Live Admin cache keyed per window so toggles don’t reuse stale buckets.
+
+Files: `app/infra/openai_usage.py`, `app/ui.py`, `app/templates/credits.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Credits: live OpenAI org spend via Admin key
+
+Completed:
+- Wired `OPENAI_ADMIN_KEY` (`.env` / `config.openai_admin_key`) into Admin API live fetch: `/organization/costs` + `/organization/usage/completions`.
+- Credits **OpenAI Usage** KPI shows live org **$spend** + token totals when Admin API is healthy; falls back to local ledger otherwise.
+- Verified Admin key: ~$0.29 spend / ~879k tokens (30d window).
+
+Files: `app/infra/openai_usage.py`, `app/ui.py`, `app/config.py`, `app/templates/credits.html`, `.env`, `.env.example`
+
+### 2026-12-03 — Characters Library: Vidu-ready voice + portrait validation
+
+Completed:
+- Voice uploads now normalize at save time to mono MP3 ~8s (`{id}_voice_sample.mp3`) — Vidu 3–12s requirement handled in Characters Library, not only at render time.
+- Portrait uploads validated/converted to PNG: ≥128×128, aspect 1:5–5:1, ≤50MB; soft tip for 9:16.
+- Shared helpers in `app/studio/character_media.py`; Vidu engine reuses them as a safety net.
+- Characters UI shows requirements + stored duration/notes after upload.
+
+Files: `app/studio/character_media.py`, `app/studio/characters.py`, `app/engines/vidu_engine.py`, `app/ui.py`, `app/templates/characters.html`
+
+### 2026-12-03 — Fix Vidu AudioFormatInvalid + live Generation log
+
+Completed:
+- Root cause: voice samples were ~20s and sent as `audio/mpeg`; Vidu requires **MP3 3–12s** as `data:video/mp3;base64,...`.
+- Added ffmpeg normalize/cache to ~8s mono MP3 (`*.vidu8s.mp3`) before upload.
+- Generate Video / Generate scene now **queue background jobs** instead of blocking; Animation & Rendering shows a live **Generation log** (jobs + process log) with 2s HTMX poll.
+- Worker writes Agent M / QA process lines and auto-merges the master when all clips finish.
+
+Files: `app/engines/vidu_engine.py`, `app/studio/worker.py`, `app/ui.py`, `app/templates/partials/render_status_panel.html`, `app/templates/partials/stages/stage_3.html`
+
+### 2026-12-03 — Scriptwriter: Generate scene (single clip)
+
+Completed:
+- Added **Generate scene** button immediately before **Sync Screenplay** on the Scriptwriter prompt card.
+- Posts to `/ui/script/scene/{id}/generate`, saves the current Vidu prompt, renders one clip, then opens Animation & Rendering.
+
+Files: `app/templates/partials/script_scene_block.html`, `app/ui.py`
+
+### 2026-12-03 — Live: remove Vidu API key (`54.166.201.137`)
+
+Completed:
+- Cleared `VIDU_API_KEY=` in production `/var/www/Crash_Out/.env` (was previously set).
+- Confirmed `VIDEO_ENGINE=mock` and Postgres `user_settings.vidu_api_key_enc` already empty.
+- Restarted `crashout.service` — active; `/login` HTTP 200.
+
+### 2026-12-03 — Task & Schedule: full last-24h + Studio agent flow
+
+Completed:
+- Removed the 24-execution hard cap. Completed board shows **all** executions in the last 24 hours (paginated; no artificial total limit).
+- Strict 24h time filter only (no fallback to older history).
+- Agent ownership aligned to Production Studio: **A0** Trend Research & Approve Pitch → **A1** Scriptwriter → **A2** Animation & Rendering → **A4** Publishing & Merchandising → **A5** Community & Promotion (+ Agent M orchestrator).
+- Gate sign-offs attributed to the stage owner (not always Agent M); legacy `agent_2_3` filter maps to `agent_2`.
+
+Files: `app/agents/agent_m_orchestrator.py`, `app/templates/partials/agent_m_tasks_section.html`, `app/templates/tasks_schedule.html`, `app/static/css/app.css`
+
+### 2026-12-03 — Credits page: OpenAI usage card + table column
+
+Completed:
+- OpenAI has no public remaining-balance API for normal keys — track tokens from live responses instead.
+- New ledger `app/infra/openai_usage.py` (`outputs/openai_usage.json`) + episode `cost_ledger` rows (`engine=openai`).
+- Wired into Agent 0 friction, Agent 1 scriptwriter, concept writer, research enrichment, embeddings.
+- Credits page: **OpenAI Usage** KPI + **OpenAI Tokens** table column (integers).
+
+### 2026-12-03 — Enable Vidu API + low-credit alerts (<5000)
+
+Completed:
+- `VIDEO_ENGINE=vidu` (`.env` / `.env.example`); default config flipped to live Vidu.
+- Added Vidu balance client: `GET /ent/v2/credits` in `vidu_engine.get_account_credits` + cached helper `vidu_credits.py`.
+- Sidebar Credits card shows **remaining** balance + used; Credits page KPI for live remaining.
+- Low-balance alert (`VIDU_LOW_CREDIT_THRESHOLD=5000`) via existing notifications (`notify_low_vidu_credits`, category `error`), with cooldown; also checked before scene renders.
+
+Files: `app/engines/vidu_engine.py`, `app/engines/vidu_credits.py`, `app/infra/notifications.py`, `app/ui.py`, `app/studio/worker.py`, `app/config.py`, `base.html`, `credits.html`, `.env`
+
 ### 2026-12-02 — Match page margins to AI Production Studio density
 
 Completed:

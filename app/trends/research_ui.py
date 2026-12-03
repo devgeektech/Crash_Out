@@ -1361,7 +1361,7 @@ def _interleave_by_layer(cards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 # In-memory raw feed cache so checkbox toggles don't re-parse JSON every click.
 _RAW_CACHE: Dict[str, Any] = {"key": "", "bundle": None, "built_at": 0.0}
-_RAW_CACHE_TTL_SEC = 45.0
+_RAW_CACHE_TTL_SEC = 300.0
 
 # Expensive presence-grouping + card scoring (~1–10s). Cache independently of
 # selection/filter so Today's research / sidebar studio hops stay snappy.
@@ -1373,8 +1373,10 @@ _BOARD_CACHE: Dict[str, Any] = {
     "items": None,
     "day": "",
     "built_at": 0.0,
+    "refreshing": False,
 }
-_BOARD_CACHE_TTL_SEC = 45.0
+_BOARD_CACHE_TTL_SEC = 300.0
+_BOARD_CACHE_STALE_SEC = 1800.0  # serve stale up to 30m while rebuilding
 
 
 def clear_raw_feed_cache() -> None:
@@ -1415,24 +1417,73 @@ def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
     return dict(bundle)
 
 
-def _cached_board_base(run_date: Optional[str] = None) -> Dict[str, Any]:
-    """Selection-neutral presence board (topics → scored cards → top viral)."""
-    import copy
+def _clone_board_cards(cards: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Shallow-clone cards for request overlay without expensive deepcopy trees."""
+    return [dict(card) for card in (cards or [])]
 
-    bundle = _cached_raw_bundle(run_date)
-    day = str(bundle.get("run_date") or today_run_date())
+
+def board_cache_ready(run_date: Optional[str] = None) -> bool:
+    """True when a scored board is already in memory (fresh or usable-stale)."""
+    day = (run_date or today_run_date()).strip()
     now = time.time()
-    if (
+    age = now - float(_BOARD_CACHE.get("built_at") or 0)
+    return (
         _BOARD_CACHE.get("key") == day
         and _BOARD_CACHE.get("cards") is not None
         and _BOARD_CACHE.get("viral_cards") is not None
-        and (now - float(_BOARD_CACHE.get("built_at") or 0)) < _BOARD_CACHE_TTL_SEC
-    ):
+        and age < _BOARD_CACHE_STALE_SEC
+    )
+
+
+def _refresh_board_cache_background(run_date: Optional[str] = None) -> None:
+    if _BOARD_CACHE.get("refreshing"):
+        return
+    _BOARD_CACHE["refreshing"] = True
+    day = (run_date or today_run_date()).strip()
+
+    def _run() -> None:
+        try:
+            _cached_board_base(day, force=True)
+        except Exception:
+            pass
+        finally:
+            _BOARD_CACHE["refreshing"] = False
+
+    try:
+        import threading
+
+        threading.Thread(target=_run, daemon=True, name="research-board-refresh").start()
+    except Exception:
+        _BOARD_CACHE["refreshing"] = False
+
+
+def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -> Dict[str, Any]:
+    """Selection-neutral presence board (topics → scored cards → top viral)."""
+    bundle = _cached_raw_bundle(run_date)
+    day = str(bundle.get("run_date") or today_run_date())
+    now = time.time()
+    age = now - float(_BOARD_CACHE.get("built_at") or 0)
+    have_board = (
+        _BOARD_CACHE.get("key") == day
+        and _BOARD_CACHE.get("cards") is not None
+        and _BOARD_CACHE.get("viral_cards") is not None
+    )
+    if have_board and not force and age < _BOARD_CACHE_TTL_SEC:
         return {
             "day": day,
             "items": list(_BOARD_CACHE["items"] or []),
-            "cards": copy.deepcopy(_BOARD_CACHE["cards"]),
-            "viral_cards": copy.deepcopy(_BOARD_CACHE["viral_cards"]),
+            "cards": _clone_board_cards(_BOARD_CACHE["cards"]),
+            "viral_cards": _clone_board_cards(_BOARD_CACHE["viral_cards"]),
+            "board": dict(_BOARD_CACHE["board"] or {}),
+        }
+    if have_board and not force and age < _BOARD_CACHE_STALE_SEC:
+        # Stale-while-revalidate: keep Studio navigations snappy.
+        _refresh_board_cache_background(day)
+        return {
+            "day": day,
+            "items": list(_BOARD_CACHE["items"] or []),
+            "cards": _clone_board_cards(_BOARD_CACHE["cards"]),
+            "viral_cards": _clone_board_cards(_BOARD_CACHE["viral_cards"]),
             "board": dict(_BOARD_CACHE["board"] or {}),
         }
 
@@ -1448,8 +1499,8 @@ def _cached_board_base(run_date: Optional[str] = None) -> Dict[str, Any]:
 
     _BOARD_CACHE["key"] = day
     _BOARD_CACHE["items"] = list(items)
-    _BOARD_CACHE["cards"] = copy.deepcopy(cards)
-    _BOARD_CACHE["viral_cards"] = copy.deepcopy(viral_cards)
+    _BOARD_CACHE["cards"] = _clone_board_cards(cards)
+    _BOARD_CACHE["viral_cards"] = _clone_board_cards(viral_cards)
     _BOARD_CACHE["board"] = dict(board)
     _BOARD_CACHE["day"] = day
     _BOARD_CACHE["built_at"] = now
@@ -1718,8 +1769,15 @@ def _openai_chat_json(messages: List[Dict[str, str]], *, timeout: int = 60) -> O
         )
         if resp.status_code != 200:
             return None
+        body = resp.json() or {}
+        try:
+            from app.infra.openai_usage import record_openai_usage
+
+            record_openai_usage(body.get("usage") or {}, source="research_enrichment", model=model)
+        except Exception:
+            pass
         text = (
-            (((resp.json() or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
         ).strip()
         if not text:
             return None

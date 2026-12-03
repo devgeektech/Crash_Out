@@ -133,13 +133,17 @@ def prepare_api_prompt(
     cast: Sequence[str] | None = None,
     max_chars: int = VIDU_PROMPT_MAX_CHARS,
 ) -> str:
-    """Prompt text actually sent to Vidu — full editable prompt, unmodified."""
+    """Prompt text actually sent to Vidu — full editable prompt, with audit guardrails."""
+    from app.core.vidu_guardrails import apply_vidu_prompt_guardrails
+
     cast_ids = list(cast) if cast is not None else characters_in_scene(scene_data)
     source = (scene_data.get("source_prompt") or scene_data.get("vidu_prompt") or "").strip()
     if source:
-        # Send the complete prompt as edited — no CHARACTER strip / no prepend.
-        return source
-    return build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
+        raw = source
+    else:
+        raw = build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
+    # Always soften known Vidu AuditSubmitIllegal triggers before the API call.
+    return apply_vidu_prompt_guardrails(raw, max_chars=max_chars).cleaned
 
 
 _RESERVED_SPEAKER_TOKENS = frozenset(

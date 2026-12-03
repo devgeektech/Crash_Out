@@ -128,9 +128,10 @@
         const iconWrap = document.getElementById("app-confirm-icon");
         const iconDanger = document.getElementById("app-confirm-icon-danger");
         const iconWarn = document.getElementById("app-confirm-icon-warn");
+        const iconAction = document.getElementById("app-confirm-icon-action");
         if (!dialog || !titleEl || !messageEl || !okBtn) return null;
 
-        const mode = kind === "warn" ? "warn" : "danger";
+        const mode = kind === "warn" || kind === "action" ? kind : "danger";
         dialog.setAttribute("data-kind", mode);
         titleEl.textContent = title || "Please confirm";
         messageEl.textContent = message || "Are you sure you want to continue?";
@@ -138,10 +139,22 @@
 
         if (iconWrap) {
             iconWrap.classList.toggle("app-confirm-icon-warn", mode === "warn");
-            iconWrap.classList.toggle("app-confirm-icon-danger", mode !== "warn");
+            iconWrap.classList.toggle("app-confirm-icon-action", mode === "action");
+            iconWrap.classList.toggle("app-confirm-icon-danger", mode === "danger");
         }
-        if (iconDanger) iconDanger.hidden = mode === "warn";
-        if (iconWarn) iconWarn.hidden = mode !== "warn";
+        // Visibility is CSS-driven via dialog[data-kind]; keep DOM attrs in sync too.
+        if (iconDanger) {
+            iconDanger.hidden = mode !== "danger";
+            iconDanger.setAttribute("aria-hidden", mode === "danger" ? "false" : "true");
+        }
+        if (iconWarn) {
+            iconWarn.hidden = mode !== "warn";
+            iconWarn.setAttribute("aria-hidden", mode === "warn" ? "false" : "true");
+        }
+        if (iconAction) {
+            iconAction.hidden = mode !== "action";
+            iconAction.setAttribute("aria-hidden", mode === "action" ? "false" : "true");
+        }
         return dialog;
     }
 
@@ -280,11 +293,24 @@
         if (!question) return;
         evt.preventDefault();
         const isSensitive = /SENSITIVE_REVIEW/i.test(question);
+        const isGenerate = /\b(generate|regenerate)\b/i.test(question);
+        let kind = "danger";
+        let title = "Please confirm";
+        let confirmLabel = "OK";
+        if (isSensitive) {
+            kind = "warn";
+            title = "Sensitive topic review";
+            confirmLabel = "Approve anyway";
+        } else if (isGenerate) {
+            kind = "action";
+            title = /regenerate/i.test(question) ? "Regenerate clip?" : "Generate clip?";
+            confirmLabel = /regenerate/i.test(question) ? "Regenerate" : "Generate";
+        }
         openAppConfirm({
-            title: isSensitive ? "Sensitive topic review" : "Please confirm",
+            title,
             message: question,
-            confirmLabel: isSensitive ? "Approve anyway" : "OK",
-            kind: isSensitive ? "warn" : "danger",
+            confirmLabel,
+            kind,
             action: {
                 type: "htmx",
                 issueRequest: evt.detail && evt.detail.issueRequest,

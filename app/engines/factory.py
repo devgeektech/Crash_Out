@@ -1,4 +1,4 @@
-"""Video engine factory — mock by default so empty Vidu credits never get hit."""
+"""Video engine factory — live Vidu by default; mock remains as offline fallback."""
 from __future__ import annotations
 
 from typing import Union
@@ -9,8 +9,8 @@ from app.engines.mock_engine import MockVideoEngine
 
 
 def video_engine_mode() -> str:
-    mode = (getattr(config, "video_engine", None) or "mock").strip().lower()
-    return mode if mode in {"mock", "vidu"} else "mock"
+    mode = (getattr(config, "video_engine", None) or "vidu").strip().lower()
+    return mode if mode in {"mock", "vidu"} else "vidu"
 
 
 def get_video_engine() -> BaseVideoEngine:

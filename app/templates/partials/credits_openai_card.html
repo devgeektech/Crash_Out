@@ -1,0 +1,79 @@
+<section
+    id="openai-usage-card"
+    class="panel credits-usage-card"
+    aria-labelledby="openai-usage-heading"
+    data-window-days="{{ credits_window_days|default(30) }}"
+>
+    <div class="credits-usage-card-head">
+        <div>
+            <h2 id="openai-usage-heading">OpenAI Usage</h2>
+            <p class="credits-card-sub">Selected window spend and token totals</p>
+            <div class="credits-window-chips" role="group" aria-label="OpenAI usage window">
+                {% set active_days = (credits_window_days|default(30))|int %}
+                {% for opt in credits_window_options|default([1, 7, 30, 90]) %}
+                {% set opt_i = opt|int %}
+                <a
+                    class="credits-window-chip{% if active_days == opt_i %} is-active{% endif %}"
+                    href="/credits?days={{ opt_i }}"
+                    hx-get="/ui/credits/openai-panel?days={{ opt_i }}"
+                    hx-target="#openai-usage-card"
+                    hx-swap="outerHTML"
+                    hx-indicator="#openai-usage-loading"
+                    {% if active_days == opt_i %}aria-current="page"{% endif %}
+                >{% if opt_i == 1 %}1d{% else %}{{ opt_i }}d{% endif %}</a>
+                {% endfor %}
+                <span id="openai-usage-loading" class="htmx-indicator muted credits-window-loading">Updating…</span>
+            </div>
+        </div>
+        <div class="credits-usage-hero">
+            <span class="muted">Total spend</span>
+            {% if openai_usage is defined and openai_usage and openai_usage.spend_usd is not none %}
+            <strong>${{ '%.4f'|format(openai_usage.spend_usd|float) }}</strong>
+            {% else %}
+            <strong class="is-muted">—</strong>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="credits-usage-stats">
+        <article class="credits-usage-stat">
+            <span class="muted">Input tokens</span>
+            <strong>{{ '{:,}'.format((openai_usage.prompt_tokens if openai_usage else 0)|default(0)|int) }}</strong>
+        </article>
+        <article class="credits-usage-stat">
+            <span class="muted">Output tokens</span>
+            <strong>{{ '{:,}'.format((openai_usage.completion_tokens if openai_usage else 0)|default(0)|int) }}</strong>
+        </article>
+        <article class="credits-usage-stat">
+            <span class="muted">Total tokens</span>
+            <strong>{{ '{:,}'.format((openai_usage.total_tokens if openai_usage else 0)|default(0)|int) }}</strong>
+        </article>
+        <article class="credits-usage-stat">
+            <span class="muted">Model requests</span>
+            <strong>{{ '{:,}'.format((openai_usage.num_model_requests if openai_usage else 0)|default(0)|int) }}</strong>
+        </article>
+        <article class="credits-usage-stat">
+            <span class="muted">Avg daily spend</span>
+            <strong>
+                {% if openai_usage and openai_usage.avg_daily_spend_usd is not none %}
+                ${{ '%.4f'|format(openai_usage.avg_daily_spend_usd|float) }}
+                {% else %}
+                —
+                {% endif %}
+            </strong>
+        </article>
+        <article class="credits-usage-stat">
+            <span class="muted">Local ledger</span>
+            <strong>{{ '{:,}'.format((openai_usage.local_total_tokens if openai_usage else 0)|default(0)|int) }}</strong>
+            <span class="muted credits-usage-note">{{ (openai_usage.local_entries if openai_usage else 0)|default(0) }} tracked calls</span>
+        </article>
+    </div>
+
+    {% if openai_usage and openai_usage.live_error %}
+    <div class="auth-alert settings-alert" role="status" style="margin-top: 0.75rem;">
+        Live Admin API issue: {{ openai_usage.live_error }}
+    </div>
+    {% elif not openai_usage or openai_usage.spend_usd is none %}
+    <p class="muted credits-usage-fallback">Set <code>OPENAI_ADMIN_KEY</code> to show live org spend for this window.</p>
+    {% endif %}
+</section>

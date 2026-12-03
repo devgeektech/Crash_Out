@@ -24,56 +24,7 @@
             </div>
         </div>
 
-        <div class="scene-videos-grid">
-            {% if scene_cards|default([]) %}
-                {% for card in scene_cards|default([]) %}
-                <article class="scene-video-card">
-                    <div class="scene-video-head">
-                        <strong>Clip {{ card.scene_id }}</strong>
-                        <div style="display: flex; align-items: center; gap: 0.35rem;">
-                            <span class="badge" title="Scene credits used" style="background: rgba(255, 45, 138, 0.1); color: var(--brand); border-color: rgba(255, 45, 138, 0.25); font-weight: 600;">
-                                {{ '%.1f'|format(card.credits|default(0.0)) }} cr
-                            </span>
-                            <span class="badge">{{ card.duration_sec }}s</span>
-                        </div>
-                    </div>
-                    {% if card.has_video and card.playable_url %}
-                    <div class="scene-video-frame">
-                        <video
-                            class="scene-video"
-                            controls
-                            playsinline
-                            preload="metadata"
-                            src="{{ card.playable_url }}"
-                        ></video>
-                    </div>
-                    <div class="scene-video-meta muted">
-                        {% if card.latency_sec %}{{ card.latency_sec }}s render{% endif %}
-                        {% if card.vidu_mode %} · {{ card.vidu_mode }}{% endif %}
-                        {% if not card.latency_sec and not card.vidu_mode %}Ready{% endif %}
-                    </div>
-                    {% else %}
-                    <div class="scene-video-placeholder">
-                        <span>{{ card.time_range }}</span>
-                        <span class="muted">Not rendered</span>
-                    </div>
-                    <div class="scene-video-meta muted" aria-hidden="true">&nbsp;</div>
-                    {% endif %}
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        hx-post="/ui/video/generate-scene/{{ card.scene_id }}"
-                        hx-target="#workspace"
-                        hx-swap="outerHTML"
-                        hx-indicator="#busy"
-                        hx-timeout="900000"
-                    >Regenerate</button>
-                </article>
-                {% endfor %}
-            {% else %}
-            <div class="empty-state">Use Generate Video on the Script stage to render scenes here.</div>
-            {% endif %}
-        </div>
+        {% include "partials/scene_videos_grid.html" %}
     </div>
 
     <div class="section-block">
@@ -87,7 +38,16 @@
         <div class="master-merged-wrapper">
             <div class="master-merged-player-box">
                 {% if master_video is defined and master_video.has_video and master_video.playable_url %}
-                <video id="main-video-player" controls playsinline loop preload="metadata" src="{{ master_video.playable_url }}"></video>
+                <div class="scene-video-frame">
+                    <video
+                        id="main-video-player"
+                        class="scene-video"
+                        controls
+                        playsinline
+                        preload="metadata"
+                        src="{{ master_video.playable_url }}"
+                    ></video>
+                </div>
                 {% else %}
                 <div class="scene-video-placeholder tall">Full episode pending</div>
                 {% endif %}
@@ -102,17 +62,18 @@
                     {% endif %}
                 </div>
                 <div class="master-actions">
-                    {% if master_video is defined and master_video.has_video and master_video.playable_url %}
+                    {% set master_ready = master_video is defined and master_video.has_video and master_video.playable_url %}
+                    {% if all_clips_ready|default(false) and master_ready %}
                     <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
                     {% else %}
-                    <span class="btn btn-ghost disabled">Download MP4</span>
+                    <span class="btn btn-ghost disabled" title="Available after all clips render successfully">Download MP4</span>
                     {% endif %}
                 </div>
                 <div class="stats-grid">
                     <div class="stat-box" style="border: 1px solid rgba(255, 45, 138, 0.3); background: rgba(255, 45, 138, 0.05);">
                         <div class="k" style="color: var(--brand); font-weight: 700;">Total Credits</div>
                         <div class="v" style="color: var(--brand); font-size: 1.15rem; font-weight: 700;">
-                            {{ '%.1f'|format(cost_summary.total_credits|default(0.0)) }} cr
+                            {{ '%.0f'|format(cost_summary.total_credits|default(0.0)) }} cr
                         </div>
                     </div>
                     <div class="stat-box"><div class="k">Container</div><div class="v">H.264 · MP4</div></div>
