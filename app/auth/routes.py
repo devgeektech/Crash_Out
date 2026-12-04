@@ -54,37 +54,52 @@ def _static_cache_bust() -> str:
 
 def _get_total_credits_used() -> float:
     try:
-        from app.state import state_manager
-        from app.studio.generation import cost_summary
+        from app.ui import _get_total_credits_used as cached
 
-        total = 0.0
-        for ep in state_manager.episodes.values():
-            total += float(cost_summary(ep).get("total_credits") or 0.0)
-        return round(total, 1)
+        return float(cached())
     except Exception:
         return 0.0
 
 
 def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     try:
-        from app.infra.notifications import get_unread_notifications_count
-        return get_unread_notifications_count(user_id)
+        from app.ui import _get_unread_notifications_count as cached
+
+        return int(cached(user_id))
     except Exception:
         return 0
 
 
 def _get_pending_hitl_count(user_id: Optional[int] = None) -> int:
     try:
-        from app.agents.agent_m_orchestrator import orchestrator
-        return len(orchestrator.get_pending_hitl_assignments(user_id=user_id))
+        from app.ui import _get_pending_hitl_count as cached
+
+        return int(cached(user_id))
     except Exception:
         return 0
+
+
+def _get_vidu_credit_balance() -> Dict[str, Any]:
+    try:
+        from app.ui import _get_vidu_credit_balance as cached
+
+        return dict(cached())
+    except Exception:
+        return {
+            "ok": False,
+            "available": False,
+            "remaining": None,
+            "threshold": 5000,
+            "is_low": False,
+            "error": "unavailable",
+        }
 
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
+templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 
 router = APIRouter(tags=["auth"])
 
@@ -124,7 +139,7 @@ def _settings_ctx(request: Request, **extra: Any) -> Dict[str, Any]:
         or config.vidu_reference_model
         or selected_model
     )
-    selected_res = public.get("vidu_resolution") or config.vidu_resolution or "720p"
+    selected_res = public.get("vidu_resolution") or config.vidu_resolution or "540p"
     selected_openai_model = public.get("openai_model") or config.openai_model or "gpt-4o"
     return {
         "request": request,
@@ -150,6 +165,10 @@ def _settings_ctx(request: Request, **extra: Any) -> Dict[str, Any]:
             "openai_has_key": bool(config.openai_api_key) or public["has_openai_key"] or bool(os.getenv("OPENAI_API_KEY", "").strip()),
             "openai_model": config.openai_model or selected_openai_model,
         },
+        "pending_hitl_count": _get_pending_hitl_count(user.id),
+        "unread_notifications_count": _get_unread_notifications_count(user.id),
+        "total_credits_used": _get_total_credits_used(),
+        "vidu_credit_balance": _get_vidu_credit_balance(),
         "toast": extra.pop("toast", None),
         "toast_kind": extra.pop("toast_kind", "info"),
         "error": extra.pop("error", None),

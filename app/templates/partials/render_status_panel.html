@@ -1,0 +1,97 @@
+{% set jobs = generation_jobs|default([]) %}
+{% set log_slice = (ep.qa_logs or [])[-40:] %}
+{% set active_jobs = jobs|selectattr('status', 'in', ['waiting', 'processing'])|list %}
+{% set failed_jobs = jobs|selectattr('status', 'equalto', 'failed')|list %}
+{% set done_jobs = jobs|selectattr('status', 'equalto', 'completed')|list %}
+<section
+    id="render-status-panel"
+    class="panel gen-queue-panel"
+    style="margin-top: 1rem;"
+    {% if active_jobs %}
+    hx-get="/ui/video/render-status"
+    hx-trigger="every 2s"
+    hx-target="#workspace"
+    hx-swap="outerHTML"
+    {% endif %}
+>
+    <div class="side-head" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+        <div>
+            <h3 style="margin:0;">Generation log</h3>
+            <p class="muted" style="margin:0.2rem 0 0; font-size:0.8rem; font-weight:400;">
+                Live status for queued / processing / failed clips
+            </p>
+        </div>
+        <div style="display:inline-flex; gap:0.4rem; flex-wrap:wrap;">
+            <span class="badge">{{ active_jobs|length }} active</span>
+            <span class="badge badge-ok">{{ done_jobs|length }} done</span>
+            {% if failed_jobs %}
+            <span class="badge badge-warn">{{ failed_jobs|length }} failed</span>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if jobs %}
+    <table class="data-table compact" style="margin-top:0.75rem;">
+        <thead>
+            <tr>
+                <th>Scene</th>
+                <th>Status</th>
+                <th>Detail</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for job in jobs[:12] %}
+            <tr>
+                <td>Scene {{ job.scene_id }}</td>
+                <td>
+                    {% if job.status == 'completed' %}
+                    <span class="badge badge-ok">completed</span>
+                    {% elif job.status == 'failed' %}
+                    <span class="badge badge-warn">failed</span>
+                    {% elif job.status == 'processing' %}
+                    <span class="badge" style="background:#fffbeb;color:#b45309;border-color:#fde68a;">processing</span>
+                    {% else %}
+                    <span class="badge">{{ job.status }}</span>
+                    {% endif %}
+                </td>
+                <td class="muted" style="font-weight:400; max-width:28rem; overflow-wrap:anywhere;">
+                    {{ job.error or ('Rendering…' if job.status == 'processing' else ('Queued' if job.status == 'waiting' else '—')) }}
+                </td>
+                <td>
+                    {% if job.status in ['failed', 'completed'] %}
+                    <button
+                        class="btn btn-sm btn-ghost"
+                        type="button"
+                        hx-post="/ui/jobs/{{ job.id }}/retry"
+                        hx-target="#workspace"
+                        hx-swap="outerHTML"
+                        hx-indicator="#busy"
+                    >Retry</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted" style="margin-top:0.75rem; font-weight:400;">No generation jobs yet. Use Generate Video or Generate scene.</p>
+    {% endif %}
+
+    <div style="margin-top:1rem;">
+        <div class="side-head" style="margin-bottom:0.45rem;">
+            <h3 style="margin:0; font-size:0.95rem;">Process log</h3>
+        </div>
+        {% if log_slice %}
+        <div
+            style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface-2); padding:0.65rem 0.75rem; font-family:var(--mono, ui-monospace, monospace); font-size:0.75rem; line-height:1.45; font-weight:400;"
+        >
+            {% for line in log_slice|reverse %}
+            <div style="color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere;">{{ line }}</div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted" style="font-weight:400; margin:0;">Waiting for render activity…</p>
+        {% endif %}
+    </div>
+</section>

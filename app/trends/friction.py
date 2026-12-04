@@ -316,6 +316,12 @@ def score_clusters_with_llm(
                 body = resp.json() or {}
                 content = (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
                 usage = body.get("usage") or {}
+                try:
+                    from app.infra.openai_usage import record_openai_usage
+
+                    record_openai_usage(usage, source="agent0_friction", model=model)
+                except Exception:
+                    pass
                 logger.info(
                     "[friction] OpenAI OK · attempt=%d · content_chars=%d · usage=%s · preview=%s",
                     attempt,

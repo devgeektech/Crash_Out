@@ -1,4 +1,4 @@
-<section class="panel stage-card">
+<section class="panel stage-card" {% if script_focus|default('') == 'vidu' %}data-focus-vidu="1"{% endif %}>
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Scriptwriter</h1>
@@ -63,3 +63,35 @@
     {% include "partials/script_scene_block.html" %}
     {% endif %}
 </section>
+<script>
+(function () {
+    function shouldFocusVidu() {
+        if (document.querySelector('[data-focus-vidu="1"]')) return true;
+        try {
+            return new URLSearchParams(location.search).get('focus') === 'vidu';
+        } catch (e) {
+            return false;
+        }
+    }
+    function focusViduPromptCard() {
+        var card = document.getElementById('vidu-prompt-card');
+        if (!card) return false;
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        card.classList.add('is-focus-target');
+        var ta = document.getElementById('scene-prompt-textarea');
+        if (ta) {
+            try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+        }
+        setTimeout(function () { card.classList.remove('is-focus-target'); }, 1800);
+        return true;
+    }
+    if (!shouldFocusVidu()) return;
+    // Retry a few times — layout/merch box can settle after HTMX swap.
+    var tries = 0;
+    (function tick() {
+        tries += 1;
+        if (focusViduPromptCard() || tries >= 8) return;
+        setTimeout(tick, 60 * tries);
+    })();
+})();
+</script>

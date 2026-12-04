@@ -124,23 +124,13 @@
                 </a>
             </nav>
 
-            <div style="margin-top: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 0.5rem;">
-                <a class="sidebar-credits-panel {% if page == 'credits' %}active{% endif %}" href="/credits" title="View episode-by-episode credits breakdown" style="margin: 0;">
-                    <div class="credits-panel-head">
-                        <span class="credits-panel-icon" aria-hidden="true">⚡</span>
-                        <span class="credits-panel-title">Credits Used</span>
-                    </div>
-                    <div class="credits-panel-val">
-                        <strong>{{ '%.1f'|format((total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0.0)) }}</strong>
-                        <span class="credits-unit">credits</span>
-                    </div>
-                    <div class="credits-panel-sub muted">Video Generations</div>
-                </a>
+            <div class="sidebar-credits-dock">
+                {% include "partials/sidebar_credits_panel.html" %}
             </div>
         </aside>
 
         <div class="app-main">
-            <header class="app-topbar" style="background: var(--surface, #ffffff); border-bottom: 1px solid var(--border, #e8d5e0); padding: 0.75rem 1.75rem; display: flex; align-items: center; justify-content: flex-end; box-shadow: 0 1px 3px rgba(40, 8, 28, 0.04); min-height: 58px;">
+            <header class="app-topbar" style="background: var(--surface, #ffffff); border-bottom: 1px solid var(--border, #e8d5e0); padding: 0.65rem 0.85rem; display: flex; align-items: center; justify-content: flex-end; box-shadow: 0 1px 3px rgba(40, 8, 28, 0.04); min-height: 58px;">
                 <div class="app-topbar-right" style="display: flex; align-items: center; gap: 1.15rem;">
                     {% set unread_notifs = unread_notifications_count if unread_notifications_count is defined else get_unread_notifications_count(user.id if user else None) %}
                     <a class="topbar-bell-btn {% if page == 'notifications' %}active{% endif %}" href="/notifications" title="Notifications & Push Alerts" aria-label="Notifications" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-sm, 8px); color: {% if page == 'notifications' %}var(--brand, #ff2d8a){% else %}var(--muted, #6b5a66){% endif %}; background: {% if page == 'notifications' %}var(--brand-soft, #ffe4f1){% else %}var(--surface-2, #fbf7fa){% endif %}; border: 1px solid {% if page == 'notifications' %}#fed7ea{% else %}var(--border, #e8d5e0){% endif %}; text-decoration: none; transition: all 0.15s ease;">
@@ -200,6 +190,9 @@
                         <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
                         <line x1="12" y1="9" x2="12" y2="13"></line>
                         <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                    <svg id="app-confirm-icon-action" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+                        <polygon points="6 3 20 12 6 21 6 3"></polygon>
                     </svg>
                 </div>
                 <div>

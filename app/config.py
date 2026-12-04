@@ -27,14 +27,16 @@ class PlatformCredentials(BaseModel):
     vidu_base_url: str = os.getenv("VIDU_BASE_URL", "https://api.vidu.com")
     vidu_model: str = os.getenv("VIDU_MODEL", "viduq4-preview")
     vidu_reference_model: str = os.getenv("VIDU_REFERENCE_MODEL", "viduq4-preview")
-    vidu_resolution: str = os.getenv("VIDU_RESOLUTION", "720p")
-    vidu_poll_timeout_sec: int = int(os.getenv("VIDU_POLL_TIMEOUT_SEC", "600"))
+    vidu_resolution: str = os.getenv("VIDU_RESOLUTION", "540p")
+    vidu_poll_timeout_sec: int = int(os.getenv("VIDU_POLL_TIMEOUT_SEC", "1800"))
     vidu_prompt_max_chars: int = int(
         os.getenv("VIDU_PROMPT_MAX_CHARS", str(VIDU_PROMPT_MAX_CHARS))
     )
 
     # Agent 0 — friction scoring / embeddings (optional; heuristic fallback)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+    # Org Admin key (sk-admin-…) for live Costs / Usage APIs — not for model calls
+    openai_admin_key: str = os.getenv("OPENAI_ADMIN_KEY", "")
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-6-luna")
     openai_embed_model: str = os.getenv("OPENAI_EMBED_MODEL", "text-embedding-3-small")
 
@@ -69,8 +71,10 @@ class PlatformCredentials(BaseModel):
     temporal_namespace: str = os.getenv("TEMPORAL_NAMESPACE", "default")
     temporal_task_queue: str = os.getenv("TEMPORAL_TASK_QUEUE", "crash-out-production-queue")
 
-    # mock = never call Vidu (default while credits empty); vidu = live API
-    video_engine: str = os.getenv("VIDEO_ENGINE", "mock").strip().lower() or "mock"
+    # mock = never call Vidu; vidu = live API (requires key + credits)
+    video_engine: str = os.getenv("VIDEO_ENGINE", "vidu").strip().lower() or "vidu"
+    # Alert when GET /ent/v2/credits remaining falls below this value
+    vidu_low_credit_threshold: int = int(os.getenv("VIDU_LOW_CREDIT_THRESHOLD", "5000") or 5000)
 
     video_aspect_ratio: str = "9:16"
     scene_duration_seconds: int = SCENE_DURATION_SEC
@@ -78,7 +82,7 @@ class PlatformCredentials(BaseModel):
     # Fixed attached script runtime (~55s); keep 60 as merge target ceiling.
     total_duration_seconds: int = 55
     fps: int = 24
-    active_video_engine: str = os.getenv("VIDEO_ENGINE", "mock").strip().lower() or "mock"
+    active_video_engine: str = os.getenv("VIDEO_ENGINE", "vidu").strip().lower() or "vidu"
 
 
 config = PlatformCredentials()

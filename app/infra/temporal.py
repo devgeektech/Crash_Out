@@ -165,12 +165,15 @@ try:
         return {"status": "SUCCESS", "s3_sync": res}
 
     @activity.defn
-    async def run_scriptwriter_activity(concept: Dict[str, Any]) -> Dict[str, Any]:
+    async def run_scriptwriter_activity(concept: Dict[str, Any], episode_id: str = "") -> Dict[str, Any]:
         """Activity: Agent 1 generates dialogue script & 4 scenes."""
         from app.agents.agent_1_scriptwriter import scriptwriter_agent
 
         logger.info("[Temporal Activity] Executing Agent 1 Scriptwriter...")
-        script = scriptwriter_agent.generate_script(concept)
+        script = scriptwriter_agent.generate_script(
+            concept,
+            episode_id=(episode_id or "").strip() or None,
+        )
         return {"script": script}
 
     @activity.defn

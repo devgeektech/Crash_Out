@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": 1796025793.979417,
+  "updated_at": 1796295851.1703875,
   "characters": {
     "gary": {
       "id": "gary",
@@ -17,9 +17,18 @@
         "speed": "1.25",
         "pitch": "medium",
         "delivery": "[Gary, stressed suburban dad]:",
-        "sample_file": "gary_voice_sample.mp3"
+        "sample_file": "gary_voice_sample.mp3",
+        "sample_duration_sec": 8.0,
+        "sample_source_duration_sec": 19.8,
+        "sample_note": "Vidu-ready MP3 (~8s mono)."
       },
-      "updated_at": 1796025720.6992912
+      "updated_at": 1796295851.1512833,
+      "image_meta": {
+        "width": 576,
+        "height": 1024,
+        "aspect": 0.5625,
+        "note": "Stored as PNG 576×1024."
+      }
     },
     "linda": {
       "id": "linda",
@@ -36,9 +45,11 @@
         "speed": "1.00",
         "pitch": "medium",
         "delivery": "[Linda, breathy wellness panic]:",
-        "sample_file": "linda_voice_sample.mp3"
+        "sample_file": "linda_voice_sample.mp3",
+        "sample_duration_sec": 8.0,
+        "sample_note": "Vidu-ready MP3 (~8s mono)."
       },
-      "updated_at": 1796025744.0308437
+      "updated_at": 1796295851.1703792
     },
     "chris": {
       "id": "chris",
@@ -55,9 +66,11 @@
         "speed": "1.00",
         "pitch": "medium",
         "delivery": "[Chris, deadpan monotone]:",
-        "sample_file": "chris_voice_sample.mp3"
+        "sample_file": "chris_voice_sample.mp3",
+        "sample_duration_sec": 8.0,
+        "sample_note": "Vidu-ready MP3 (~8s mono)."
       },
-      "updated_at": 1796025773.8719923
+      "updated_at": 1796295851.1324763
     },
     "chloe": {
       "id": "chloe",
@@ -74,9 +87,11 @@
         "speed": "1.25",
         "pitch": "medium",
         "delivery": "[Chloe, influencer smirk]:",
-        "sample_file": "chloe_voice_sample.mp3"
+        "sample_file": "chloe_voice_sample.mp3",
+        "sample_duration_sec": 8.0,
+        "sample_note": "Vidu-ready MP3 (~8s mono)."
       },
-      "updated_at": 1796025793.9794164
+      "updated_at": 1796295851.1131105
     }
   },
   "deleted_ids": [

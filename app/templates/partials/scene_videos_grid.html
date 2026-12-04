@@ -1,0 +1,10 @@
+{% set cards = scene_cards|default([]) %}
+<div id="scene-videos-grid" class="scene-videos-grid">
+    {% if cards %}
+        {% for card in cards %}
+            {% include "partials/scene_video_card.html" %}
+        {% endfor %}
+    {% else %}
+    <div class="empty-state">Use Generate Video on the Script stage to render scenes here.</div>
+    {% endif %}
+</div>

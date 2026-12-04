@@ -1,4 +1,4 @@
-<div style="display: flex; flex-direction: column; gap: 1.5rem;">
+<div style="display: flex; flex-direction: column; gap: 0.85rem;">
 
     <!-- SECTION 1: HITL Assignments (What is waiting for my approval) with Pagination -->
     {% include "partials/agent_m_hitl_section.html" %}
@@ -7,12 +7,12 @@
     {% include "partials/agent_m_incidents_section.html" %}
 
     <!-- SECTION 3: Temporal Workflow Engine Telemetry -->
-    <div id="temporal-telemetry" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.5rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
+    <div id="temporal-telemetry" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
             <div>
                 <div style="display: flex; align-items: center; gap: 0.6rem;">
-                    <span style="display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #e0f2fe; color: #0284c7; font-size: 0.85rem; font-weight: 800;">
-                        ⚙️
+                    <span style="display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #e0f2fe; color: #0284c7;" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     </span>
                     <h2 style="font-size: 1.18rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
                         Temporal Workflow Engine & Production Queue Telemetry
@@ -30,7 +30,7 @@
             </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem;">
             <!-- Temporal Cluster Details -->
             <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 1.15rem 1.25rem;">
                 <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 0.75rem;">
@@ -131,7 +131,7 @@
     </div>
 
     <!-- SECTION 4: Per-Agent Supervision & Transparency Roster -->
-    <div id="agent-roster" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.5rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
+    <div id="agent-roster" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
             <div>
                 <h2 style="font-size: 1.18rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
@@ -142,7 +142,8 @@
                 </p>
             </div>
             <a href="/tasks" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.4rem 0.9rem; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem; border: 1.5px solid var(--border); color: var(--text);">
-                <span>📋</span> Open Task & Schedule Page »
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                Open Task &amp; Schedule Page
             </a>
         </div>
 
@@ -166,7 +167,7 @@
                     </p>
                     {% if agent.metrics %}
                     <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.74rem; color: var(--text); font-weight: 500; display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.2rem;">
-                        <span style="color: var(--brand); font-weight: 700;">📊</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--brand);"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                         <span>{{ agent.metrics }}</span>
                     </div>
                     {% endif %}
@@ -177,7 +178,8 @@
                         href="/tasks?agent_id={{ agent.id }}"
                         class="btn"
                         style="font-size: 0.72rem; padding: 0.2rem 0.55rem; border-radius: 6px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.3rem; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-weight: 500;">
-                        <span>📋</span> View 24h Log »
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        View 24h Log
                     </a>
                 </div>
             </div>

@@ -10,6 +10,7 @@ Each episode = ~5 × ~11s scenes with ≤3 voice refs per request, then FFmpeg m
 from __future__ import annotations
 
 import base64
+import logging
 import mimetypes
 import os
 import time
@@ -34,16 +35,31 @@ from app.core.prompts import (
     prepare_api_prompt,
     speakers_in_scene,
 )
+from app.core.vidu_guardrails import apply_vidu_prompt_guardrails, audit_rejection_help
+
+logger = logging.getLogger("app.engines.vidu")
 
 CHAR_DIR = CHARACTERS_DIR
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(CHAR_DIR, exist_ok=True)
 
 POLL_INTERVAL_SEC = 5
+DOWNLOAD_RETRIES = 5
 Q4_MODEL = "viduq4-preview"
 MAX_REFERENCE_IMAGES = 7  # stay well under Q4's 15 + keep request body small
 # Vidu docs: each reference audio 3–12s, mp3, ≤50MB; POST body ≤20MB.
+# Encoding MUST be data:video/mp3;base64,... (not audio/mpeg).
 _MAX_SOUND_BYTES = 4 * 1024 * 1024  # keep request lean (~4MB per sample)
+
+
+class ResumableViduError(RuntimeError):
+    """Task exists on Vidu; safe to poll/download again without recreating."""
+
+    def __init__(self, message: str, *, task_id: str, credits: Optional[float] = None):
+        super().__init__(message)
+        self.task_id = str(task_id)
+        self.credits = credits
+        self.resumable = True
 
 
 class ViduEngine(BaseVideoEngine):
@@ -198,27 +214,57 @@ class ViduEngine(BaseVideoEngine):
             encoded = base64.b64encode(fh.read()).decode("ascii")
         return f"data:{mime};base64,{encoded}"
 
-    def _audio_to_data_uri(self, audio_path: str) -> str:
-        mime, _ = mimetypes.guess_type(audio_path)
-        # Vidu docs example uses data:video/mp3;base64 — prefer audio/mpeg for mp3.
-        if not mime or mime == "application/octet-stream":
-            ext = os.path.splitext(audio_path)[1].lower()
-            mime = {
-                ".mp3": "audio/mpeg",
-                ".wav": "audio/wav",
-                ".m4a": "audio/mp4",
-                ".ogg": "audio/ogg",
-                ".webm": "audio/webm",
-            }.get(ext, "audio/mpeg")
-        with open(audio_path, "rb") as fh:
-            raw = fh.read()
-        if len(raw) > _MAX_SOUND_BYTES:
+    def _normalize_voice_for_vidu(self, audio_path: str) -> str:
+        """
+        Root fix for AudioFormatInvalid: library samples must be MP3 3–12s.
+        Rewrite out-of-range files in place, then encode as data:video/mp3.
+        """
+        from app.studio.character_media import (
+            VIDU_SOUND_TARGET_SEC,
+            ensure_vidu_ready_voice_file,
+            probe_audio_duration_sec,
+            voice_duration_is_vidu_ready,
+        )
+
+        src = os.path.abspath(audio_path)
+        try:
+            meta = ensure_vidu_ready_voice_file(src, target_sec=VIDU_SOUND_TARGET_SEC)
+        except ValueError as exc:
             raise RuntimeError(
-                f"Voice sample too large for Vidu POST body: {audio_path} "
-                f"({len(raw)} bytes > {_MAX_SOUND_BYTES})"
+                f"AudioFormatInvalid risk: {exc}. Re-upload a clean 3–12s MP3 "
+                f"voice sample for this character."
+            ) from exc
+
+        prepared = os.path.abspath(str(meta.get("path") or src))
+        dur = meta.get("duration_sec")
+        if dur is None:
+            dur = probe_audio_duration_sec(prepared)
+        if not voice_duration_is_vidu_ready(dur):
+            raise RuntimeError(
+                f"AudioFormatInvalid risk: prepared voice is {dur}s "
+                f"(Vidu requires 3–12s): {prepared}"
             )
+        if os.path.getsize(prepared) > _MAX_SOUND_BYTES:
+            raise RuntimeError(
+                f"Voice sample too large for Vidu POST body: {prepared} "
+                f"({os.path.getsize(prepared)} bytes > {_MAX_SOUND_BYTES})"
+            )
+        if meta.get("rewritten"):
+            logger.info(
+                "Vidu voice library rewritten · file=%s · dur=%.2fs · note=%s",
+                os.path.basename(prepared),
+                float(dur or 0),
+                meta.get("message") or "",
+            )
+        return prepared
+
+    def _audio_to_data_uri(self, audio_path: str) -> str:
+        # Vidu docs require: data:video/mp3;base64,{base64}
+        prepared = self._normalize_voice_for_vidu(audio_path)
+        with open(prepared, "rb") as fh:
+            raw = fh.read()
         encoded = base64.b64encode(raw).decode("ascii")
-        return f"data:{mime};base64,{encoded}"
+        return f"data:video/mp3;base64,{encoded}"
 
     def _collect_reference_images(self, scene_data: Dict[str, Any]) -> List[str]:
         """Attach characters present in this ~10s scene (order = prompt bindings)."""
@@ -228,6 +274,11 @@ class ViduEngine(BaseVideoEngine):
             path = self._resolve_character_image(cid)
             if path:
                 images.append(self._image_to_data_uri(path))
+        logger.info(
+            "Vidu reference images · cast=%s · attached=%d",
+            ordered,
+            len(images),
+        )
         return images
 
     def _collect_reference_sounds(
@@ -247,11 +298,24 @@ class ViduEngine(BaseVideoEngine):
                 break
             path = self._resolve_character_audio(cid)
             if not path:
+                logger.warning("No voice sample for character=%s — skipping sounds[] slot", cid)
                 continue
             try:
+                from app.studio.character_media import probe_audio_duration_sec
+
+                prepared = self._normalize_voice_for_vidu(path)
+                prep_dur = probe_audio_duration_sec(prepared)
                 sounds.append(self._audio_to_data_uri(path))
                 sound_cast.append(cid)
-            except Exception:
+                logger.info(
+                    "Vidu sound ready · character=%s · src=%s · prepared=%s · dur=%s",
+                    cid,
+                    os.path.basename(path),
+                    os.path.basename(prepared),
+                    f"{prep_dur:.2f}s" if prep_dur is not None else "unknown",
+                )
+            except Exception as exc:
+                logger.exception("Skipping voice for %s: %s", cid, exc)
                 continue
         return sounds, sound_cast
 
@@ -287,6 +351,15 @@ class ViduEngine(BaseVideoEngine):
             payload["sounds"] = sounds[:MAX_VIDU_SOUNDS]
         mode = "reference2video"
 
+        logger.info(
+            "Vidu create · model=%s · resolution=%s · duration=%ss · images=%d · sounds=%d · prompt_chars=%d",
+            payload.get("model"),
+            payload.get("resolution"),
+            duration,
+            len(payload.get("images") or []),
+            len(sounds or []),
+            len(prompt),
+        )
         resp = requests.post(endpoint, headers=headers, json=payload, timeout=120)
         if resp.status_code not in (200, 201):
             raise RuntimeError(
@@ -297,6 +370,7 @@ class ViduEngine(BaseVideoEngine):
         task_id = data.get("task_id") or data.get("id")
         if not task_id:
             raise RuntimeError(f"Vidu create response missing task_id: {data}")
+        logger.info("Vidu task created · task_id=%s", task_id)
         data["_mode"] = mode
         data["_endpoint"] = endpoint
         data["_model"] = payload.get("model")
@@ -304,29 +378,117 @@ class ViduEngine(BaseVideoEngine):
         data["_sound_count"] = len(sounds or [])
         return data
 
+    @staticmethod
+    def _credits_from_vidu_response(*payloads: Any) -> Optional[float]:
+        """Pick the dynamic credit charge Vidu returns (create and/or poll body)."""
+        for data in payloads:
+            if not isinstance(data, dict):
+                continue
+            # Prefer the documented field first.
+            for key in ("credits", "credits_used", "credit", "consume_credits"):
+                raw = data.get(key)
+                if isinstance(raw, bool):
+                    continue
+                if isinstance(raw, (int, float)):
+                    return float(raw)
+                if isinstance(raw, str) and raw.strip():
+                    try:
+                        return float(raw.strip())
+                    except ValueError:
+                        continue
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                for key in ("credits", "credits_used", "credit"):
+                    raw = usage.get(key)
+                    if isinstance(raw, (int, float)):
+                        return float(raw)
+        return None
+
     def _poll_task(self, task_id: str) -> Dict[str, Any]:
+        """Poll until success/failed/deadline. Transient network errors never abort early."""
         headers = self._get_headers()
         url = f"{self.base_url}/ent/v2/tasks/{task_id}/creations"
         deadline = time.time() + self.poll_timeout_sec
+        last_state = None
+        network_failures = 0
 
         while time.time() < deadline:
-            resp = requests.get(url, headers=headers, timeout=30)
-            if resp.status_code not in (200, 201):
-                raise RuntimeError(
-                    f"Vidu poll failed HTTP {resp.status_code}: {resp.text[:500]}"
+            try:
+                resp = requests.get(url, headers=headers, timeout=45)
+            except requests.RequestException as exc:
+                network_failures += 1
+                # Keep waiting until the overall deadline — this is what lost Scene 3 before.
+                sleep_for = min(45, POLL_INTERVAL_SEC * max(1, min(network_failures, 6)))
+                logger.warning(
+                    "Vidu poll network error · task_id=%s · streak=%d · retry_in=%ss · %s",
+                    task_id,
+                    network_failures,
+                    sleep_for,
+                    exc,
                 )
-            data = resp.json()
+                time.sleep(sleep_for)
+                continue
+
+            if resp.status_code in (429, 500, 502, 503, 504):
+                network_failures += 1
+                sleep_for = min(45, POLL_INTERVAL_SEC * max(1, min(network_failures, 6)))
+                logger.warning(
+                    "Vidu poll HTTP %s · task_id=%s · streak=%d · retry_in=%ss",
+                    resp.status_code,
+                    task_id,
+                    network_failures,
+                    sleep_for,
+                )
+                time.sleep(sleep_for)
+                continue
+
+            if resp.status_code not in (200, 201):
+                # Unexpected API response — still resumable later via task id.
+                raise ResumableViduError(
+                    f"Vidu poll failed HTTP {resp.status_code} for task {task_id}: "
+                    f"{(resp.text or '')[:500]}",
+                    task_id=task_id,
+                )
+
+            network_failures = 0
+            data = resp.json() if resp.content else {}
             state = str(data.get("state", "")).lower()
+            if state != last_state:
+                logger.info(
+                    "Vidu poll · task_id=%s · state=%s · credits=%s",
+                    task_id,
+                    state or "(empty)",
+                    data.get("credits"),
+                )
+                last_state = state
             if state == "success":
                 return data
             if state == "failed":
-                raise RuntimeError(
-                    f"Vidu task {task_id} failed: {data.get('err_code') or data}"
-                )
+                err = data.get("err_code") or data.get("err_msg") or data.get("error") or data
+                err_text = str(err)
+                if "AuditSubmitIllegal" in err_text or "audit" in err_text.lower():
+                    # Prefer the pre-guardrail text when available for better diagnostics.
+                    raise RuntimeError(
+                        audit_rejection_help(
+                            getattr(self, "_last_raw_prompt", None)
+                            or getattr(self, "_last_guarded_prompt", None)
+                            or ""
+                        )
+                    )
+                if "AudioFormatInvalid" in err_text:
+                    raise RuntimeError(
+                        "AudioFormatInvalid: Vidu rejected a reference voice sample. "
+                        "Each sounds[] clip must be MP3 lasting 3–12 seconds "
+                        "(data:video/mp3). Re-upload character voices or Retry after "
+                        "library auto-normalize, then create a new task (do not resume)."
+                    )
+                raise RuntimeError(f"Vidu task {task_id} failed: {err}")
             time.sleep(POLL_INTERVAL_SEC)
 
-        raise TimeoutError(
-            f"Vidu task {task_id} timed out after {self.poll_timeout_sec}s"
+        # Timed out while Vidu may still be rendering — keep task id for resume.
+        raise ResumableViduError(
+            f"Vidu task {task_id} still in progress after {self.poll_timeout_sec}s — will resume",
+            task_id=task_id,
         )
 
     def _download_video(self, remote_url: str, output_filename: str) -> str:
@@ -336,15 +498,34 @@ class ViduEngine(BaseVideoEngine):
         parent = os.path.dirname(local_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with requests.get(remote_url, stream=True, timeout=120) as resp:
-            resp.raise_for_status()
-            with open(local_path, "wb") as fh:
-                for chunk in resp.iter_content(chunk_size=1024 * 256):
-                    if chunk:
-                        fh.write(chunk)
-        if os.path.getsize(local_path) < 10000:
-            raise RuntimeError(f"Downloaded Vidu video looks empty: {local_path}")
-        return local_path
+
+        last_err: Optional[Exception] = None
+        for attempt in range(1, DOWNLOAD_RETRIES + 1):
+            try:
+                with requests.get(remote_url, stream=True, timeout=180) as resp:
+                    resp.raise_for_status()
+                    with open(local_path, "wb") as fh:
+                        for chunk in resp.iter_content(chunk_size=1024 * 256):
+                            if chunk:
+                                fh.write(chunk)
+                if os.path.getsize(local_path) < 10000:
+                    raise RuntimeError(f"Downloaded Vidu video looks empty: {local_path}")
+                return local_path
+            except Exception as exc:
+                last_err = exc
+                logger.warning(
+                    "Vidu download retry · attempt=%d/%d · %s",
+                    attempt,
+                    DOWNLOAD_RETRIES,
+                    exc,
+                )
+                try:
+                    if os.path.isfile(local_path):
+                        os.remove(local_path)
+                except OSError:
+                    pass
+                time.sleep(min(20, attempt * 3))
+        raise RuntimeError(f"Vidu download failed after {DOWNLOAD_RETRIES} tries: {last_err}")
 
     def generate_scene_video(
         self,
@@ -361,26 +542,105 @@ class ViduEngine(BaseVideoEngine):
             or SCENE_DURATION_SEC
         )
         duration = max(3, min(duration, 16))
+        scene_id = scene_data.get("scene_id") or "?"
+        logger.info(
+            "Vidu generate_scene_video start · scene=%s · duration=%ss · out=%s",
+            scene_id,
+            duration,
+            output_filename,
+        )
         images = self._collect_reference_images(scene_data)
         sounds, sound_cast = self._collect_reference_sounds(scene_data)
-        prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
-        rel_output = output_filename.replace("\\", "/").lstrip("/")
+        raw_prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
+        from app.core.prompts import apply_simplicity_lock
 
         try:
-            created = self._create_task(
-                prompt, duration, images=images, sounds=sounds or None
+            sid = int(scene_data.get("scene_id") or 1)
+        except (TypeError, ValueError):
+            sid = 1
+        raw_prompt = apply_simplicity_lock(raw_prompt, scene_id=sid, max_chars=self.prompt_max_chars)
+        guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
+        prompt = guarded.cleaned
+        self._last_raw_prompt = raw_prompt
+        self._last_guarded_prompt = prompt
+        if guarded.changed:
+            logger.info(
+                "Vidu prompt guardrails · scene=%s · categories=%s · hits=%d",
+                scene_id,
+                guarded.categories,
+                len(guarded.hits),
             )
-            task_id = created.get("task_id") or created.get("id")
+        rel_output = output_filename.replace("\\", "/").lstrip("/")
+        resume_task_id = options.get("resume_task_id")
+        on_task_created = options.get("on_task_created")
+        created: Dict[str, Any] = {}
+        task_id: Optional[str] = None
+
+        try:
+            if resume_task_id:
+                task_id = str(resume_task_id)
+                logger.info(
+                    "Vidu resuming task · scene=%s · task_id=%s",
+                    scene_id,
+                    task_id,
+                )
+                created = {
+                    "_model": self.reference_model,
+                    "_mode": "reference2video",
+                    "task_id": task_id,
+                }
+            else:
+                created = self._create_task(
+                    prompt, duration, images=images, sounds=sounds or None
+                )
+                task_id = created.get("task_id") or created.get("id")
+                if not task_id:
+                    raise RuntimeError(f"Vidu create response missing task_id: {created}")
+                task_id = str(task_id)
+                # Persist task id immediately so a crash mid-poll can resume.
+                if callable(on_task_created):
+                    try:
+                        on_task_created(task_id)
+                    except Exception:
+                        logger.exception("on_task_created callback failed · task_id=%s", task_id)
+
             result = self._poll_task(str(task_id))
             creations = result.get("creations") or []
             if not creations or not creations[0].get("url"):
-                raise RuntimeError(
-                    f"Vidu task {task_id} succeeded but returned no video URL"
+                raise ResumableViduError(
+                    f"Vidu task {task_id} succeeded but returned no video URL yet",
+                    task_id=str(task_id),
+                    credits=self._credits_from_vidu_response(result, created),
                 )
 
             remote_url = creations[0]["url"]
-            local_path = self._download_video(remote_url, rel_output)
+            logger.info("Vidu downloading · scene=%s · task_id=%s", scene_id, task_id)
+            try:
+                local_path = self._download_video(remote_url, rel_output)
+            except Exception as dl_exc:
+                raise ResumableViduError(
+                    f"Vidu download interrupted for task {task_id}: {dl_exc}",
+                    task_id=str(task_id),
+                    credits=self._credits_from_vidu_response(result, created),
+                ) from dl_exc
+
             latency = round(time.time() - start, 2)
+            # Always prefer the live credit charge Vidu returns on create/poll.
+            credits_used = self._credits_from_vidu_response(result, created)
+            if credits_used is None:
+                logger.warning(
+                    "Vidu response missing credits field · scene=%s · task_id=%s",
+                    scene_id,
+                    task_id,
+                )
+                credits_used = 0.0
+            logger.info(
+                "Vidu scene complete · scene=%s · latency=%.1fs · credits=%s · sounds=%s",
+                scene_id,
+                latency,
+                credits_used,
+                sound_cast,
+            )
 
             return VideoJobResult(
                 engine=self.name,
@@ -391,11 +651,13 @@ class ViduEngine(BaseVideoEngine):
                 latency_sec=latency,
                 metadata={
                     "model": created.get("_model") or self.reference_model,
-                    "mode": created.get("_mode"),
+                    "mode": created.get("_mode") or "reference2video",
                     "native_audio": True,
                     "duration_sec": max(3, min(duration, 16)),
-                    "credits": result.get("credits"),
-                    "credits_used": 1,
+                    "resolution": self.resolution,
+                    "credits": credits_used,
+                    "credits_used": credits_used,
+                    "credits_source": "vidu_response",
                     "remote_url": remote_url,
                     "cover_url": creations[0].get("cover_url"),
                     "reference_image_count": len(images),
@@ -406,12 +668,19 @@ class ViduEngine(BaseVideoEngine):
                     "prompt_preview": prompt[:280],
                     "cast": characters_in_scene(scene_data),
                     "speakers": speakers_in_scene(scene_data),
+                    "resumed": bool(resume_task_id),
                 },
             )
-        except Exception as exc:
+        except ResumableViduError as exc:
+            logger.warning(
+                "Vidu scene resumable · scene=%s · task_id=%s · error=%s",
+                scene_id,
+                getattr(exc, "task_id", task_id),
+                exc,
+            )
             return VideoJobResult(
                 engine=self.name,
-                job_id=f"failed_{int(time.time())}",
+                job_id=str(getattr(exc, "task_id", None) or task_id or f"failed_{int(time.time())}"),
                 status="failed",
                 latency_sec=round(time.time() - start, 2),
                 error=str(exc),
@@ -419,10 +688,55 @@ class ViduEngine(BaseVideoEngine):
                     "model": self.reference_model,
                     "native_audio": True,
                     "duration_sec": duration,
+                    "resolution": self.resolution,
                     "reference_image_count": len(images),
                     "reference_sound_count": len(sounds),
                     "prompt_chars": len(prompt),
                     "prompt_max_chars": self.prompt_max_chars,
+                    "vidu_task_id": getattr(exc, "task_id", task_id),
+                    "resumable": True,
+                    "credits": getattr(exc, "credits", None),
+                    "credits_used": getattr(exc, "credits", None),
+                    "credits_source": "vidu_response" if getattr(exc, "credits", None) is not None else None,
+                },
+            )
+        except Exception as exc:
+            logger.exception(
+                "Vidu scene failed · scene=%s · task_id=%s · error=%s",
+                scene_id,
+                task_id,
+                exc,
+            )
+            # Only mid-flight failures are resumable — never permanent Vidu rejects.
+            err_l = str(exc).lower()
+            hard_fail = any(
+                token in err_l
+                for token in (
+                    "auditsubmitillegal",
+                    "audioformatinvalid",
+                    "imageformatinvalid",
+                    "taskpromptpolicyviolation",
+                    "content audit",
+                )
+            )
+            resumable = bool(task_id) and not hard_fail
+            return VideoJobResult(
+                engine=self.name,
+                job_id=str(task_id) if task_id else f"failed_{int(time.time())}",
+                status="failed",
+                latency_sec=round(time.time() - start, 2),
+                error=str(exc),
+                metadata={
+                    "model": self.reference_model,
+                    "native_audio": True,
+                    "duration_sec": duration,
+                    "resolution": self.resolution,
+                    "reference_image_count": len(images),
+                    "reference_sound_count": len(sounds),
+                    "prompt_chars": len(prompt),
+                    "prompt_max_chars": self.prompt_max_chars,
+                    "vidu_task_id": task_id,
+                    "resumable": resumable,
                 },
             )
 
@@ -439,6 +753,7 @@ class ViduEngine(BaseVideoEngine):
             "endpoints": {
                 "reference2video": "POST /ent/v2/reference2video",
                 "poll": "GET /ent/v2/tasks/{id}/creations",
+                "credits": "GET /ent/v2/credits",
             },
             "aspect_ratio": self.aspect_ratio,
             "resolution": self.resolution,
@@ -446,3 +761,81 @@ class ViduEngine(BaseVideoEngine):
             "characters": list(CHARACTERS.keys()),
             "api_key_configured": bool(self.api_key),
         }
+
+    def get_account_credits(self, *, show_detail: bool = True) -> Dict[str, Any]:
+        """
+        Query Vidu account balance via GET /ent/v2/credits.
+
+        Docs: https://platform.vidu.com/docs/api-reference/task-management/account-balance
+        Response uses ``remains`` (and sometimes ``remaining_credits``) with
+        per-package ``credit_remain`` totals.
+        """
+        if not self.api_key:
+            return {
+                "ok": False,
+                "remaining": None,
+                "remains": [],
+                "packages": [],
+                "error": "VIDU_API_KEY is missing.",
+            }
+        try:
+            res = requests.get(
+                f"{self.base_url}/ent/v2/credits",
+                headers=self._get_headers(),
+                params={"show_detail": "true" if show_detail else "false"},
+                timeout=4,
+            )
+            if res.status_code in (401, 403):
+                return {
+                    "ok": False,
+                    "remaining": None,
+                    "remains": [],
+                    "packages": [],
+                    "status_code": res.status_code,
+                    "error": "Vidu authentication failed.",
+                }
+            if res.status_code >= 400:
+                return {
+                    "ok": False,
+                    "remaining": None,
+                    "remains": [],
+                    "packages": [],
+                    "status_code": res.status_code,
+                    "error": f"Vidu credits API HTTP {res.status_code}: {(res.text or '')[:240]}",
+                }
+            data = res.json() if res.content else {}
+            remains = data.get("remains") or data.get("remaining_credits") or []
+            if not isinstance(remains, list):
+                remains = []
+            packages = data.get("packages") or []
+            if not isinstance(packages, list):
+                packages = []
+            remaining = 0
+            for row in remains:
+                try:
+                    remaining += int((row or {}).get("credit_remain") or 0)
+                except (TypeError, ValueError):
+                    continue
+            # Fallback: sum package remains when type buckets are empty.
+            if remaining <= 0 and packages:
+                for pkg in packages:
+                    try:
+                        remaining += int((pkg or {}).get("credit_remain") or 0)
+                    except (TypeError, ValueError):
+                        continue
+            return {
+                "ok": True,
+                "remaining": int(remaining),
+                "remains": remains,
+                "packages": packages,
+                "raw": data,
+                "status_code": res.status_code,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "remaining": None,
+                "remains": [],
+                "packages": [],
+                "error": str(exc),
+            }

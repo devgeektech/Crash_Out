@@ -37,7 +37,7 @@
                 <!-- Vidu Q4 Video Prompt & Character References (Moved Above) -->
                 <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
                     <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm) var(--radius-sm) 0 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
-                        <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">⚡ Vidu Q4 Video Prompt & Character References</span>
+                        <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">Vidu Q4 Video Prompt &amp; Character References</span>
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
                             <span
                                 class="badge badge-info"
@@ -74,20 +74,37 @@
                             style="width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--mono); font-size: 0.86rem; line-height: 1.55; padding: 0.85rem; overflow-y: hidden; field-sizing: content; box-sizing: border-box;"
                         >{{ active_script_scene.source_prompt or active_script_scene.vidu_prompt or '' }}</textarea>
                         
-                        <div style="margin-top: 0.65rem; display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-                            <span class="muted" style="font-size: 0.78rem;">Top Vidu prompt drives Dialogue Review below (camera, gesture, SFX per turn)</span>
-                            <button
-                                type="button"
-                                class="btn btn-primary btn-sm"
-                                hx-post="/ui/script/scene/{{ active_script_scene.scene_id }}/save"
-                                hx-target="#script-scene-block"
-                                hx-swap="outerHTML"
-                                hx-include="closest form"
-                                style="font-size: 0.82rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
-                                title="Rebuild Dialogue Review cards from the Vidu prompt above"
-                            >
-                                <span>🔄 Sync Screenplay</span>
-                            </button>
+                        {% set video_started = (ep.current_gateway|default(1)|int >= 3) or ((ep.production_status or '')|lower == 'generating') or clip_ready %}
+                        <div style="margin-top: 0.65rem; display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                            <div style="display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-sm"
+                                    hx-post="/ui/script/scene/{{ active_script_scene.scene_id }}/generate"
+                                    hx-target="#workspace"
+                                    hx-swap="outerHTML"
+                                    hx-include="closest form"
+                                    hx-indicator="#busy"
+                                    hx-timeout="900000"
+                                    hx-confirm="{% if video_started %}Regenerate Scene {{ active_script_scene.scene_id }} from the prompt above?{% else %}Generate a single clip for Scene {{ active_script_scene.scene_id }} from the prompt above?{% endif %}"
+                                    style="font-size: 0.82rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
+                                    title="{% if video_started %}Regenerate this scene clip{% else %}Render only this scene clip{% endif %}"
+                                >
+                                    <span>{% if video_started %}Regenerate Scene{% else %}Generate scene{% endif %}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm"
+                                    hx-post="/ui/script/scene/{{ active_script_scene.scene_id }}/save"
+                                    hx-target="#script-scene-block"
+                                    hx-swap="outerHTML"
+                                    hx-include="closest form"
+                                    style="font-size: 0.82rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
+                                    title="Rebuild Dialogue Review cards from the Vidu prompt above"
+                                >
+                                    <span>Sync Screenplay</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -113,7 +130,7 @@
                     {% endif %}
                     {% if active_script_scene.scene_action %}
                     <div style="font-size: 0.92rem; line-height: 1.5; color: var(--text); margin-bottom: 0.4rem;">
-                        <strong style="color: var(--brand); font-weight: 700;">🎬 Scene Action & Blocking:</strong> {{ active_script_scene.scene_action }}
+                        <strong style="color: var(--brand); font-weight: 700;">Scene Action &amp; Blocking:</strong> {{ active_script_scene.scene_action }}
                         <span style="font-size: 0.76rem; color: var(--muted); font-weight: 400; display: block; margin-top: 0.15rem;">(The physical staging, character movements, and prop interactions across the ~10-second clip)</span>
                     </div>
                     {% endif %}
@@ -171,7 +188,7 @@
                                 {% endif %}
                                 {% if line.action or line.vidu_action %}
                                 <div style="color: var(--text); line-height: 1.45;">
-                                    <strong style="color: var(--brand); font-weight: 600;">🎬 Gesture:</strong> {{ line.action or line.vidu_action }}
+                                    <strong style="color: var(--brand); font-weight: 600;">Gesture:</strong> {{ line.action or line.vidu_action }}
                                 </div>
                                 {% endif %}
                                 {% if line.sfx %}
@@ -186,20 +203,6 @@
                     {% endfor %}
                 </div>
                 {% endif %}
-                <div class="script-edit-actions">
-                    {% if clip_ready and ep.current_gateway and ep.current_gateway|int >= 3 %}
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        hx-post="/ui/script/scene/{{ active_script_scene.scene_id }}/generate"
-                        hx-target="#workspace"
-                        hx-swap="outerHTML"
-                        hx-indicator="#busy"
-                        hx-timeout="900000"
-                        hx-confirm="Regenerate clip for Clip {{ active_script_scene.scene_id }} with the updated prompt?"
-                    >Regenerate this clip</button>
-                    {% endif %}
-                </div>
             </form>
         {% else %}
         <div class="empty-state">Scene not found in the script package.</div>

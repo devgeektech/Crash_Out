@@ -195,10 +195,31 @@ def archive_clip_before_regen(
         dest_name = f"scene_{sid}_v{version_num}.mp4"
         dest = os.path.join(_history_dir(ep), dest_name)
         try:
-            shutil.copy2(path, dest)
+            # Move (not copy) so Animation UI stops showing the stale/mock clip
+            # while a regen is in flight.
+            shutil.move(path, dest)
             archived_rel = f"{ep.output_folder}/history/{dest_name}"
         except OSError:
-            archived_rel = None
+            try:
+                shutil.copy2(path, dest)
+                archived_rel = f"{ep.output_folder}/history/{dest_name}"
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            except OSError:
+                archived_rel = None
+
+    # Clear live scene pointer so UI shows loading instead of old/mock media.
+    cleared = []
+    for sv in list(ep.scene_videos or []):
+        try:
+            if int(sv.get("scene_id") or 0) == sid:
+                continue
+        except (TypeError, ValueError):
+            pass
+        cleared.append(sv)
+    ep.scene_videos = cleared
 
     entry = {
         "version": version_num,
@@ -262,20 +283,18 @@ def find_job(ep: Episode, job_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _normalize_credits(engine: str, credits: float = 0.0) -> float:
-    """Count Vidu clip generations as credits; local preview gens use 0."""
+    """Pass through Vidu-reported credits; local preview gens use 0."""
     try:
         value = float(credits or 0)
     except (TypeError, ValueError):
         value = 0.0
-    if value > 0:
-        return value
     eng = (engine or "").lower()
     if eng in {"mock", "local-preview", "local"}:
         return 0.0
-    # Live Vidu engines (name may be "vidu" or "Vidu AI …")
-    if "vidu" in eng:
-        return 1.0
-    return 0.0
+    # Trust the dynamic value from Vidu's create/poll `credits` field.
+    if value < 0:
+        return 0.0
+    return value
 
 
 def record_cost(
@@ -285,6 +304,7 @@ def record_cost(
     engine: str,
     estimated_usd: float = 0.0,
     credits: float = 0.0,
+    credits_source: str = "vidu_response",
 ) -> None:
     ledger = list(ep.cost_ledger or [])
     used = _normalize_credits(engine, credits)
@@ -293,46 +313,82 @@ def record_cost(
             "scene_id": int(scene_id),
             "engine": engine,
             "credits": used,
+            "credits_source": credits_source or "vidu_response",
             # Kept for older episode.json rows; UI uses credits only.
             "estimated_usd": float(estimated_usd or 0),
             "at": time.time(),
         }
     )
     ep.cost_ledger = ledger[-200:]
+    try:
+        from app.ui import _shell_stats_cache
+
+        _shell_stats_cache["credits"] = None
+        _shell_stats_cache["credits_at"] = 0.0
+    except Exception:
+        pass
 
 
 def cost_summary(ep: Episode) -> Dict[str, Any]:
     ledger = list(ep.cost_ledger or [])
     total_credits = 0.0
+    openai_tokens = 0
     by_scene: Dict[str, float] = {}
     for row in ledger:
         engine = str(row.get("engine") or "")
-        raw = row.get("credits")
-        if raw is None and float(row.get("estimated_usd") or 0) > 0:
-            # Legacy dollar rows → treat each as 1 credit for display continuity.
-            used = 1.0 if engine == "vidu" else 0.0
-        else:
-            used = _normalize_credits(engine, float(raw or 0))
+        eng_l = engine.lower()
+        if eng_l == "openai":
+            try:
+                openai_tokens += int(row.get("tokens") or 0)
+            except (TypeError, ValueError):
+                pass
+            continue
+        used = _normalize_credits(engine, float(row.get("credits") or 0))
         total_credits += used
         sid = str(row.get("scene_id"))
-        by_scene[sid] = by_scene.get(sid, 0.0) + used
+        if sid and sid != "0":
+            by_scene[sid] = round(by_scene.get(sid, 0.0) + used, 2)
+    if openai_tokens <= 0:
+        try:
+            from app.infra.openai_usage import episode_openai_tokens
+            from app.state import state_manager
+
+            peers = []
+            try:
+                uid = getattr(ep, "user_id", None)
+                peers = [
+                    other
+                    for other in state_manager.episodes.values()
+                    if uid is None or getattr(other, "user_id", None) == uid
+                ]
+            except Exception:
+                peers = [ep]
+            openai_tokens = episode_openai_tokens(ep.id, ledger=ledger, episodes=peers or [ep])
+        except Exception:
+            pass
     counts: Dict[str, int] = {}
     for row in ledger:
+        eng_l = str(row.get("engine") or "").lower()
+        if eng_l == "openai":
+            continue
         sid = str(row.get("scene_id"))
+        if not sid or sid == "0":
+            continue
         counts[sid] = counts.get(sid, 0) + 1
     regenerations = sum(max(0, n - 1) for n in counts.values())
     # Enrich ledger copy for UI
     display_ledger = []
     for row in reversed(ledger[-30:]):
         engine = str(row.get("engine") or "")
-        raw = row.get("credits")
-        if raw is None and float(row.get("estimated_usd") or 0) > 0:
-            used = 1.0 if engine == "vidu" else 0.0
-        else:
-            used = _normalize_credits(engine, float(raw or 0))
+        eng_l = engine.lower()
+        if eng_l == "openai":
+            display_ledger.append({**row, "credits": 0, "tokens": int(row.get("tokens") or 0)})
+            continue
+        used = _normalize_credits(engine, float(row.get("credits") or 0))
         display_ledger.append({**row, "credits": used})
     return {
         "total_credits": round(total_credits, 2),
+        "openai_tokens": int(openai_tokens),
         "total_usd": 0.0,  # dollars not tracked in UI
         "entries": len(ledger),
         "by_scene": by_scene,

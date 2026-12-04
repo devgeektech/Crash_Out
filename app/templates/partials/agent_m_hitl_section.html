@@ -1,9 +1,9 @@
-<div id="hitl-assignments" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.5rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
+<div id="hitl-assignments" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04);">
     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
         <div>
             <div style="display: flex; align-items: center; gap: 0.6rem;">
-                <span style="display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #fff1f2; color: #be123c; font-size: 0.85rem; font-weight: 800;">
-                    ✋
+                <span style="display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #fff1f2; color: #be123c;" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                 </span>
                 <h2 style="font-size: 1.18rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
                     HITL Assignments — What is Waiting for My Approval
@@ -52,7 +52,8 @@
                     </span>
                     {% else %}
                     <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.74rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: #fff1f2; color: #be123c; border: 1px solid #fecdd3;">
-                        <span>⚡</span> SLA Breached (&gt; 6h)
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        SLA Breached (&gt; 6h)
                     </span>
                     {% endif %}
                 </div>
@@ -168,7 +169,8 @@
             There are no episodes currently awaiting human-in-the-loop approval. You can create a new episode or trigger Agent 0 to generate new friction pitches.
         </p>
         <a href="/studio?stage=0" class="btn btn-primary" style="font-size: 0.84rem; padding: 0.45rem 1rem; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem;">
-            <span>🎬</span> Open AI Production Studio
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+            Open AI Production Studio
         </a>
     </div>
     {% endif %}

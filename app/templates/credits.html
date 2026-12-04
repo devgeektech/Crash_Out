@@ -2,41 +2,136 @@
 {% block title %}Credits Usage — Crash Out{% endblock %}
 
 {% block content %}
-<section class="page-shell" style="padding-top: 0.5rem;">
-    <div class="page-head" style="margin-bottom: 0.75rem; align-items: flex-start;">
+<section class="page-shell">
+    <div class="page-head credits-page-head" style="margin-bottom: 0.75rem; align-items: flex-start;">
         <div>
             <h1 style="font-size: 1.5rem; font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
-            <p class="muted" style="font-size: 0.88rem; margin: 0; line-height: 1.35;">Detailed episode-by-episode breakdown of credits consumed by Video Generations.</p>
+            <p class="muted" style="font-size: 0.88rem; margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
         </div>
     </div>
 
-    <div class="dash-kpis" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; margin-bottom: 1rem;">
-        <article class="panel dash-kpi">
-            <span class="dash-kpi-label">Total Credits</span>
-            <strong class="dash-kpi-value" style="color: var(--brand);">{{ '%.1f'|format(total_credits) }}</strong>
-            <span class="muted">across all episodes</span>
-        </article>
-        <article class="panel dash-kpi">
-            <span class="dash-kpi-label">Episodes with Generations</span>
-            <strong class="dash-kpi-value">{{ episode_breakdown|length }}</strong>
-            <span class="muted">episodes rendered</span>
-        </article>
-        <article class="panel dash-kpi">
-            <span class="dash-kpi-label">Active Engine</span>
-            <strong class="dash-kpi-value">Vidu Q4</strong>
-            <span class="muted">Video Generations</span>
-        </article>
+    {% if vidu_credit_balance and vidu_credit_balance.is_low %}
+    <div class="auth-alert settings-alert" role="alert" style="margin-bottom: 0.85rem;">
+        Vidu credits are low: <strong>{{ '{:,}'.format(vidu_credit_balance.remaining) }}</strong> remaining
+        (alert threshold {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)) }}). Top up to avoid failed renders.
+    </div>
+    {% endif %}
+
+    <div class="credits-usage-grid">
+        <section class="panel credits-usage-card credits-usage-card-vidu {% if vidu_credit_balance and vidu_credit_balance.is_low %}credits-usage-card-low{% endif %}" aria-labelledby="vidu-usage-heading">
+            <div class="credits-usage-card-head">
+                <div>
+                    <h2 id="vidu-usage-heading">Vidu Usage</h2>
+                    <p class="credits-card-sub">Live account balance and episode render credits</p>
+                </div>
+            </div>
+
+            <div class="vidu-avail-banner {% if vidu_credit_balance and vidu_credit_balance.is_low %}is-low{% endif %}">
+                <div class="vidu-avail-copy">
+                    <span class="vidu-avail-label">Available credits</span>
+                    {% if vidu_credit_balance and vidu_credit_balance.available and vidu_credit_balance.remaining is not none %}
+                    <p class="vidu-avail-note">
+                        {% if vidu_credit_balance.is_low %}
+                        Below {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)|int) }} threshold — top up soon
+                        {% else %}
+                        Healthy · alert under {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)|int) }}
+                        {% endif %}
+                    </p>
+                    {% else %}
+                    <p class="vidu-avail-note">{{ vidu_credit_balance.error if vidu_credit_balance and vidu_credit_balance.error else 'Balance offline' }}</p>
+                    {% endif %}
+                </div>
+                {% if vidu_credit_balance and vidu_credit_balance.available and vidu_credit_balance.remaining is not none %}
+                <strong class="vidu-avail-value {% if vidu_credit_balance.is_low %}is-low{% endif %}">{{ '{:,}'.format(vidu_credit_balance.remaining|int) }}</strong>
+                {% else %}
+                <strong class="vidu-avail-value is-muted">—</strong>
+                {% endif %}
+            </div>
+
+            <div class="credits-usage-stats credits-usage-stats-vidu">
+                <article class="credits-usage-stat">
+                    <span class="credits-stat-label">Credits used</span>
+                    <strong>{{ total_credits|int }}</strong>
+                    <span class="credits-usage-note">across episodes</span>
+                </article>
+                <article class="credits-usage-stat">
+                    <span class="credits-stat-label">Episodes rendered</span>
+                    <strong>{{ episode_breakdown|length }}</strong>
+                    <span class="credits-usage-note">with history</span>
+                </article>
+                <article class="credits-usage-stat">
+                    <span class="credits-stat-label">Active engine</span>
+                    <strong>Vidu Q4</strong>
+                    <span class="credits-usage-note">{{ 'Live API' if (vidu_credit_balance and vidu_credit_balance.mode == 'vidu') else 'Engine mode' }}</span>
+                </article>
+                <article class="credits-usage-stat">
+                    <span class="credits-stat-label">Balance status</span>
+                    {% if vidu_credit_balance and vidu_credit_balance.available and vidu_credit_balance.remaining is not none %}
+                    <strong class="{% if vidu_credit_balance.is_low %}is-low{% endif %}">{% if vidu_credit_balance.is_low %}Low{% else %}Healthy{% endif %}</strong>
+                    <span class="credits-usage-note">threshold {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)|int) }}</span>
+                    {% else %}
+                    <strong class="is-muted">Unavailable</strong>
+                    <span class="credits-usage-note">check Vidu key</span>
+                    {% endif %}
+                </article>
+            </div>
+        </section>
+
+        <div
+            id="openai-usage-card"
+            class="panel credits-usage-card credits-usage-card-loading"
+            hx-get="/ui/credits/openai-panel?days={{ credits_window_days|default(30) }}"
+            hx-trigger="load"
+            hx-swap="outerHTML"
+            aria-busy="true"
+            aria-live="polite"
+        >
+            <div class="credits-usage-card-head">
+                <div>
+                    <h2>OpenAI Usage</h2>
+                    <p class="credits-card-sub">Loading live org spend…</p>
+                    <div class="credits-window-chips" role="group" aria-label="OpenAI usage window">
+                        {% set active_days = (credits_window_days|default(30))|int %}
+                        {% for opt in credits_window_options|default([1, 7, 30, 90]) %}
+                        {% set opt_i = opt|int %}
+                        <a
+                            class="credits-window-chip{% if active_days == opt_i %} is-active{% endif %}"
+                            href="/credits?days={{ opt_i }}"
+                            hx-get="/ui/credits/openai-panel?days={{ opt_i }}"
+                            hx-target="#openai-usage-card"
+                            hx-swap="outerHTML"
+                        >{% if opt_i == 1 %}1d{% else %}{{ opt_i }}d{% endif %}</a>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="credits-usage-hero">
+                    <span class="muted">Total spend</span>
+                    <strong class="is-muted">…</strong>
+                </div>
+            </div>
+            <div class="credits-usage-stats">
+                <article class="credits-usage-stat"><span class="muted">Input tokens</span><strong class="is-muted">…</strong></article>
+                <article class="credits-usage-stat"><span class="muted">Output tokens</span><strong class="is-muted">…</strong></article>
+                <article class="credits-usage-stat"><span class="muted">Total tokens</span><strong class="is-muted">…</strong></article>
+                <article class="credits-usage-stat"><span class="muted">Model requests</span><strong class="is-muted">…</strong></article>
+                <article class="credits-usage-stat"><span class="muted">Avg daily spend</span><strong class="is-muted">…</strong></article>
+                <article class="credits-usage-stat"><span class="muted">Local ledger</span><strong class="is-muted">…</strong></article>
+            </div>
+        </div>
     </div>
 
-    <div class="table-card">
-        <div style="display: flex; justify-content: flex-end; align-items: center; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2);">
-            <div style="display: flex; align-items: center; gap: 0.5rem; max-width: 320px; width: 100%;">
+    <div class="table-card credits-episodes-card">
+        <div class="credits-episodes-toolbar">
+            <div>
+                <h2>Episode breakdown</h2>
+                <p class="muted">Vidu scene credits and OpenAI tokens per episode</p>
+            </div>
+            <div class="credits-episodes-search">
                 <input
                     type="text"
                     id="creditsTableSearch"
                     class="input"
                     placeholder="Search episode or ID..."
-                    style="font-size: 0.85rem; padding: 0.4rem 0.65rem;"
                     onkeyup="filterCreditsTable()"
                 >
                 <button
@@ -53,9 +148,10 @@
                     <th style="font-weight: 600; color: var(--text);">Sr. No.</th>
                     <th style="font-weight: 600; color: var(--text);">Episode Title</th>
                     <th style="font-weight: 600; color: var(--text);">Status</th>
-                    <th style="font-weight: 600; color: var(--text);">Scene Credits Breakdown</th>
-                    <th style="font-weight: 600; color: var(--text);">Total Credits</th>
-                    <th style="font-weight: 600; color: var(--text);">Actions</th>
+                    <th style="font-weight: 600; color: var(--text);">Credits by Scene</th>
+                    <th class="col-vidu" style="font-weight: 600; color: var(--text);">Vidu Credits</th>
+                    <th class="col-openai" style="font-weight: 600; color: var(--text);">OpenAI Tokens</th>
+                    <th class="col-actions" style="font-weight: 600; color: var(--text);">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -72,24 +168,31 @@
                     <td>
                         {% if row.by_scene %}
                             <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-                                {% for sid, c in row.by_scene.items() %}
-                                <span class="badge badge-info" style="font-size: 0.78rem;">Scene {{ sid }}: {{ '%.1f'|format(c) }} cr</span>
+                                {% for sid, c in row.by_scene|dictsort %}
+                                <span class="badge badge-info" style="font-size: 0.78rem;">{{ sid }}: {{ c|int }}</span>
                                 {% endfor %}
                             </div>
                         {% else %}
                             <span class="muted">0 scene renders</span>
                         {% endif %}
                     </td>
-                    <td>
-                        <strong>{{ '%.1f'|format(row.total_credits) }}</strong> cr
+                    <td class="col-vidu">
+                        <strong>{{ row.total_credits|int }}</strong>
                     </td>
-                    <td class="row-actions">
+                    <td class="col-openai">
+                        {% if row.openai_tokens %}
+                        <strong>{{ '{:,}'.format(row.openai_tokens|int) }}</strong>
+                        {% else %}
+                        <span class="muted">0</span>
+                        {% endif %}
+                    </td>
+                    <td class="col-actions row-actions">
                         <a class="btn btn-sm btn-primary" href="/studio?episode={{ row.id }}&stage=3">Open in Studio</a>
                     </td>
                 </tr>
                 {% else %}
                 <tr id="noRowsFallback">
-                    <td colspan="6" class="muted" style="text-align: center; padding: 2rem;">
+                    <td colspan="7" class="muted" style="text-align: center; padding: 2rem;">
                         No video generations recorded yet. Generate scene clips in <a href="/studio?stage=0">AI Production Studio</a> to see credit logs.
                     </td>
                 </tr>
@@ -105,17 +208,24 @@ function filterCreditsTable() {
     var table = document.getElementById('creditsDataTable');
     if (!table) return;
     var rows = table.querySelectorAll('tbody tr');
-    var visibleCount = 0;
     rows.forEach(function(row) {
         if (row.id === 'noRowsFallback') return;
         var text = (row.textContent || row.innerText || '').toLowerCase();
-        if (!query || text.indexOf(query) !== -1) {
-            row.style.display = '';
-            visibleCount++;
-        } else {
-            row.style.display = 'none';
-        }
+        row.style.display = (!query || text.indexOf(query) !== -1) ? '' : 'none';
     });
 }
+
+// Keep browser URL in sync when HTMX swaps the OpenAI window.
+document.body.addEventListener('htmx:afterSwap', function(evt) {
+    var target = evt && evt.detail && evt.detail.target;
+    if (!target || target.id !== 'openai-usage-card') return;
+    var days = target.getAttribute('data-window-days');
+    if (!days) return;
+    try {
+        var url = new URL(window.location.href);
+        url.searchParams.set('days', days);
+        window.history.replaceState({}, '', url.pathname + '?' + url.searchParams.toString());
+    } catch (e) {}
+});
 </script>
 {% endblock %}
