@@ -7,6 +7,17 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Fix Agent M incident pager reset on auto-refresh
+
+- 15s `/ui/agent-m/telemetry` poll no longer forces page 1; HITL/incident pages are remembered in session when paginating.
+
+Files: `app/ui.py`
+
+### 2026-12-04 — Branch cleanup + live master pull
+
+- Kept only `master`, `dev`, `users/branch/Agent3_video`; deleted other local/remote branches.
+- Live EC2 `/var/www/Crash_Out` reset to `origin/master` `7110644`; `crashout.service` active, `/login` 200.
+
 ### 2026-12-04 — Incident log severity/actions row layout
 
 - Severity: `Retry Manually` tag sits inline after CRITICAL/ERROR and is slightly smaller.

@@ -1862,6 +1862,31 @@ def ui_credits_openai_panel(request: Request, days: int = 30):
     )
 
 
+def _remember_agent_m_pages(
+    request: Request,
+    *,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
+) -> tuple[int, int]:
+    """Persist Agent M HITL/incident pager across the 15s telemetry auto-refresh."""
+    sess = request.session
+
+    def _coerce(raw: Any, fallback: int = 1) -> int:
+        try:
+            return max(1, int(raw))
+        except (TypeError, ValueError):
+            return fallback
+
+    if hitl_page is not None:
+        sess["agent_m_hitl_page"] = _coerce(hitl_page)
+    if incidents_page is not None:
+        sess["agent_m_incidents_page"] = _coerce(incidents_page)
+    return (
+        _coerce(sess.get("agent_m_hitl_page"), 1),
+        _coerce(sess.get("agent_m_incidents_page"), 1),
+    )
+
+
 @router.get("/agent-m", response_class=HTMLResponse)
 @router.get("/orchestrator", response_class=HTMLResponse)
 async def ui_agent_m_page(
@@ -1875,6 +1900,11 @@ async def ui_agent_m_page(
         return RedirectResponse(url="/login?next=/agent-m", status_code=303)
 
     user_id = user.id if user else None
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
     # First paint must not wait on Temporal gRPC — HTMX refreshes telemetry on load.
     telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
@@ -2003,12 +2033,18 @@ async def ui_notifications_mark_all_read(
 @router.get("/ui/agent-m/telemetry", response_class=HTMLResponse)
 async def ui_agent_m_telemetry_partial(
     request: Request,
-    hitl_page: int = 1,
-    incidents_page: int = 1,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
 ):
     """Live partial refresh endpoint for Agent M telemetry, HITL gates, and incident board."""
     user = get_current_user(request)
     user_id = user.id if user else None
+    # Auto-refresh omits page params — restore last pager from session so page 2/3 stick.
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
     telemetry = await orchestrator.get_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
@@ -2032,16 +2068,21 @@ async def ui_agent_m_telemetry_partial(
 async def ui_agent_m_hitl_partial(
     request: Request,
     page: int = 1,
-    incidents_page: int = 1,
+    incidents_page: Optional[int] = None,
 ):
     """Paginated partial for HITL Assignments list."""
     user = get_current_user(request)
     user_id = user.id if user else None
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=page,
+        incidents_page=incidents_page,
+    )
     telemetry = await orchestrator.get_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
-        hitl_page=page,
+        hitl_page=hitl_page,
         incidents_page=incidents_page,
     )
 
@@ -2060,17 +2101,22 @@ async def ui_agent_m_hitl_partial(
 async def ui_agent_m_incidents_partial(
     request: Request,
     page: int = 1,
-    hitl_page: int = 1,
+    hitl_page: Optional[int] = None,
 ):
     """Paginated partial for System Error & Incident Log Board."""
     user = get_current_user(request)
     user_id = user.id if user else None
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=page,
+    )
     telemetry = await orchestrator.get_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
         hitl_page=hitl_page,
-        incidents_page=page,
+        incidents_page=incidents_page,
     )
 
     return templates.TemplateResponse(
@@ -2116,8 +2162,8 @@ async def ui_agent_m_tasks_partial(
 async def ui_agent_m_retry_incident(
     request: Request,
     incident_id: str,
-    hitl_page: int = 1,
-    incidents_page: int = 1,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
 ):
     """One-click / manual task retry — never blocks the event loop on Agent 0/1 work."""
     user = get_current_user(request)
@@ -2125,6 +2171,11 @@ async def ui_agent_m_retry_incident(
     actor = user.email if user else "Admin"
 
     success, message = orchestrator.retry_task(incident_id, actor=actor)
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
     # Fast path: do not wait on Temporal for log-board swaps (keeps nav responsive).
     telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
@@ -2155,8 +2206,8 @@ async def ui_agent_m_retry_incident(
 async def ui_agent_m_clear_incident(
     request: Request,
     incident_id: str,
-    hitl_page: int = 1,
-    incidents_page: int = 1,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
 ):
     """Clear a single incident log row from the Agent M log board."""
     user = get_current_user(request)
@@ -2164,6 +2215,11 @@ async def ui_agent_m_clear_incident(
     actor = user.email if user else "Admin"
 
     success, message = orchestrator.clear_incident(incident_id, actor=actor)
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
     telemetry = orchestrator.peek_temporal_telemetry() or orchestrator.offline_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
@@ -2192,12 +2248,17 @@ async def ui_agent_m_approve_gateway(
     request: Request,
     episode_id: str,
     gateway: Optional[int] = None,
-    hitl_page: int = 1,
-    incidents_page: int = 1,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
 ):
     """Direct approval of an episode gateway from the Agent M supervisor board."""
     user = get_current_user(request)
     user_id = user.id if user else None
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
 
     ep = state_manager.episodes.get(episode_id)
     if ep:
@@ -2282,8 +2343,8 @@ async def ui_agent_m_trigger_agent0(request: Request):
 @router.post("/agent-m/test-incident", response_class=HTMLResponse)
 async def ui_agent_m_test_incident(
     request: Request,
-    hitl_page: int = 1,
-    incidents_page: int = 1,
+    hitl_page: Optional[int] = None,
+    incidents_page: Optional[int] = None,
 ):
     """Generate a test incident for verification of the incident recovery board."""
     user = get_current_user(request)
@@ -2310,6 +2371,11 @@ async def ui_agent_m_test_incident(
         },
     )
 
+    hitl_page, incidents_page = _remember_agent_m_pages(
+        request,
+        hitl_page=hitl_page,
+        incidents_page=incidents_page,
+    )
     telemetry = await orchestrator.get_temporal_telemetry()
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
