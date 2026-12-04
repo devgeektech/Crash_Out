@@ -226,6 +226,21 @@ def _reconstruct_prompts(ep: Any, concept: Optional[Dict[str, Any]] = None) -> D
         c.get("proposed_merch_hook") or c.get("suggested_merch") or c.get("merch_punchline") or ""
     ).strip()
     youth_take = str(c.get("youth_sentiment_summary") or c.get("cultural_hook") or "").strip()
+    character_involvement = str(c.get("character_involvement") or "").strip()
+    comedy_angle = str(c.get("comedy_angle") or c.get("cultural_hook") or youth_take or "").strip()
+    episode_potential = str(c.get("episode_potential") or "").strip()
+    storyline = str(
+        c.get("possible_storyline") or c.get("synopsis") or c.get("premise") or angle or ""
+    ).strip()
+    characters_involved_raw = c.get("characters_involved") or []
+    if isinstance(characters_involved_raw, str):
+        characters_involved = characters_involved_raw.strip()
+    elif isinstance(characters_involved_raw, (list, tuple)):
+        characters_involved = ", ".join(str(x).strip() for x in characters_involved_raw if str(x).strip())
+    else:
+        characters_involved = ""
+    if not characters_involved:
+        characters_involved = "gary, linda, chris, chloe"
     sources = c.get("sources") or {}
     valid_ids_str = ", ".join(valid_ids)
     user = (
@@ -235,17 +250,27 @@ def _reconstruct_prompts(ep: Any, concept: Optional[Dict[str, Any]] = None) -> D
         f"PROPOSED MERCH HOOK: {merch_hook}\n"
         f"YOUTH TAKE: {youth_take}\n"
         f"SOURCES: {sources}\n\n"
+        f"CHARACTERS INVOLVED: {characters_involved}\n"
+        f"CHARACTER INVOLVEMENT: {character_involvement}\n"
+        f"COMEDY ANGLE: {comedy_angle}\n"
+        f"EPISODE POTENTIAL: {episode_potential}\n"
+        f"STORYLINE (beats in order): {storyline}\n\n"
         f"TIMING & SCENE DURATIONS: Exactly {SCENE_COUNT} scenes totaling ~55 seconds "
         f"(50–58s). Every scene: {SCENE_DURATION_SEC}s (~10s Vidu clip).\n"
-        f"DIALOGUE: Write freely — natural banter, multi-line exchanges OK; same speaker may talk "
-        f"more than once. No fixed turn or word-count quota per scene.\n"
+        f"DIALOGUE LENGTH: Each spoken line 6-14 words (aim 8-12, never more than 16; hook line may be 16). "
+        f"Prefer 3 lines per scene, or 4 very short ones (under 8 words). "
+        f"Same speaker may talk more than once when funny.\n"
         f"VOICE LIMIT (ONLY HARD CAP): At most {MAX_VIDU_SOUNDS} unique speaking characters per scene "
-        f"(Vidu max {MAX_VIDU_SOUNDS} audio references). Line count is unlimited within those voices. "
-        f"Spread the cast ({valid_ids_str}) across clips.\n"
-        f"CINEMATIC DIRECTING CUES & 2000-CHAR BUDGET: Stay under 2000 chars per scene. "
+        f"(Vidu max {MAX_VIDU_SOUNDS} audio references). Lead speaks in at least 3 scenes; "
+        f"spread CHARACTERS INVOLVED ({characters_involved}) / cast ({valid_ids_str}); "
+        f"no character silent for more than 2 scenes in a row.\n"
+        f"CINEMATIC DIRECTING CUES & 2000-CHAR BUDGET: Keep scene_action under 260 chars, "
+        f"scene camera_cue under 140, scene sfx under 100, and per-line cues short. "
         f"For EVERY dialogue turn, specify 'camera_cue', 'action', 'voice_tag', and 'sfx'.\n"
-        f"MERCH HOOK: A speaking character must naturally deliver the exact merch hook: '{merch_hook}' "
-        f"in their dialogue in any scene."
+        f"MERCH HOOK: Show the key word on screen by Scene 2 and say it by Scene 3. "
+        f"Deliver the exact hook '{merch_hook}' inside a joke line in Scene 5 "
+        f"(Scene 4 only if Scene 5 ends on a purely visual punchline). "
+        f"It needs an in-story basis, never a bare slogan read."
     )
     return {
         "system_prompt": system,

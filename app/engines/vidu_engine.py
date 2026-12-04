@@ -552,6 +552,13 @@ class ViduEngine(BaseVideoEngine):
         images = self._collect_reference_images(scene_data)
         sounds, sound_cast = self._collect_reference_sounds(scene_data)
         raw_prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
+        from app.core.prompts import apply_simplicity_lock
+
+        try:
+            sid = int(scene_data.get("scene_id") or 1)
+        except (TypeError, ValueError):
+            sid = 1
+        raw_prompt = apply_simplicity_lock(raw_prompt, scene_id=sid, max_chars=self.prompt_max_chars)
         guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
         prompt = guarded.cleaned
         self._last_raw_prompt = raw_prompt

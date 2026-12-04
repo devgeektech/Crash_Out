@@ -351,8 +351,19 @@ def cost_summary(ep: Episode) -> Dict[str, Any]:
     if openai_tokens <= 0:
         try:
             from app.infra.openai_usage import episode_openai_tokens
+            from app.state import state_manager
 
-            openai_tokens = episode_openai_tokens(ep.id, ledger=ledger)
+            peers = []
+            try:
+                uid = getattr(ep, "user_id", None)
+                peers = [
+                    other
+                    for other in state_manager.episodes.values()
+                    if uid is None or getattr(other, "user_id", None) == uid
+                ]
+            except Exception:
+                peers = [ep]
+            openai_tokens = episode_openai_tokens(ep.id, ledger=ledger, episodes=peers or [ep])
         except Exception:
             pass
     counts: Dict[str, int] = {}

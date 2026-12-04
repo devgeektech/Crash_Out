@@ -7,6 +7,49 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Simpler Vidu prompts: wardrobe lock, plain set, slow lines, one episode
+
+Completed:
+- Scriptwriter now keeps one plain location, forbids clothing changes (no jackets/shrugs), asks for 2–3 slow lines, and continues scenes 2–5 in the same room.
+- Vidu prompt builder adds wardrobe lock, simple-background, slow-pace, and continuity lines, and shortens action/camera cues.
+- Sends of older stored prompts get the same lock prepended (`apply_simplicity_lock`) without dropping dialogue first.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-04 — Split same-day OpenAI tokens per episode (not shared pitch sum)
+
+Completed:
+- Legacy Agent 1 rows tagged `pitch_…` were summing onto every sibling episode (e.g. three Dec-3 eps all showed 25,843).
+- New `tokens_by_episode()` matches each usage event to the nearest `ep_<unix>` by create time, remaps the ledger, and credits page uses those per-episode totals (Garden Hose 4,766 / Dealer Fee 8,910 / Oracle 12,167 script calls + nearby Agent 0, not a shared bucket).
+
+Files: `app/infra/openai_usage.py`, `app/ui.py`, `app/studio/generation.py`, `outputs/openai_usage.json`
+
+### 2026-12-04 — Fix sidebar credits first paint + OpenAI episode tokens
+
+Completed:
+- Sidebar Available Credits no longer sticks on “1034 used / Balance unavailable” after cold start; loading placeholder is not TTL-sticky and HTMX re-polls `/ui/shell/credits-panel` until Vidu balance lands.
+- OpenAI Tokens column was 0 because Agent 1 recorded usage under pitch ids (`pitch_…`) without `episode_id=ep.id`. Call sites now pass episode + user id; credits/cost_summary also resolve legacy pitch-keyed rows.
+
+Files: `app/ui.py`, `app/templates/base.html`, `app/templates/partials/sidebar_credits_panel.html`, `app/agents/agent_1_scriptwriter.py`, `app/main.py`, `app/infra/temporal.py`, `app/infra/openai_usage.py`, `app/studio/generation.py`
+
+### 2026-12-03 — Agent 1 prompt NUMBER 3 (safety + reversal + merch setup)
+
+Completed:
+- System prompt v3: extra safety overrides, lead/cast spread, Scene 4 reversal, comedy-angle contradiction, merch visible by S2 / spoken by S3 / exact hook in S5, comedy technique anchors, button lines.
+- User prompt adds `CHARACTERS INVOLVED` and tightened merch-hook delivery instructions.
+- Archive reconstruct path kept in sync.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/episode_text_archive.py`
+
+### 2026-12-03 — Agent 1 system/user prompt rewrite (story beats + short lines)
+
+Completed:
+- Replaced Agent 1 system prompt with beat-ordered structure, story/joke rules, 6–14 word lines, cue char budgets, merch payoff in Scene 4/5.
+- User prompt now includes `CHARACTER INVOLVEMENT`, `COMEDY ANGLE`, `EPISODE POTENTIAL`, and `STORYLINE (beats in order)`.
+- Temp archive reconstruct path updated to match.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/episode_text_archive.py`
+
 ### 2026-12-03 — Single versioned episode archive txt
 
 Completed:

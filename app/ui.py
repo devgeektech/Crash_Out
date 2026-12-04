@@ -158,11 +158,15 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
     now = time.time()
     cached = _shell_stats_cache.get("vidu_balance")
     age = now - float(_shell_stats_cache.get("vidu_balance_at") or 0)
-    if cached is not None and age < _SHELL_STATS_TTL_SEC:
+    cached_mode = str((cached or {}).get("mode") or "")
+    cached_is_loading = cached_mode == "loading" or str((cached or {}).get("error") or "") == "loading"
+
+    # Real (non-loading) cache within TTL.
+    if cached is not None and not cached_is_loading and age < _SHELL_STATS_TTL_SEC:
         return dict(cached)
 
-    # Expired shell cache: serve stale and refresh off-request.
-    if cached is not None:
+    # Expired / loading shell cache: serve stale and refresh off-request.
+    if cached is not None and not cached_is_loading:
         _refresh_vidu_balance_background()
         return dict(cached)
 
@@ -171,13 +175,14 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
         from app.engines.vidu_credits import peek_vidu_credit_balance
 
         peeked = peek_vidu_credit_balance()
-        if peeked is not None:
+        if peeked is not None and peeked.get("available") and peeked.get("remaining") is not None:
             _shell_stats_cache["vidu_balance"] = peeked
             _shell_stats_cache["vidu_balance_at"] = now
             return dict(peeked)
     except Exception:
         pass
 
+    # Loading placeholder is NOT TTL-sticky — HTMX will re-poll the panel once balance lands.
     placeholder = {
         "ok": False,
         "available": False,
@@ -187,8 +192,9 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
         "error": "loading",
         "mode": "loading",
     }
-    _shell_stats_cache["vidu_balance"] = placeholder
-    _shell_stats_cache["vidu_balance_at"] = now
+    if cached is None or cached_is_loading:
+        _shell_stats_cache["vidu_balance"] = placeholder
+        _shell_stats_cache["vidu_balance_at"] = 0.0
     _refresh_vidu_balance_background()
     return dict(placeholder)
 
@@ -1494,7 +1500,7 @@ def ui_credits_page(request: Request, days: int = 30):
     """Episode-by-episode credits usage and Video Generations details."""
     from urllib.parse import quote
 
-    from app.infra.openai_usage import summarize_openai_usage
+    from app.infra.openai_usage import tokens_by_episode
     from app.studio.generation import cost_summary
 
     window_days = _parse_credits_window(request, days)
@@ -1503,14 +1509,16 @@ def ui_credits_page(request: Request, days: int = 30):
         next_url = quote(f"/credits?days={window_days}", safe="")
         return RedirectResponse(url=f"/login?next={next_url}", status_code=303)
 
+    user_eps = [ep for ep in state_manager.episodes.values() if ep.user_id == user.id]
+    # Split legacy pitch-keyed Agent 1 rows onto the correct same-day episode by create time.
+    openai_by_ep = tokens_by_episode(user_eps, days=window_days, remap_legacy=True)
+
     breakdown = []
     total = 0.0
-    for ep in state_manager.episodes.values():
-        if ep.user_id != user.id:
-            continue
+    for ep in user_eps:
         c_info = cost_summary(ep)
         ep_total = float(c_info.get("total_credits") or 0.0)
-        ep_openai = int(c_info.get("openai_tokens") or 0)
+        ep_openai = int(openai_by_ep.get(ep.id, 0) or 0)
         total += ep_total
         breakdown.append(
             {
@@ -1525,14 +1533,6 @@ def ui_credits_page(request: Request, days: int = 30):
         )
     breakdown.sort(key=lambda r: (r["total_credits"], r.get("openai_tokens") or 0, r.get("episode_number") or 0), reverse=True)
 
-    # Fast first paint: local ledger only. Live Admin spend loads via HTMX panel.
-    local_usage = summarize_openai_usage(user_id=user.id, days=window_days)
-    by_episode_map = local_usage.get("by_episode") or {}
-    for row in breakdown:
-        tracked = int(by_episode_map.get(str(row["id"]), 0) or 0)
-        if tracked > int(row.get("openai_tokens") or 0):
-            row["openai_tokens"] = tracked
-
     return templates.TemplateResponse(
         request,
         "credits.html",
@@ -1546,6 +1546,25 @@ def ui_credits_page(request: Request, days: int = 30):
             credits_window_options=[1, 7, 30, 90],
             openai_usage=None,
         ),
+    )
+
+
+@router.get("/ui/shell/credits-panel", response_class=HTMLResponse)
+def ui_shell_credits_panel(request: Request):
+    """HTMX partial: refresh sidebar Available Credits after Vidu balance loads."""
+    user = get_current_user(request)
+    if not user:
+        return HTMLResponse("", status_code=401)
+    return templates.TemplateResponse(
+        request,
+        "partials/sidebar_credits_panel.html",
+        {
+            "request": request,
+            "user": user,
+            "page": "",
+            "total_credits_used": _get_total_credits_used(),
+            "vidu_credit_balance": _get_vidu_credit_balance(),
+        },
     )
 
 
@@ -2796,7 +2815,11 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         script_key = pitch.get("script_key") or ep.script_key or "hoa_violation"
         ep.script_key = script_key
         orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}'...")
-        script_data = scriptwriter_agent.generate_script(ep.selected_concept)
+        script_data = scriptwriter_agent.generate_script(
+            ep.selected_concept,
+            episode_id=ep.id,
+            user_id=user_id,
+        )
         passed, qa_msg = orchestrator.validate_script_qa(script_data)
         orchestrator.log(ep.id, qa_msg)
         if not passed:
@@ -3813,7 +3836,11 @@ def ui_approve_gateway_1(request: Request):
         script_key = selected.get("script_key") or ep.script_key or "hoa_violation"
         ep.script_key = script_key
         orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}'...")
-        script_data = scriptwriter_agent.generate_script(ep.selected_concept)
+        script_data = scriptwriter_agent.generate_script(
+            ep.selected_concept,
+            episode_id=ep.id,
+            user_id=user_id,
+        )
         passed, qa_msg = orchestrator.validate_script_qa(script_data)
         orchestrator.log(ep.id, qa_msg)
         if not passed:

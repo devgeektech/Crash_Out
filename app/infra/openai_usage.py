@@ -228,8 +228,185 @@ def summarize_openai_usage(
     }
 
 
-def episode_openai_tokens(episode_id: str, *, ledger: Optional[List[Dict[str, Any]]] = None) -> int:
-    """Tokens attributed to one episode (ledger first, then global file)."""
+def _episode_created_ts(episode_id: str) -> Optional[float]:
+    """Parse ep_<unix> ids into a creation timestamp."""
+    import re
+
+    m = re.match(r"^ep_(\d+)$", str(episode_id or "").strip())
+    if not m:
+        return None
+    try:
+        return float(m.group(1))
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_real_episode_id(episode_id: Optional[str]) -> bool:
+    return _episode_created_ts(str(episode_id or "")) is not None
+
+
+def _usage_row_tokens(row: Dict[str, Any]) -> int:
+    try:
+        tokens = int(row.get("total_tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
+    if tokens > 0:
+        return tokens
+    try:
+        return max(0, int(row.get("prompt_tokens") or 0) + int(row.get("completion_tokens") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _match_usage_to_episode(
+    usage_at: float,
+    episode_candidates: List[Tuple[str, float]],
+    *,
+    max_skew_sec: float = 3600.0,
+) -> Optional[str]:
+    """
+    Pick the episode created nearest to a usage timestamp.
+    Prefers episodes created at/before the usage (script runs right after create).
+    """
+    if not episode_candidates:
+        return None
+    try:
+        if usage_at != usage_at:  # NaN
+            return None
+    except Exception:
+        return None
+
+    best_id: Optional[str] = None
+    best_score: Optional[Tuple[float, float]] = None
+    for ep_id, created_ts in episode_candidates:
+        # Allow a small create-after-usage skew (clock / save ordering).
+        if created_ts > usage_at + 120:
+            continue
+        dist = abs(usage_at - created_ts)
+        if dist > max_skew_sec:
+            continue
+        # Primary: closest in time. Tie-break: prefer later create (more specific clone).
+        score = (dist, -created_ts)
+        if best_score is None or score < best_score:
+            best_score = score
+            best_id = ep_id
+    return best_id
+
+
+def tokens_by_episode(
+    episodes: List[Any],
+    *,
+    days: Optional[int] = None,
+    remap_legacy: bool = False,
+) -> Dict[str, int]:
+    """
+    Per-episode OpenAI token totals.
+
+    Real ``ep_…`` ledger rows map directly. Legacy pitch/concept-keyed rows are
+    assigned by create-time proximity so same-day sibling episodes each keep
+    their own script-generation cost (not a shared pitch sum).
+    """
+    known_ids: List[str] = []
+    candidates: List[Tuple[str, float]] = []
+    ledger_only: Dict[str, int] = {}
+
+    for ep in episodes or []:
+        eid = str(getattr(ep, "id", "") or "").strip()
+        if not eid:
+            continue
+        known_ids.append(eid)
+        ledger_only[eid] = 0
+        created = _episode_created_ts(eid)
+        if created is not None:
+            candidates.append((eid, created))
+        for row in list(getattr(ep, "cost_ledger", None) or []):
+            if str(row.get("engine") or "").lower() != "openai":
+                continue
+            try:
+                ledger_only[eid] += int(row.get("tokens") or 0)
+            except (TypeError, ValueError):
+                pass
+
+    known_set = set(known_ids)
+    candidates.sort(key=lambda item: item[1])
+    from_global: Dict[str, int] = {eid: 0 for eid in known_ids}
+
+    with _LOCK:
+        entries = _load_entries()
+
+    window_days = normalize_usage_window(days) if days is not None else None
+    cutoff = (time.time() - (window_days * 86400)) if window_days else None
+    changed = False
+
+    for row in entries:
+        if cutoff is not None:
+            try:
+                if float(row.get("at") or 0) < cutoff:
+                    continue
+            except (TypeError, ValueError):
+                continue
+
+        tokens = _usage_row_tokens(row)
+        if tokens <= 0:
+            continue
+
+        raw_eid = str(row.get("episode_id") or "").strip()
+        try:
+            usage_at = float(row.get("at") or 0)
+        except (TypeError, ValueError):
+            usage_at = 0.0
+
+        if raw_eid in known_set:
+            target: Optional[str] = raw_eid
+        elif _is_real_episode_id(raw_eid):
+            # Belongs to another / deleted episode — leave untouched.
+            continue
+        else:
+            source = str(row.get("source") or "").lower()
+            # Only remap script/pitch LLM calls. Never attach bare embeddings (null id) to episodes.
+            is_pitch_key = raw_eid.startswith("pitch_")
+            is_scriptish = any(
+                key in source
+                for key in ("scriptwriter", "concept", "friction", "research", "agent1", "agent0")
+            )
+            if not (is_pitch_key or is_scriptish):
+                continue
+            target = _match_usage_to_episode(usage_at, candidates)
+            if target and remap_legacy and raw_eid != target:
+                if raw_eid:
+                    row["legacy_episode_id"] = raw_eid
+                row["episode_id"] = target
+                changed = True
+
+        if target and target in from_global:
+            from_global[target] += tokens
+
+    if changed and remap_legacy:
+        with _LOCK:
+            _save_entries(entries)
+
+    out: Dict[str, int] = {}
+    for eid in known_ids:
+        # When both sources exist they usually describe the same calls — take max.
+        # If only one source has data, use that.
+        led = int(ledger_only.get(eid, 0) or 0)
+        glob = int(from_global.get(eid, 0) or 0)
+        if led > 0 and glob > 0:
+            out[eid] = max(led, glob)
+        else:
+            out[eid] = led + glob
+    return out
+
+
+def episode_openai_tokens(
+    episode_id: str,
+    *,
+    ledger: Optional[List[Dict[str, Any]]] = None,
+    alias_ids: Optional[List[str]] = None,
+    episodes: Optional[List[Any]] = None,
+) -> int:
+    """Tokens attributed to one episode (ledger first, then time-matched global file)."""
+    del alias_ids  # deprecated — pitch alias sums double-counted sibling episodes
     total = 0
     for row in list(ledger or []):
         eng = str(row.get("engine") or "").lower()
@@ -241,6 +418,12 @@ def episode_openai_tokens(episode_id: str, *, ledger: Optional[List[Dict[str, An
             pass
     if total > 0:
         return total
+
+    if episodes:
+        by_ep = tokens_by_episode(list(episodes), remap_legacy=False)
+        return int(by_ep.get(str(episode_id), 0) or 0)
+
+    # Without peer episodes, only trust rows already keyed to this real episode id.
     summary = summarize_openai_usage()
     return int((summary.get("by_episode") or {}).get(str(episode_id), 0) or 0)
 
