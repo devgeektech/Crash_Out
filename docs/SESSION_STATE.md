@@ -16,8 +16,7 @@ Root cause:
 Fix:
 - Tracked seed: `characters/library.seed.json`
 - Runtime file `characters/library.json` is gitignored; `load_library()` bootstraps from the seed when missing.
-- `git rm --cached characters/library.json` (file kept on disk).
-- Live: drop obsolete timestamp stash; interim `--skip-worktree` until this lands on master.
+- Commit `91e33aa` on master; live fast-forwarded `d5c6a5f` → `91e33aa`, runtime library restored, `crashout.service` active, `/login` 200.
 
 Files: `app/studio/characters.py`, `.gitignore`, `characters/library.seed.json`
 
