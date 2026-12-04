@@ -7,6 +7,16 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Merch punchline/title wraps fully
+
+- Scriptwriter merch title uses a wrapping autosize textarea (no 28rem clip) so long punchlines stay fully visible beside the badge.
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-04 — Live pull master → `de007dc`
+
+- EC2 `/var/www/Crash_Out` reset to `origin/master` `de007dc`; `crashout.service` active, `/login` 200.
+
 ### 2026-12-04 — Fix Agent M incident pager reset on auto-refresh
 
 - 15s `/ui/agent-m/telemetry` poll no longer forces page 1; HITL/incident pages are remembered in session when paginating.

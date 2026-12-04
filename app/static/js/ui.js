@@ -116,11 +116,13 @@
         document.addEventListener("DOMContentLoaded", () => {
             autosizeAllConceptFields(document);
             autosizeAllPromptFields(document);
+            autosizeAllTitleFields(document);
             ensureSidebarCreditsPoll();
         });
     } else {
         autosizeAllConceptFields(document);
         autosizeAllPromptFields(document);
+        autosizeAllTitleFields(document);
         ensureSidebarCreditsPoll();
     }
 
@@ -205,6 +207,20 @@
         closeAppConfirm();
     }
 
+    function autosizeTitleField(el) {
+        if (!el || !el.matches || !el.matches("textarea[data-autosize-title], textarea.merch-punchline-input")) {
+            return;
+        }
+        el.style.height = "auto";
+        el.style.height = `${Math.max(el.scrollHeight, 24)}px`;
+    }
+
+    function autosizeAllTitleFields(root) {
+        (root || document)
+            .querySelectorAll("textarea[data-autosize-title], textarea.merch-punchline-input")
+            .forEach(autosizeTitleField);
+    }
+
     function finishEpisodeRename(input, { submit }) {
         if (!input || input.readOnly) return;
         const form = input.closest("[data-ep-rename-form]");
@@ -214,6 +230,7 @@
         input.readOnly = true;
         if (!next) {
             input.value = original;
+            autosizeTitleField(input);
             return;
         }
         if (submit && next !== original && form) {
@@ -229,6 +246,7 @@
         } else {
             input.value = original;
         }
+        autosizeTitleField(input);
     }
 
     document.addEventListener("click", (event) => {
@@ -241,6 +259,7 @@
             if (!input) return;
             input.readOnly = false;
             input.classList.add("is-editing");
+            autosizeTitleField(input);
             input.focus();
             input.select();
             return;
@@ -328,10 +347,17 @@
         });
     });
 
+    document.addEventListener("input", (event) => {
+        const el = event.target;
+        if (el && el.matches && el.matches("textarea[data-autosize-title], textarea.merch-punchline-input")) {
+            autosizeTitleField(el);
+        }
+    });
+
     document.addEventListener("keydown", (event) => {
         const input = event.target;
         if (!input || !input.matches || !input.matches(".ep-title-input.is-editing")) return;
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
             finishEpisodeRename(input, { submit: true });
         } else if (event.key === "Escape") {
@@ -352,6 +378,7 @@
     );
 
     document.body.addEventListener("htmx:afterSwap", () => {
+        autosizeAllTitleFields(document);
         document.querySelectorAll("textarea[data-live-char-count]").forEach(updatePromptCharBadge);
         const toast = document.getElementById("toast");
         if (toast && toast.classList.contains("show") && !toast.hidden) {

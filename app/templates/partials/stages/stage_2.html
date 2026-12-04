@@ -42,17 +42,16 @@
                 >
                     <span aria-hidden="true">✎</span>
                 </button>
-                <input
+                <textarea
                     class="ep-title-input merch-punchline-input"
-                    type="text"
                     name="punchline"
-                    value="{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}"
+                    rows="1"
                     readonly
                     required
                     aria-label="Merch punchline / title"
                     data-original="{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}"
-                    style="font-size: 1.15rem; font-weight: 700; width: auto; max-width: min(100%, 28rem);"
-                >
+                    data-autosize-title
+                >{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}</textarea>
                 <span class="badge badge-warn merch-title-badge">Merch punchline/Title</span>
             </form>
 
