@@ -252,6 +252,9 @@ def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
     # Soft guidance for Crash Out vertical pipeline (9:16 ≈ 0.5625).
     if abs(aspect - (9 / 16)) > 0.12:
         notes.append("Tip: 9:16 portraits match the vertical episode pipeline best.")
+    notes.append(
+        "Use stylized 2D/3D cartoon portraits only — never photoreal or live-action photos as Vidu refs."
+    )
     if fmt and fmt not in {"PNG", "JPEG", "JPG", "WEBP"}:
         notes.append(f"Converted from {fmt}.")
 

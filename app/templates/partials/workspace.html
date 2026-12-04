@@ -4,7 +4,8 @@
     <nav class="stepper-bar" aria-label="Pipeline stages">
         <div class="stepper">
             {% set ns = namespace(first=true) %}
-            {% set gw = ep.current_gateway|default(1) %}
+            {# Prefer ui_gateway (includes single-clip unlock) over raw current_gateway. #}
+            {% set gw = ui_gateway|default(ep.current_gateway|default(1)) %}
             {% for num, label in stage_labels.items() %}
             {# Stage 1 is merged into A0 (Trend Research & Approve Pitch) — skip duplicate stepper item. #}
             {% if num != 1 %}
@@ -16,10 +17,12 @@
                 {% set is_completed = false %}
                 {% set is_active = false %}
             {% else %}
-                {# Work history / pipeline: green for cleared gates, grey for locked #}
-                {% set is_locked = (stage_gate > gw) or (num in disabled_stages) %}
-                {% set is_completed = (gw > stage_gate) %}
+                {# Work history / pipeline: green for cleared gates, grey for locked.
+                   Never grey the stage the user is currently viewing. A2 unlocks once
+                   a single clip is queued/generated even before full Gate 2 approve. #}
                 {% set is_active = viewing_stage == num or (num == 0 and viewing_stage == 1) %}
+                {% set is_locked = ((stage_gate > gw) and not is_active) or (num in disabled_stages) %}
+                {% set is_completed = (gw > stage_gate) %}
             {% endif %}
             {% set mark = stage_marks.get(num, label[:1]) %}
             {% if not ns.first %}

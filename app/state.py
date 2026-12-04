@@ -102,7 +102,7 @@ class Episode(BaseModel):
     output_folder: Optional[str] = None
     status: str = "DRAFT"
     # Studio production workflow (parallel to HITL gateway status)
-    production_status: str = "draft"  # draft|scripting|generating|published
+    production_status: str = "draft"  # draft|scripting|generating|review|published
     current_gateway: int = 1
     selected_engine: str = "mock"
     final_platform_decision: Optional[str] = "mock"

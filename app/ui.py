@@ -106,6 +106,10 @@ _shell_stats_cache: Dict[str, Any] = {
 }
 
 
+# Failed / unavailable Vidu balance should retry quickly (do not sticky-cache errors for full TTL).
+_VIDU_BALANCE_ERROR_TTL_SEC = 5.0
+
+
 def _refresh_vidu_balance_background() -> None:
     """Fetch Vidu balance off the request path so nav clicks stay snappy."""
     if _shell_stats_cache.get("vidu_refreshing"):
@@ -117,9 +121,29 @@ def _refresh_vidu_balance_background() -> None:
             from app.engines.vidu_credits import fetch_vidu_credit_balance
 
             payload = fetch_vidu_credit_balance(force=True, maybe_alert=True)
-            _shell_stats_cache["vidu_balance"] = payload
-            _shell_stats_cache["vidu_balance_at"] = time.time()
+            prev = _shell_stats_cache.get("vidu_balance")
+            now_ts = time.time()
+            # Keep last good available figure if a refresh returns unavailable (transient API blip).
+            if (
+                isinstance(payload, dict)
+                and not payload.get("available")
+                and isinstance(prev, dict)
+                and prev.get("available")
+                and prev.get("remaining") is not None
+            ):
+                keep = dict(prev)
+                keep["checked_at"] = now_ts
+                keep["refresh_error"] = payload.get("error") or "refresh failed"
+                _shell_stats_cache["vidu_balance"] = keep
+                # Short TTL so HTMX / next request retries soon.
+                _shell_stats_cache["vidu_balance_at"] = now_ts - max(
+                    0.0, _SHELL_STATS_TTL_SEC - _VIDU_BALANCE_ERROR_TTL_SEC
+                )
+            else:
+                _shell_stats_cache["vidu_balance"] = payload
+                _shell_stats_cache["vidu_balance_at"] = now_ts
         except Exception:
+            # Leave loading/previous cache; next poll will retry.
             pass
         finally:
             _shell_stats_cache["vidu_refreshing"] = False
@@ -160,15 +184,28 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
     age = now - float(_shell_stats_cache.get("vidu_balance_at") or 0)
     cached_mode = str((cached or {}).get("mode") or "")
     cached_is_loading = cached_mode == "loading" or str((cached or {}).get("error") or "") == "loading"
+    cached_has_balance = bool(
+        cached
+        and cached.get("available")
+        and cached.get("remaining") is not None
+        and not cached_is_loading
+    )
 
-    # Real (non-loading) cache within TTL.
-    if cached is not None and not cached_is_loading and age < _SHELL_STATS_TTL_SEC:
+    # Good balance within TTL.
+    if cached_has_balance and age < _SHELL_STATS_TTL_SEC:
         return dict(cached)
 
-    # Expired / loading shell cache: serve stale and refresh off-request.
-    if cached is not None and not cached_is_loading:
+    # Expired good balance: serve stale and refresh off-request.
+    if cached_has_balance:
         _refresh_vidu_balance_background()
         return dict(cached)
+
+    # Unavailable / error payload — short sticky window, then keep refreshing via HTMX poll.
+    if cached is not None and not cached_is_loading and not cached_has_balance:
+        if age < _VIDU_BALANCE_ERROR_TTL_SEC:
+            _refresh_vidu_balance_background()
+            return dict(cached)
+        # Past short TTL: fall through to peek / loading / refresh.
 
     # No shell cache yet — peek Vidu module cache only (no network).
     try:
@@ -195,8 +232,12 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
     if cached is None or cached_is_loading:
         _shell_stats_cache["vidu_balance"] = placeholder
         _shell_stats_cache["vidu_balance_at"] = 0.0
+    elif cached is not None and not cached_has_balance:
+        # Keep last error visible briefly while a new refresh runs.
+        _shell_stats_cache["vidu_balance_at"] = 0.0
     _refresh_vidu_balance_background()
-    return dict(placeholder)
+    out = _shell_stats_cache.get("vidu_balance") or placeholder
+    return dict(out)
 
 
 def _get_pending_hitl_count(user_id: Optional[int] = None) -> int:
@@ -278,13 +319,13 @@ def _scene_file_candidates(ep: Episode, scene_id: int) -> list[str]:
 
 def _path_belongs_to_episode(ep: Episode, path: str) -> bool:
     """Reject cross-episode leftovers (e.g. old MOCK paths from another folder)."""
-    if not path:
-        return False
-    folder = (_episode_folder(ep) or "").replace("\\", "/").strip("/")
-    if not folder:
-        return True
-    norm = os.path.normpath(path).replace("\\", "/").lower()
-    return folder.lower() in norm
+    from app.paths import media_belongs_to_episode
+
+    return media_belongs_to_episode(
+        path,
+        episode_id=str(getattr(ep, "id", "") or ""),
+        folder_name=_episode_folder(ep),
+    )
 
 
 def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -306,10 +347,10 @@ def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, A
                 "source": "local",
             }
 
-    if video_url:
+    if video_url and _path_belongs_to_episode(ep, video_url):
         if video_url.startswith("/outputs/"):
             path = abspath_from_public(video_url)
-            if os.path.exists(path):
+            if os.path.exists(path) and _path_belongs_to_episode(ep, path):
                 return {
                     "has_video": True,
                     "playable_url": _public_output_url(relpath_from_outputs(path), path),
@@ -318,7 +359,10 @@ def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, A
                 }
             return {
                 "has_video": True,
-                "playable_url": video_url,
+                "playable_url": _public_output_url(
+                    video_url.split("/outputs/", 1)[-1] if "/outputs/" in video_url else video_url,
+                    path if path and os.path.exists(path) else None,
+                ),
                 "local_path": None,
                 "source": "mounted",
             }
@@ -398,7 +442,14 @@ def _latest_jobs_by_scene(ep: Episode) -> Dict[int, Dict[str, Any]]:
 
 
 def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
-    from app.studio.generation import cost_summary
+    from app.studio.generation import cost_summary, sanitize_foreign_scene_media
+
+    scrub = sanitize_foreign_scene_media(ep)
+    if scrub.get("changed"):
+        try:
+            state_manager.save_episode(ep.id)
+        except Exception:
+            pass
 
     c_summary = cost_summary(ep)
     by_scene_credits = c_summary.get("by_scene") or {}
@@ -411,6 +462,30 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
             by_id[int(sv.get("scene_id", 0))] = sv
         except (TypeError, ValueError):
             continue
+
+    # Backfill kinetic captions on existing single-scene clips that missed burn-in.
+    try:
+        from app.media.captions import ensure_scene_captions
+
+        caption_dirty = False
+        for sid, sv in list(by_id.items()):
+            if not sid or sv.get("kinetic_captions"):
+                continue
+            job = jobs_by_scene.get(sid)
+            if job and str(job.get("status") or "").lower() in {"waiting", "processing"}:
+                continue
+            media = _resolve_scene_playable(ep, sid, sv)
+            path = media.get("local_path") or sv.get("local_path")
+            if not path:
+                continue
+            cap = ensure_scene_captions(ep, sid, path)
+            if cap.get("success") and not cap.get("skipped"):
+                caption_dirty = True
+                sv["kinetic_captions"] = True
+        if caption_dirty:
+            state_manager.save_episode(ep.id)
+    except Exception:
+        pass
 
     def _card_for(sid: int, sc: Optional[Dict[str, Any]], sv: Dict[str, Any]) -> Dict[str, Any]:
         job = jobs_by_scene.get(sid)
@@ -513,6 +588,49 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
 
     return {"has_video": False, "playable_url": None, "merged": bool(ep.scenes_merged)}
 
+
+def _sync_ready_episode_playback_state(ep: Episode, scene_cards: list[Dict[str, Any]]) -> None:
+    """
+    When Vidu finished and local MP4s exist, stop leaving the episode stuck on
+    `generating` so Animation UI unlocks players / download actions.
+    """
+    if not ep or not scene_cards:
+        return
+    clips_ready = all(
+        bool(c.get("has_video")) and not c.get("is_loading") and not c.get("is_failed")
+        for c in scene_cards
+    )
+    if not clips_ready:
+        return
+    master = _resolve_master_video(ep)
+    dirty = False
+    if master.get("has_video"):
+        if not ep.scenes_merged:
+            ep.scenes_merged = True
+            dirty = True
+        if master.get("playable_url") and not ep.merged_video_url:
+            # Store stable path without cache-buster query.
+            url = str(master["playable_url"]).split("?", 1)[0]
+            ep.merged_video_url = url
+            dirty = True
+        prod = str(getattr(ep, "production_status", "") or "").strip().lower()
+        if prod in {"", "generating", "scripting", "draft"}:
+            set_production_status(ep, "review")
+            dirty = True
+        # Gateway 3 = animation review once clips exist.
+        try:
+            gw = int(getattr(ep, "current_gateway", 0) or 0)
+        except (TypeError, ValueError):
+            gw = 0
+        if gw < 3:
+            ep.current_gateway = 3
+            dirty = True
+    if dirty:
+        try:
+            state_manager.save_episode(ep.id)
+        except Exception:
+            pass
+
 STAGE_LABELS = {
     0: "Trend Research & Approve Pitch",
     1: "Trend Research & Approve Pitch",
@@ -598,8 +716,53 @@ def _selected_concept_index(ep: Episode) -> Optional[int]:
     return None
 
 
+def _video_pipeline_unlocked(ep: Optional[Episode]) -> bool:
+    """True once Animation & Rendering (A2) should be clickable."""
+    if not ep:
+        return False
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 3:
+        return True
+    prod = str(getattr(ep, "production_status", "") or "").strip().lower()
+    if prod in {"generating", "review", "published"}:
+        return True
+    status_raw = str(getattr(ep, "status", "") or "").upper()
+    if status_raw in {"SCRIPT_APPROVED", "WAITING_GATEWAY_3", "COMPLETED"}:
+        return True
+    if ep.scene_videos:
+        return True
+    for job in ep.generation_jobs or []:
+        if str(job.get("status") or "").lower() in {
+            "waiting",
+            "processing",
+            "completed",
+            "failed",
+        }:
+            return True
+    return False
+
+
+def _effective_gateway_for_ui(ep: Optional[Episode]) -> int:
+    """Gateway used for stepper lock + stage clamp (includes video-start unlock)."""
+    if not ep:
+        return 1
+    gw = int(getattr(ep, "current_gateway", 1) or 1)
+    if gw < 3 and _video_pipeline_unlocked(ep):
+        return 3
+    return gw
+
+
+def _unlock_video_stage(ep: Episode) -> None:
+    """Advance episode into Animation & Rendering after a clip is queued/generated."""
+    if int(getattr(ep, "current_gateway", 1) or 1) < 3:
+        ep.current_gateway = 3
+    status_raw = str(getattr(ep, "status", "") or "").upper()
+    if status_raw in {"", "DRAFT", "WAITING_GATEWAY_2"}:
+        ep.status = "SCRIPT_APPROVED"
+    set_production_status(ep, "generating")
+
+
 def _resolve_viewing_stage(ep: Episode, viewing_stage: Optional[int]) -> int:
-    gw = int(ep.current_gateway or 1)
+    gw = _effective_gateway_for_ui(ep)
     if viewing_stage is not None:
         stage = max(0, min(5, viewing_stage))
         if stage in DISABLED_STAGES:
@@ -657,8 +820,35 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
         if raw_p:
             active_scene["source_prompt"] = format_vidu_prompt(raw_p)
             active_scene["vidu_prompt"] = active_scene["source_prompt"]
-    scene_lines = [ln for ln in lines if int(ln.get("scene_id", 0)) == active]
+    from app.media.captions import dialogue_lines_for_scene
+
+    scene_lines = dialogue_lines_for_scene(lines, active, script_scenes=scenes)
+    # Stamp clip-local timing onto per-scene dialogue so Dialogue Review can show clocks
+    # even when scene.dialogue rows omit time_start/time_end.
+    if active_scene is not None:
+        dlg = list(active_scene.get("dialogue") or [])
+        stamped: list = []
+        clip_dur = float(active_scene.get("duration_sec") or 11)
+        n = max(len(dlg), 1)
+        step = clip_dur / n
+        for i, row in enumerate(dlg):
+            item = dict(row or {})
+            timed = scene_lines[i] if i < len(scene_lines) else None
+            if timed is not None:
+                try:
+                    item["time_start"] = float(timed.get("time_start") or 0.0)
+                    item["time_end"] = float(timed.get("time_end") or (item["time_start"] + step))
+                except (TypeError, ValueError):
+                    item["time_start"] = round(i * step, 1)
+                    item["time_end"] = round((i + 1) * step, 1)
+            elif "time_start" not in item or "time_end" not in item:
+                item["time_start"] = round(i * step, 1)
+                item["time_end"] = round((i + 1) * step, 1)
+            stamped.append(item)
+        active_scene = dict(active_scene)
+        active_scene["dialogue"] = stamped
     clip_ready = False
+    clip_playable_url = None
     for sv in ep.scene_videos or []:
         try:
             sid = int(sv.get("scene_id", 0))
@@ -666,6 +856,9 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
             continue
         if sid == active and (sv.get("video_url") or sv.get("local_path")):
             clip_ready = True
+            media = _resolve_scene_playable(ep, active, sv)
+            clip_playable_url = media.get("playable_url")
+            clip_ready = bool(media.get("has_video") and clip_playable_url)
             break
     return {
         "script_scene": active,
@@ -673,6 +866,7 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
         "active_script_scene": active_scene,
         "active_script_lines": scene_lines,
         "active_script_clip_ready": clip_ready,
+        "active_script_clip_url": clip_playable_url,
     }
 
 
@@ -857,11 +1051,52 @@ def _hydrate_renders_from_siblings(ep: Episode) -> bool:
     return True
 
 
+def _video_ready_for_review(ep: Episode) -> bool:
+    """True when clips/master exist and Animation HITL can review (not still rendering)."""
+    prod = str(getattr(ep, "production_status", "") or "").strip().lower()
+    if prod == "review":
+        return True
+    if bool(getattr(ep, "scenes_merged", False)):
+        return True
+    if getattr(ep, "merged_video_url", None):
+        return True
+    master = _resolve_master_video(ep)
+    if master.get("has_video"):
+        return True
+    clips = list(getattr(ep, "scene_videos", None) or [])
+    if not clips:
+        return False
+    script_scenes = ((ep.script or {}).get("scenes") or []) if ep.script else []
+    needed = {
+        int(sc.get("scene_id") or 0)
+        for sc in script_scenes
+        if int(sc.get("scene_id") or 0) > 0
+    }
+    if not needed:
+        needed = {
+            int(sv.get("scene_id") or 0)
+            for sv in clips
+            if int(sv.get("scene_id") or 0) > 0
+        }
+    ready = set()
+    for sv in clips:
+        try:
+            sid = int(sv.get("scene_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if sid <= 0:
+            continue
+        media = _resolve_scene_playable(ep, sid, sv)
+        if media.get("has_video"):
+            ready.add(sid)
+    return bool(needed) and needed.issubset(ready)
+
+
 def _format_queue_status(ep: Optional[Episode]) -> str:
     """Format step-by-step user-friendly queue status."""
     if not ep:
         return "Not started"
-    prod = getattr(ep, "production_status", None) or ""
+    prod = str(getattr(ep, "production_status", None) or "").strip().lower()
     gw = int(getattr(ep, "current_gateway", 1) or 1)
     status_raw = str(getattr(ep, "status", "") or "").upper()
 
@@ -872,9 +1107,32 @@ def _format_queue_status(ep: Optional[Episode]) -> str:
         if not (ep.available_concepts or []):
             return "Waiting Topic Selection"
         return "Waiting Pitch Approving"
-    if gw == 2 or status_raw == "WAITING_GATEWAY_2" or prod == "scripting":
+    if gw == 2 or status_raw == "WAITING_GATEWAY_2" or (prod == "scripting" and gw < 3):
+        # Script already generated → Gate 2 HITL review, not "still writing".
+        has_script = bool(
+            ep.script
+            and (
+                (ep.script.get("scenes") or [])
+                or (ep.script.get("dialogue_lines") or [])
+            )
+        )
+        if has_script:
+            return "Waiting for Script Approval"
         return "Waiting for Scriptwriting"
-    if gw == 3 or status_raw in {"WAITING_GATEWAY_3", "SCRIPT_APPROVED"} or prod == "generating":
+    if (
+        gw == 3
+        or status_raw in {"WAITING_GATEWAY_3", "SCRIPT_APPROVED"}
+        or prod in {"generating", "review"}
+    ):
+        # Clips/master already on disk → Gateway 3 HITL, not "still generating".
+        if prod == "review" or _video_ready_for_review(ep):
+            if prod in {"", "draft", "scripting", "generating"}:
+                try:
+                    set_production_status(ep, "review")
+                    state_manager.save_episode(ep.id)
+                except Exception:
+                    pass
+            return "Waiting for Video Review"
         return "Waiting for Video Generation"
     if gw == 4 or status_raw == "WAITING_GATEWAY_4":
         return "Waiting for Merch Sign-Off"
@@ -1252,6 +1510,9 @@ def build_context(
         "stage_labels": STAGE_LABELS,
         "stage_marks": STAGE_MARKS,
         "disabled_stages": DISABLED_STAGES,
+        # Stepper lock uses this so A2 unlocks as soon as a clip is queued.
+        "ui_gateway": _effective_gateway_for_ui(ep),
+        "video_pipeline_unlocked": _video_pipeline_unlocked(ep),
         "family": FAMILY,
         "scene_bounds": _scene_bounds_for_ep(ep),
         "platform": _platform_status(),
@@ -1305,6 +1566,18 @@ def build_context(
         and not c.get("is_failed")
         for c in cards
     )
+    # Vidu may finish while Crash Out still shows `generating` — sync local playback state.
+    try:
+        _sync_ready_episode_playback_state(ep, cards)
+        ctx["master_video"] = _resolve_master_video(ep)
+        ctx["all_clips_ready"] = bool(cards) and all(
+            bool(c.get("has_video"))
+            and not c.get("is_loading")
+            and not c.get("is_failed")
+            for c in cards
+        )
+    except Exception:
+        pass
     # Allow partials (e.g. single scene card) to inject extra template vars.
     if extra:
         ctx.update(extra)
@@ -3394,7 +3667,9 @@ def ui_generate_script_scene_clip(
             state_manager.save()
 
     try:
-        set_production_status(ep, "generating")
+        # Unlock A2 before queueing so stepper / stage clamp both allow Video.
+        _unlock_video_stage(ep)
+        state_manager.save_episode(ep.id)
         job = enqueue_background(ep, scene_id)
         orchestrator.log(
             ep.id,
@@ -3418,8 +3693,8 @@ def ui_generate_script_scene_clip(
             error=str(exc),
         )
 
-    _remember_studio_ui(ep, 3, scene_id, persist=False)
-    return render(
+    _remember_studio_ui(ep, 3, scene_id, persist=True)
+    response = render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
@@ -3427,6 +3702,8 @@ def ui_generate_script_scene_clip(
         toast=f"Scene {scene_id} queued",
         toast_kind="ok",
     )
+    response.headers["HX-Push-Url"] = f"/studio?stage=3&episode={ep.id}"
+    return response
 
 
 @router.post("/ui/script/scene/{scene_id}/save", response_class=HTMLResponse)
@@ -4074,7 +4351,8 @@ def ui_generate_scene(request: Request, scene_id: int):
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
-        set_production_status(ep, "generating")
+        _unlock_video_stage(ep)
+        state_manager.save_episode(ep.id)
         job = enqueue_background(ep, scene_id)
         orchestrator.log(
             ep.id,

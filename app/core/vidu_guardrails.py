@@ -313,6 +313,15 @@ def guardrail_system_instructions() -> str:
         "- Never state character ages under 18 in Vidu prompts; describe Chris/Chloe as young adults.\n"
         "- Keep comedy PG-13 sitcom: embarrassment, HOA absurdity, phones, jobs — not obscenity.\n"
         "- Soften ego jokes (e.g. 'pride' not 'manhood').\n"
+        "- No on-screen text, captions, subtitles, signs, or readable lettering in Vidu prompts "
+        "(kinetic captions are burned in later via FFmpeg).\n"
+        "- CARTOON ONLY for every asset: characters, props, backgrounds, phone/TV screens, "
+        "and reference imagery must be stylized 2D/3D cel animation matching Crash Out refs. "
+        "Never photoreal, live-action, CGI-real humans, stock photos, or realistic reference images.\n"
+        "- Phone/TV screens: blank cartoon glow or simple icons only — never photos, "
+        "camera footage, maps, or realistic images on a device screen.\n"
+        "- Anatomy: exactly two hands per character; no floating/extra limbs; "
+        "no pupils drawn onto eyeglasses.\n"
     )
 
 

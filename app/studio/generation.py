@@ -11,13 +11,12 @@ from typing import Any, Dict, List, Optional
 
 from app.state import Episode, state_manager
 
-# draft → scripting (concept OK) → generating (script OK) → published (video OK → Episodes)
-PRODUCTION_STATUSES = ("draft", "scripting", "generating", "published")
+# draft → scripting → generating → review (clips/master ready) → published (Episodes library)
+PRODUCTION_STATUSES = ("draft", "scripting", "generating", "review", "published")
 JOB_STATUSES = ("waiting", "processing", "completed", "failed")
 
 _LEGACY_STATUS_MAP = {
     "ready": "draft",
-    "review": "generating",
     "approved": "published",
 }
 
@@ -87,6 +86,7 @@ def active_stage_label(ep: Episode) -> str:
         "draft": "Pitch",
         "scripting": "Script",
         "generating": "Video",
+        "review": "Review",
         "published": "Published",
     }
     return labels.get(prod, "Pitch")
@@ -169,6 +169,59 @@ def _history_dir(ep: Episode) -> str:
     path = os.path.join(episode_dir(folder), "history")
     os.makedirs(path, exist_ok=True)
     return path
+
+
+def sanitize_foreign_scene_media(ep: Episode) -> Dict[str, Any]:
+    """
+    Drop scene_videos / merge pointers that belong to another episode folder.
+
+    Prevents MOCK / sibling clips from counting as 'ready' and from being
+    stitched into this episode's master.
+    """
+    from app.paths import media_belongs_to_episode
+
+    folder = (getattr(ep, "output_folder", None) or "").strip()
+    eid = str(getattr(ep, "id", "") or "")
+    kept: List[Dict[str, Any]] = []
+    removed = 0
+    for sv in list(ep.scene_videos or []):
+        local = sv.get("local_path") or ""
+        url = sv.get("video_url") or ""
+        local_ok = media_belongs_to_episode(local, episode_id=eid, folder_name=folder) if local else False
+        url_ok = media_belongs_to_episode(url, episode_id=eid, folder_name=folder) if url else False
+        if local and not local_ok:
+            removed += 1
+            continue
+        if not local and url and not url_ok:
+            removed += 1
+            continue
+        if url and not url_ok:
+            sv = dict(sv)
+            sv["video_url"] = None
+        kept.append(sv)
+
+    changed = removed > 0
+    if changed:
+        ep.scene_videos = kept
+
+    merge_url = ep.merged_video_url or ep.video_url
+    if merge_url and not media_belongs_to_episode(merge_url, episode_id=eid, folder_name=folder):
+        ep.scenes_merged = False
+        ep.merged_video_url = None
+        if ep.video_url == merge_url:
+            ep.video_url = None
+        changed = True
+    elif removed > 0 and ep.scenes_merged:
+        # Master was likely built with foreign clips — force a clean re-merge later.
+        ep.scenes_merged = False
+        ep.merged_video_url = None
+        if ep.video_url and not media_belongs_to_episode(
+            ep.video_url, episode_id=eid, folder_name=folder
+        ):
+            ep.video_url = None
+        changed = True
+
+    return {"changed": changed, "removed": removed, "kept": len(kept)}
 
 
 def archive_clip_before_regen(

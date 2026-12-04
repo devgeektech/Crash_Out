@@ -156,9 +156,10 @@ def import_relpath(folder_name: str, kind: str = "web_import", ext: str = ".mp4"
 
 
 def public_url(relpath: str) -> str:
-    """Build a browser-safe /outputs/... URL (spaces, apostrophes encoded)."""
+    """Build a browser-safe /outputs/... URL (spaces/parens encoded)."""
     parts = relpath.replace("\\", "/").split("/")
-    encoded = "/".join(quote(part, safe="()-._~") for part in parts if part != "")
+    # Encode parentheses — unescaped "(2)" folders break some Chromium <video> loads.
+    encoded = "/".join(quote(part, safe="._~-") for part in parts if part != "")
     return f"/outputs/{encoded}"
 
 
@@ -169,6 +170,29 @@ def abspath_from_public(url: str) -> str:
         rel = rel[len("/outputs/") :]
     rel = rel.lstrip("/").replace("/", os.sep)
     return os.path.join(OUTPUT_DIR, rel)
+
+
+def media_belongs_to_episode(
+    path_or_url: Optional[str],
+    *,
+    episode_id: str,
+    folder_name: Optional[str] = None,
+) -> bool:
+    """True when a local path or /outputs URL is inside this episode's folder."""
+    if not path_or_url:
+        return False
+    text = unquote(str(path_or_url)).replace("\\", "/")
+    folder = (folder_name or "").replace("\\", "/").strip("/")
+    eid = (episode_id or "").strip()
+    if folder and folder in text:
+        return True
+    if not eid:
+        return False
+    # Require episode id as a path segment / folder prefix, not a loose substring.
+    for part in (p for p in text.split("/") if p):
+        if part == eid or part.startswith(f"{eid}_"):
+            return True
+    return False
 
 
 def scene_file_candidates(

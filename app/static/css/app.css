@@ -731,25 +731,37 @@ a {
 .credits-panel-val {
     display: flex;
     align-items: baseline;
+    flex-wrap: wrap;
     gap: 0.35rem;
+    min-width: 0;
 }
 
 .credits-panel-val strong {
     font-size: 1.35rem;
     font-weight: 700;
     color: var(--text);
-    line-height: 1;
+    line-height: 1.15;
+    position: relative;
+    z-index: 1;
+}
+
+.credits-panel-val.is-loading strong {
+    letter-spacing: 0.08em;
+    color: var(--muted);
 }
 
 .credits-unit {
     font-size: 0.75rem;
     color: var(--muted);
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .credits-panel-sub {
     font-size: 0.72rem;
     margin-top: 0.2rem;
+    line-height: 1.35;
 }
 
 .app-main {
@@ -2054,7 +2066,7 @@ a {
 
 .scene-videos-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
     gap: 0.75rem;
     align-items: stretch;
 }
@@ -2116,6 +2128,26 @@ a {
     display: block;
     object-fit: contain;
     background: #111827;
+}
+
+.scene-video-broken {
+    display: none;
+    position: absolute;
+    inset: auto 0.4rem 0.4rem;
+    padding: 0.35rem 0.45rem;
+    border-radius: 6px;
+    background: rgba(17, 24, 39, 0.88);
+    color: #f9fafb;
+    font-size: 0.72rem;
+    line-height: 1.3;
+}
+
+.scene-video-frame.is-broken .scene-video-broken {
+    display: block;
+}
+
+.scene-video-frame.is-broken .scene-video {
+    opacity: 0.25;
 }
 
 .scene-video-placeholder {
@@ -4429,10 +4461,10 @@ textarea {
 .stage-agent0 {
     overflow: hidden;
     border-radius: 14px;
-    border: 1px solid rgba(255, 180, 214, 0.65);
+    border: 1px solid rgba(220, 200, 210, 0.75);
     background:
-        linear-gradient(165deg, rgba(255, 228, 241, 0.92) 0%, rgba(255, 240, 247, 0.88) 48%, rgba(255, 232, 244, 0.9) 100%);
-    box-shadow: 0 1px 2px rgba(26, 18, 32, 0.03), 0 10px 28px rgba(255, 0, 127, 0.07);
+        linear-gradient(180deg, #f8f4f6 0%, #f1eaee 52%, #e8e0e6 100%);
+    box-shadow: 0 1px 2px rgba(26, 18, 32, 0.03), 0 10px 28px rgba(40, 16, 32, 0.06);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     padding: 1.25rem 1.35rem 1.25rem;
@@ -4530,7 +4562,7 @@ body.pitch-modal-open {
     position: relative;
     z-index: 1;
     width: min(980px, 96vw);
-    max-height: min(88vh, 760px);
+    max-height: min(92vh, 900px);
     height: auto;
     overflow: hidden;
     display: flex;
@@ -4772,17 +4804,9 @@ body.pitch-modal-open {
 
 .rpm-clamp,
 .rpm-clamp-wide {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-.rpm-clamp {
-    -webkit-line-clamp: 3;
-}
-
-.rpm-clamp-wide {
-    -webkit-line-clamp: 3;
+    /* Full pitch copy — no line clamp / ellipsis */
+    overflow: visible;
+    white-space: normal;
 }
 
 .rpm-merch {
@@ -4796,22 +4820,16 @@ body.pitch-modal-open {
 }
 
 .rpm-angle {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    overflow: hidden;
     line-height: 1.42;
     font-size: 0.82rem;
     color: #3a2d36;
+    overflow: visible;
+    white-space: normal;
 }
 
 .rpm-sources-text {
     font-size: 0.8rem;
     color: var(--muted);
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
 }
 
 .rpm-regen {
@@ -4902,10 +4920,6 @@ body.pitch-modal-open {
 
     .rpm-regen-row .btn {
         width: 100%;
-    }
-
-    .rpm-angle {
-        -webkit-line-clamp: 3;
     }
 }
 

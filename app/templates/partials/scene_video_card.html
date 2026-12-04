@@ -46,9 +46,14 @@
             class="scene-video"
             controls
             playsinline
+            webkit-playsinline
             preload="metadata"
+            controlslist="nodownload"
             src="{{ card.playable_url }}"
+            onloadeddata="this.closest('.scene-video-frame')?.classList.remove('is-broken');"
+            onerror="const f=this.closest('.scene-video-frame'); if(f && this.error && this.error.code>=3){f.classList.add('is-broken');}"
         ></video>
+        <div class="scene-video-broken muted">Clip file found but browser could not play it. Try Download / re-open Animation.</div>
     </div>
     {% else %}
     <div class="scene-video-placeholder">

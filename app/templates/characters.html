@@ -6,7 +6,7 @@
     <div class="page-head">
         <div>
             <h1>Characters Library</h1>
-            <p class="muted">Central Vidu-ready portraits + voice samples for the cast (PNG refs · MP3 3–12s).</p>
+            <p class="muted">Central Vidu-ready 2D/3D cartoon portraits + voice samples (PNG refs · MP3 3–12s). Never upload photoreal / live-action photos.</p>
         </div>
     </div>
 
@@ -80,7 +80,7 @@
             <label class="full">Personality / instructions
                 <textarea class="input" name="personality" rows="3">{{ active.personality }}</textarea>
             </label>
-            <label class="full">Visual prompt
+            <label class="full">Visual prompt (2D/3D cartoon only — never photoreal)
                 <textarea class="input" name="visual_prompt" rows="4">{{ active.visual_prompt }}</textarea>
             </label>
             <label>Tone <input class="input" name="voice_tone" value="{{ active.voice.tone }}"></label>
@@ -143,10 +143,10 @@
             <label class="full">Personality & Mannerisms
                 <textarea class="input" name="personality" rows="2" placeholder="Speaking quirks, physical ticks, catchphrases..."></textarea>
             </label>
-            <label class="full">Visual Generation Prompt (9:16 portrait prompt)
-                <textarea class="input" name="visual_prompt" rows="3" placeholder="Animated 2D satirical caricature, distinct clothing, expressive face, 9:16 vertical..."></textarea>
+            <label class="full">Visual Generation Prompt (9:16 cartoon portrait prompt)
+                <textarea class="input" name="visual_prompt" rows="3" placeholder="Stylized 2D/3D cartoon character, bold black outlines, flat cel-shading, never photoreal, distinct clothing, expressive face, 9:16 vertical..."></textarea>
             </label>
-            <label>Reference Portrait (9:16 Image) *
+            <label>Cartoon Reference Portrait (9:16 Image) *
                 <input class="input" type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
             </label>
             <label>Voice Audio Sample *

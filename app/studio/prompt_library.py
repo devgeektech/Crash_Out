@@ -33,7 +33,7 @@ DEFAULT_TEMPLATES = [
         "camera": "9:16, wide driveway then close on Linda's Stanley / Gary's face flush",
         "scene_instructions": (
             "Suburban driveway / HOA sightline. Status anxiety and neighbor optics. "
-            "Keep character looks locked to refs."
+            "Keep character looks locked to refs. No text overlays."
         ),
         "dialogue_hint": "Linda optics panic; Gary tariff rant; kids rate engagement.",
     },
@@ -152,7 +152,7 @@ def combine_prompt(
         if tag or tone:
             voice_notes.append(f"{c.get('name')}: {tag} {tone}".strip())
     parts = [
-        "~10s, 9:16 vertical satirical 2D sitcom CRASH OUT. Native dialogue audio in-clip.",
+        "~11s, 9:16 vertical stylized 2D/3D cartoon sitcom CRASH OUT — characters, props, screens, and refs never photoreal or live-action. Native dialogue audio in-clip.",
         tpl.get("scene_instructions") or "",
         f"CAMERA: {tpl.get('camera') or ''}",
         "CHARACTERS:\n" + "\n".join(char_blocks),
