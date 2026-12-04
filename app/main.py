@@ -477,7 +477,10 @@ def render_all_episode_scenes(ep: Episode) -> List[Dict[str, Any]]:
     state_manager.save()
 
     total_start = time.time()
-    worker_count = min(4, max(1, len(scenes)))
+    from app.studio.worker import MAX_CONCURRENT_SCENES
+
+    # Match background worker / Vidu Q4 concurrency (up to 5 reference2video tasks).
+    worker_count = min(MAX_CONCURRENT_SCENES, max(1, len(scenes)))
     orchestrator.log(
         ep.id,
         f"Rendering {len(scenes)} scenes concurrently via {engine_display_name()} "
