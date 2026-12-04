@@ -24,7 +24,7 @@
     {% if overview.pending_gates and overview.pending_gates|length > 0 %}
     <div style="display: flex; flex-direction: column; gap: 1rem;">
         {% for gate in overview.pending_gates %}
-        <article style="background: var(--surface-2, #fbf7fa); border: 1.5px solid var(--border); border-radius: 10px; padding: 1.25rem 1.35rem; display: flex; flex-direction: column; gap: 0.85rem; transition: border-color 0.15s ease, box-shadow 0.15s ease; position: relative;">
+        <article style="background: var(--surface-2, #fbf7fa); border: 1.5px solid var(--border); border-radius: 10px; padding: 1rem 1.15rem; display: flex; flex-direction: column; gap: 0.55rem; transition: border-color 0.15s ease, box-shadow 0.15s ease; position: relative;">
             
             <!-- Card Header: Gateway Badge + SLA Timer -->
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
@@ -59,9 +59,9 @@
                 </div>
             </div>
 
-            <!-- Card Body: Episode Title & Review Description -->
+            <!-- Card Body: Episode Title, Description, then Actions (no divider) -->
             <div>
-                <div style="display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem;">
+                <div style="display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.3rem;">
                     <span style="font-family: var(--font-mono, monospace); font-size: 0.8rem; font-weight: 700; color: var(--brand);">
                         {% if gate.episode_number %}EP-{{ gate.episode_number }}{% else %}EP{% endif %}
                     </span>
@@ -69,29 +69,23 @@
                         {{ gate.title }}
                     </h3>
                 </div>
-                <p style="font-size: 0.88rem; color: var(--text); margin: 0 0 0.4rem; line-height: 1.45; font-weight: 400;">
+                <p style="font-size: 0.88rem; color: var(--text); margin: 0 0 0.55rem; line-height: 1.45; font-weight: 400;">
                     {{ gate.summary }}
                 </p>
-                <p style="font-size: 0.8rem; color: var(--muted); margin: 0; font-weight: 400;">
-                    {{ gate.description }}
-                </p>
-            </div>
-
-            <!-- Card Footer Actions: Direct Studio Link & Quick Sign-Off -->
-            <div style="display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.85rem; margin-top: 0.2rem;">
-                <a href="{{ gate.deep_link }}" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.45rem 0.95rem; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;">
-                    <span>👁</span> {{ gate.action_label }} in Studio
-                </a>
-
-                <form 
-                    hx-post="/agent-m/gateways/{{ gate.episode_id }}/approve?gateway={{ gate.gateway_num }}&hitl_page={{ overview.hitl_pagination.page }}&incidents_page={{ overview.incidents_pagination.page }}" 
-                    hx-target="#hitl-assignments" 
-                    hx-swap="outerHTML"
-                    style="margin: 0;">
-                    <button type="submit" class="btn btn-primary" style="font-size: 0.82rem; padding: 0.45rem 1.05rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;">
-                        <span>✓</span> Quick Sign-Off (Gate {{ gate.gateway_num }})
-                    </button>
-                </form>
+                <div style="display: flex; justify-content: flex-end; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                    <a href="{{ gate.deep_link }}" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.4rem 0.9rem; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;">
+                        <span>👁</span> {{ gate.action_label }} in Studio
+                    </a>
+                    <form
+                        hx-post="/agent-m/gateways/{{ gate.episode_id }}/approve?gateway={{ gate.gateway_num }}&hitl_page={{ overview.hitl_pagination.page }}&incidents_page={{ overview.incidents_pagination.page }}"
+                        hx-target="#hitl-assignments"
+                        hx-swap="outerHTML"
+                        style="margin: 0;">
+                        <button type="submit" class="btn btn-primary" style="font-size: 0.82rem; padding: 0.4rem 1rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;">
+                            <span>✓</span> Quick Sign-Off (Gate {{ gate.gateway_num }})
+                        </button>
+                    </form>
+                </div>
             </div>
 
         </article>

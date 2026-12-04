@@ -48,16 +48,18 @@
                 <tr class="{% if inc.needs_manual_retry %}agent-m-row-manual{% endif %}">
                     <td class="agent-m-mono muted">{{ inc.timestamp_str }}</td>
                     <td>
-                        {% if inc.severity == 'CRITICAL' %}
-                        <span class="agent-m-sev agent-m-sev-critical">CRITICAL</span>
-                        {% elif inc.severity == 'ERROR' %}
-                        <span class="agent-m-sev agent-m-sev-error">ERROR</span>
-                        {% else %}
-                        <span class="agent-m-sev agent-m-sev-warn">WARNING</span>
-                        {% endif %}
-                        {% if inc.needs_manual_retry %}
-                        <span class="agent-m-manual-tag" title="Automatic retries exhausted — operator action needed">Retry Manually</span>
-                        {% endif %}
+                        <div class="agent-m-sev-row">
+                            {% if inc.severity == 'CRITICAL' %}
+                            <span class="agent-m-sev agent-m-sev-critical">CRITICAL</span>
+                            {% elif inc.severity == 'ERROR' %}
+                            <span class="agent-m-sev agent-m-sev-error">ERROR</span>
+                            {% else %}
+                            <span class="agent-m-sev agent-m-sev-warn">WARNING</span>
+                            {% endif %}
+                            {% if inc.needs_manual_retry %}
+                            <span class="agent-m-manual-tag" title="Automatic retries exhausted — operator action needed">Retry Manually</span>
+                            {% endif %}
+                        </div>
                     </td>
                     <td class="agent-m-strong">{{ inc.category }}</td>
                     <td>

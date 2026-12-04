@@ -7,6 +7,32 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Incident log severity/actions row layout
+
+- Severity: `Retry Manually` tag sits inline after CRITICAL/ERROR and is slightly smaller.
+- Actions: delete icon stays beside Retry Manually (`nowrap` + form inline-flex).
+
+Files: `app/templates/partials/agent_m_incidents_section.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Agent M HITL hide gateway boilerplate
+
+- Removed muted gateway `description` line from HITL cards (e.g. Layer A/B pitch helper copy).
+
+Files: `app/templates/partials/agent_m_hitl_section.html`
+
+### 2026-12-04 — Agent M HITL card actions denser
+
+- Moved Review / Quick Sign-Off up under the description; removed the card divider line and tightened gaps.
+
+Files: `app/templates/partials/agent_m_hitl_section.html`
+
+### 2026-12-04 — Align branches + live ops (scheduler off, env sync)
+
+- Reset/pushed all feature branches to match `master` @ `0212c7b` (`dev`, Agent3, sushil/*, vikas/*).
+- Live EC2 `/var/www/Crash_Out` hard-reset to `origin/master` `0212c7b`.
+- Disabled 6am Agent 0: `AGENT0_SCHEDULE_ENABLED=false` + Temporal schedule `agent0-daily-6am-est` paused.
+- Synced allowlisted API/engine keys from local `.env` (values not logged); restarted `crashout.service` (`active`, `/login` 200).
+
 ### 2026-12-04 — Dialogue Review meta cleanup
 
 - Removed `time_range · Ns · Lead` subtitle under Dialogue Review; tightened panel/meta margins around that heading.
