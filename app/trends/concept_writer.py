@@ -118,9 +118,16 @@ def _write_with_openai(trends: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if resp.status_code != 200:
             logger.warning("OpenAI concept writer status %s: %s", resp.status_code, resp.text[:200])
             return []
-        content = (((resp.json() or {}).get("choices") or [{}])[0].get("message") or {}).get(
+        body = resp.json() or {}
+        try:
+            from app.infra.openai_usage import record_openai_usage
+
+            record_openai_usage(body.get("usage") or {}, source="concept_writer", model=model)
+        except Exception:
+            pass
+        content = (((body.get("choices") or [{}])[0].get("message") or {}).get(
             "content"
-        ) or ""
+        ) or "")
         return _parse_concepts_json(content)
     except Exception as exc:
         logger.warning("OpenAI concept writer failed: %s", exc)

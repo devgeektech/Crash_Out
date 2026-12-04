@@ -350,6 +350,21 @@ def list_system_audit_logs(
         return []
 
 
+def delete_system_audit_log(log_id: int) -> bool:
+    """Delete a single system audit / incident log row by id."""
+    try:
+        with get_conn() as conn:
+            cursor = conn.execute(
+                "DELETE FROM system_audit_logs WHERE id = ? RETURNING id",
+                (int(log_id),),
+            )
+            row = cursor.fetchone()
+            return bool(row)
+    except Exception as exc:
+        logger.warning("Could not delete system audit log %s: %s", log_id, exc)
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Notification Persistence Helpers
 # ---------------------------------------------------------------------------

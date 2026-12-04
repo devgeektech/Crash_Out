@@ -120,7 +120,7 @@ def build_reference_bindings(
     if not parts:
         return "", [], {}
     return (
-        "Match reference images exactly (no redesign/outfit changes): "
+        "Match reference images exactly. Same clothes only — no jackets, shrugs, coats, hats, or new outfits: "
         + ", ".join(parts)
         + ".",
         ordered,
@@ -128,18 +128,84 @@ def build_reference_bindings(
     )
 
 
+_CLOTHING_RE = re.compile(
+    r"\b(jackets?|shrugs?|coats?|hoodies?|blazers?|cardigans?|scarves|hats?|new outfits?)\b",
+    re.IGNORECASE,
+)
+_BUSY_SET_RE = re.compile(
+    r"\b(crowd|crowds|posters?|billboards?|detailed|busy|mall|skyline|cityscape)\b",
+    re.IGNORECASE,
+)
+
+
+def _simplify_staging(text: str, limit: int, *, kind: str = "action") -> str:
+    """Drop clothing changes and swap busy-set language for a plain-room beat."""
+    raw = " ".join((text or "").split())
+    if not raw:
+        return ""
+    if _CLOTHING_RE.search(raw):
+        raw = "Simple close-up, outfit unchanged." if kind == "camera" else "Small gesture, outfit unchanged."
+    elif kind == "action" and _BUSY_SET_RE.search(raw):
+        raw = "They stay in the same plain room and react."
+    return _truncate(raw, limit)
+
+
+def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VIDU_PROMPT_MAX_CHARS) -> str:
+    """
+    Prepend wardrobe / simple-set / slow-pace / continuity lines when a stored
+    prompt was written before those rules. Trims a long Action block if needed
+    so dialogue is kept.
+    """
+    text = (prompt or "").strip()
+    if not text:
+        return text
+    if "simple flat cartoon background" in text.lower():
+        return text if len(text) <= max_chars else text[: max_chars - 1].rstrip() + "…"
+    try:
+        sid = int(scene_id or 1)
+    except (TypeError, ValueError):
+        sid = 1
+    if sid <= 1:
+        continuity = "Continuity: one plain location for the whole episode."
+    else:
+        continuity = "Continuity: same room, clothes, and light. Continue the previous clip. Do not change location."
+    header = (
+        "Set: simple flat cartoon background, one room, one or two props. No busy detail.\n"
+        "Wardrobe: exact reference outfits only. No jackets, shrugs, coats, or new clothes.\n"
+        "Pace: speak slowly and clearly, short pause between lines.\n"
+        f"{continuity}\n\n"
+    )
+    merged = header + text
+    if len(merged) <= max_chars:
+        return merged
+    trimmed = re.sub(
+        r"(?is)(\bAction:\s*).+?(?=\n\s*(?:Camera:|Dialogue:|SFX:|Native spoken))",
+        r"\1Simple action in the same plain room. ",
+        text,
+        count=1,
+    )
+    merged = header + trimmed
+    if len(merged) <= max_chars:
+        return merged
+    return merged[: max_chars - 1].rstrip() + "…"
+
+
 def prepare_api_prompt(
     scene_data: Dict[str, Any],
     cast: Sequence[str] | None = None,
     max_chars: int = VIDU_PROMPT_MAX_CHARS,
 ) -> str:
-    """Prompt text actually sent to Vidu — full editable prompt, unmodified."""
+    """Prompt text actually sent to Vidu — full editable prompt, with audit guardrails."""
+    from app.core.vidu_guardrails import apply_vidu_prompt_guardrails
+
     cast_ids = list(cast) if cast is not None else characters_in_scene(scene_data)
     source = (scene_data.get("source_prompt") or scene_data.get("vidu_prompt") or "").strip()
     if source:
-        # Send the complete prompt as edited — no CHARACTER strip / no prepend.
-        return source
-    return build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
+        raw = source
+    else:
+        raw = build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
+    # Always soften known Vidu AuditSubmitIllegal triggers before the API call.
+    return apply_vidu_prompt_guardrails(raw, max_chars=max_chars).cleaned
 
 
 _RESERVED_SPEAKER_TOKENS = frozenset(
@@ -604,9 +670,14 @@ def build_scene_prompt(
     image_index = {cid: i for i, cid in enumerate(ordered, start=1)}
 
     title = scene_data.get("title") or f"Scene {scene_data.get('scene_id', 1)}"
-    action = str(scene_data.get("scene_action") or "").strip()
-    camera = str(scene_data.get("camera_cue") or "").strip()
-    sfx = str(scene_data.get("sfx") or "").strip()
+    try:
+        scene_id = int(scene_data.get("scene_id") or 1)
+    except (TypeError, ValueError):
+        scene_id = 1
+    # Keep Vidu prompts simple: short staging, plain set, locked clothes.
+    action = _simplify_staging(str(scene_data.get("scene_action") or ""), 160, kind="action")
+    camera = _simplify_staging(str(scene_data.get("camera_cue") or ""), 110, kind="camera")
+    sfx = _truncate(str(scene_data.get("sfx") or "").strip(), 80)
     dialogue = scene_data.get("dialogue") or []
 
     dialogue_lines: List[str] = []
@@ -617,10 +688,14 @@ def build_scene_prompt(
         text = str(line.get("text", "")).strip()
         if not text:
             continue
-        cam = str(line.get("camera_cue") or "").strip()
-        act = str(line.get("action") or "").strip()
+        cam = _simplify_staging(str(line.get("camera_cue") or ""), 80, kind="camera")
+        act = _simplify_staging(str(line.get("action") or ""), 90, kind="action")
         vtag = str(line.get("voice_tag") or line.get("emotion") or "").strip()
-        turn_sfx = str(line.get("sfx") or "").strip()
+        if vtag and "slow" not in vtag.lower():
+            vtag = _truncate(f"slow clear, {vtag}", 70)
+        elif not vtag:
+            vtag = "slow clear delivery"
+        turn_sfx = _truncate(str(line.get("sfx") or "").strip(), 40)
 
         # Remove redundant character name prefix from action if present.
         if act and act.split()[0].lower() in (cid, name.lower()):
@@ -647,14 +722,30 @@ def build_scene_prompt(
             )
         )
 
+    if scene_id <= 1:
+        continuity = (
+            "Continuity: opening of one continuous episode. One simple location. "
+            "Later clips stay in this same room with the same clothes and lighting."
+        )
+    else:
+        continuity = (
+            f"Continuity: scene {scene_id} of one episode. Same room, clothes, and lighting as scene 1. "
+            "Start mid-action from the previous clip. Do not cut to a new place."
+        )
+
     def assemble(d_lines: List[str]) -> str:
         sections = []
         sections.append(f"{STYLE_SHORT}\nScene: {title}.")
         if bind_line:
             sections.append(bind_line)
+        sections.append(
+            "Set: simple flat cartoon background, one room, one or two props. No busy signs, crowds, or detailed scenery."
+        )
+        sections.append("Pace: speak slowly and clearly, with a short pause between lines.")
+        sections.append(continuity)
         if action:
             sections.append(f"Action: {action}")
-        cam_part = f"Camera: {camera}" if camera else "Camera: Dynamic 9:16 vertical framing."
+        cam_part = f"Camera: {camera}" if camera else "Camera: Simple 9:16 vertical framing in the same room."
         sections.append(f"{cam_part}\nNative spoken audio in video.")
         if d_lines:
             sections.append("Dialogue:\n" + "\n\n".join(d_lines))

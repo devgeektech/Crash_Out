@@ -663,6 +663,51 @@ def notify_critical_error(
     )
 
 
+def notify_low_vidu_credits(
+    remaining: int,
+    *,
+    threshold: int = 5000,
+    user_id: Optional[int] = None,
+) -> Optional[int]:
+    """Alert when Vidu account balance drops below the configured threshold."""
+    heading = f"Vidu credits low: {remaining:,} remaining"
+    message = (
+        f"Vidu account balance is {remaining:,} credits "
+        f"(below the {threshold:,} alert threshold). "
+        f"Top up credits to keep video generation running."
+    )
+    deep_link = "/credits"
+    full_url = build_full_deep_link(deep_link)
+    tg_html = (
+        f"🚨 <b>VIDU CREDITS LOW</b>\n\n"
+        f"Remaining: <b>{remaining:,}</b>\n"
+        f"Alert threshold: <b>{threshold:,}</b>\n\n"
+        f"Top up Vidu credits to avoid failed scene renders."
+    )
+    markup = {
+        "inline_keyboard": [
+            [{"text": "Open Credits page", "url": full_url}],
+            [{"text": "Open Settings (Vidu key)", "url": build_full_deep_link("/settings")}],
+        ]
+    }
+    return dispatch_push_notification(
+        category="error",
+        title=heading,
+        message=message,
+        deep_link=deep_link,
+        user_id=user_id,
+        metadata={
+            "task_name": "Vidu Account Credits",
+            "category": "Vidu Q4 Credits",
+            "remaining": int(remaining),
+            "threshold": int(threshold),
+            "event": "VIDU_LOW_CREDITS",
+        },
+        telegram_html=tg_html,
+        reply_markup=markup,
+    )
+
+
 def notify_episode_published(
     episode_id: str,
     title: str,

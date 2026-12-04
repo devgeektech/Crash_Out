@@ -16,8 +16,8 @@ EPISODE_DURATION_SEC = SCENE_DURATION_SEC * SCENE_COUNT  # 55s target
 MAX_VIDU_SOUNDS = 3
 
 STYLE_SHORT = (
-    "2D adult satirical cartoon series CRASH OUT, bold black outlines, flat cel-shading, "
-    "expressive suburban comedy, 9:16 vertical."
+    "2D satirical cartoon sitcom series CRASH OUT, bold black outlines, flat cel-shading, "
+    "simple backgrounds, expressive suburban comedy, 9:16 vertical."
 )
 
 CHARACTERS: Dict[str, Dict[str, Any]] = {

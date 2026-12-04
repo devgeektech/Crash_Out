@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import time
 from typing import Any, Dict, List, Optional
 
@@ -284,22 +283,32 @@ def update_character(char_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save_character_image(char_id: str, src_path: str, *, ext: str = ".png") -> str:
+    """Validate + store a Vidu-ready PNG portrait as characters/{id}_9x16.png."""
+    from app.studio.character_media import prepare_vidu_portrait_png
+
     cid = (char_id or "").lower()
     lib = load_library()
     chars = lib.setdefault("characters", {})
     if cid not in chars and cid not in CHAR_IDS:
         raise ValueError(f"Unknown character: {char_id}")
-    safe_ext = ext if ext.startswith(".") else f".{ext}"
-    if safe_ext.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
-        safe_ext = ".png"
-    dest_name = f"{cid}_9x16{safe_ext if safe_ext == '.png' else '.png'}"
+    safe_ext = (ext if ext.startswith(".") else f".{ext}").lower()
+    if safe_ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        raise ValueError("Unsupported image type — use PNG, JPEG, or WebP")
+
     # Always store as *_9x16.png for Vidu/mock path consistency.
     dest_name = f"{cid}_9x16.png"
     dest = os.path.join(CHARACTERS_DIR, dest_name)
-    shutil.copyfile(src_path, dest)
+    meta = prepare_vidu_portrait_png(src_path, dest)
+
     lib = load_library()
     entry = dict(lib["characters"].get(cid) or _seed_entry(cid))
     entry["image_file"] = dest_name
+    entry["image_meta"] = {
+        "width": meta.get("width"),
+        "height": meta.get("height"),
+        "aspect": meta.get("aspect"),
+        "note": meta.get("message") or "",
+    }
     entry["updated_at"] = time.time()
     lib["characters"][cid] = entry
     save_library(lib)
@@ -310,7 +319,12 @@ _AUDIO_EXTS = {".mp3", ".wav", ".ogg", ".m4a", ".webm", ".aac", ".mp4"}
 
 
 def save_character_audio(char_id: str, src_path: str, *, ext: str = ".mp3") -> str:
-    """Persist a voice reference sample for Vidu (characters/{id}_voice_sample.ext)."""
+    """
+    Persist a Vidu-ready voice sample as characters/{id}_voice_sample.mp3.
+    Always normalizes to mono MP3 ~8s (Vidu requires 3–12s).
+    """
+    from app.studio.character_media import normalize_voice_to_vidu_mp3
+
     cid = (char_id or "").lower()
     lib = load_library()
     chars = lib.setdefault("characters", {})
@@ -321,13 +335,15 @@ def save_character_audio(char_id: str, src_path: str, *, ext: str = ".mp3") -> s
         safe_ext = ".mp3"
     if safe_ext not in _AUDIO_EXTS:
         raise ValueError("Unsupported audio type — use mp3, wav, m4a, ogg, or webm")
-    dest_name = f"{cid}_voice_sample{safe_ext}"
+
+    dest_name = f"{cid}_voice_sample.mp3"
     dest = os.path.join(CHARACTERS_DIR, dest_name)
-    # Drop previous sample if extension changed.
+
     lib = load_library()
     entry = dict(lib["characters"].get(cid) or _seed_entry(cid))
     voice = dict(entry.get("voice") or {})
     old = str(voice.get("sample_file") or "").strip()
+    # Drop previous sample if extension/name changed (e.g. old .wav).
     if old and old != dest_name:
         old_path = os.path.join(CHARACTERS_DIR, old)
         if os.path.isfile(old_path):
@@ -335,8 +351,21 @@ def save_character_audio(char_id: str, src_path: str, *, ext: str = ".mp3") -> s
                 os.remove(old_path)
             except OSError:
                 pass
-    shutil.copyfile(src_path, dest)
+        # Also clear any runtime normalize cache next to old file.
+        root, _ = os.path.splitext(old_path)
+        for suffix in (".vidu8s.mp3", ".vidu3s.mp3"):
+            cached = root + suffix
+            if os.path.isfile(cached):
+                try:
+                    os.remove(cached)
+                except OSError:
+                    pass
+
+    meta = normalize_voice_to_vidu_mp3(src_path, dest)
     voice["sample_file"] = dest_name
+    voice["sample_duration_sec"] = meta.get("duration_sec")
+    voice["sample_source_duration_sec"] = meta.get("source_duration_sec")
+    voice["sample_note"] = meta.get("message") or ""
     entry["voice"] = voice
     entry["updated_at"] = time.time()
     lib["characters"][cid] = entry

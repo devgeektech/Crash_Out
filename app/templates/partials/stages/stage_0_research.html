@@ -1,6 +1,25 @@
 {% set R = research or {} %}
 {% set active = R.active_signal %}
-<section id="research-root" class="research-layout" data-research-root>
+<section
+    id="research-root"
+    class="research-layout{% if R.deferred %} research-layout-loading{% endif %}"
+    data-research-root
+    {% if R.deferred %}
+    hx-get="/ui/agent0/research?research=today&filter={{ R.filter_bucket or 'all' }}&partial=1"
+    hx-trigger="load"
+    hx-swap="outerHTML"
+    hx-indicator="#busy"
+    aria-busy="true"
+    {% endif %}
+>
+    {% if R.deferred %}
+    <div class="research-list-card">
+        <div class="research-list-head">
+            <h2 class="research-list-title">Loading today's viral topics…</h2>
+            <p class="research-list-meta muted">Preparing Trend Research board — this can take a few seconds on first load.</p>
+        </div>
+    </div>
+    {% else %}
     <div class="research-list-card">
         <div class="research-list-head">
             <div class="research-list-head-row">
@@ -352,6 +371,7 @@
         </div>
         {% endif %}
     </aside>
+    {% endif %}
 </section>
 {% if toast %}
 <div id="toast-oob" hx-swap-oob="true">{% include "partials/toast.html" %}</div>

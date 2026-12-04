@@ -1,0 +1,73 @@
+{% set card = card %}
+<article
+    id="scene-card-{{ card.scene_id }}"
+    class="scene-video-card {% if card.is_loading %}is-loading{% endif %} {% if card.is_failed %}is-failed{% endif %} {% if card.audit_failed %}is-audit-failed{% endif %}"
+    {% if card.is_loading %}
+    hx-get="/ui/video/scene-card/{{ card.scene_id }}"
+    hx-trigger="every 2s"
+    hx-swap="outerHTML"
+    {% endif %}
+>
+    <div class="scene-video-head">
+        <strong>Clip {{ card.scene_id }}</strong>
+        <div style="display: flex; align-items: center; gap: 0.35rem;">
+            <span class="badge" title="Scene credits used" style="background: rgba(255, 45, 138, 0.1); color: var(--brand); border-color: rgba(255, 45, 138, 0.25); font-weight: 600;">
+                {{ '%.0f'|format(card.credits|default(0.0)) }} cr
+            </span>
+            <span class="badge">{{ card.duration_sec }}s</span>
+        </div>
+    </div>
+
+    {% if card.is_loading %}
+    <div class="scene-video-loading" aria-live="polite" aria-busy="true">
+        <div class="scene-load-ring" style="--pct: {{ card.progress_pct|default(0) }};">
+            <strong>{{ card.progress_pct|default(0) }}%</strong>
+        </div>
+        <span class="scene-load-label">
+            {% if card.is_reconnecting %}
+            Reconnecting to Vidu… ({{ card.resume_attempts }})
+            {% elif card.job_status == 'waiting' %}
+            Queued…
+            {% else %}
+            Rendering…
+            {% endif %}
+        </span>
+    </div>
+    {% elif card.is_failed %}
+    <div class="scene-video-placeholder scene-video-failed {% if card.audit_failed %}scene-video-audit{% endif %}">
+        <span class="scene-fail-title">{{ card.failure_label or 'Render failed' }}</span>
+        <span class="scene-fail-detail">
+            {{ (card.job_error or 'Unknown error')[:220] }}
+        </span>
+    </div>
+    {% elif card.has_video and card.playable_url %}
+    <div class="scene-video-frame">
+        <video
+            class="scene-video"
+            controls
+            playsinline
+            preload="metadata"
+            src="{{ card.playable_url }}"
+        ></video>
+    </div>
+    {% else %}
+    <div class="scene-video-placeholder">
+        <span>{{ card.time_range or ('Clip ' ~ card.scene_id) }}</span>
+        <span class="muted">Not rendered</span>
+    </div>
+    {% endif %}
+
+    <button
+        class="btn btn-ghost btn-sm"
+        type="button"
+        {% if card.is_loading %}
+        disabled
+        {% else %}
+        hx-get="/ui/stage/2?scene={{ card.scene_id }}&focus=vidu"
+        hx-target="#workspace"
+        hx-swap="outerHTML"
+        hx-push-url="/studio?stage=2&scene={{ card.scene_id }}&focus=vidu"
+        hx-indicator="#busy"
+        {% endif %}
+    >{% if card.is_loading %}Rendering…{% elif card.has_video %}Regenerate{% elif card.is_failed %}Retry{% else %}Edit script{% endif %}</button>
+</article>

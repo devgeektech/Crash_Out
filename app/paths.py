@@ -11,12 +11,17 @@ from urllib.parse import quote, unquote
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUTPUT_DIR = os.path.join(PROJECT_ROOT, "outputs")
 EPISODES_DIR = os.path.join(OUTPUT_DIR, "episodes")
+# Episode-wise plain-text archives (pitches, scripts, AI prompts) — gitignored via temp/.
+TEMP_DIR = os.path.join(PROJECT_ROOT, "temp")
+TEMP_EPISODES_DIR = os.path.join(TEMP_DIR, "episodes")
 # Shared character reference art — outside outputs/ (not episode media).
 CHARACTERS_DIR = os.path.join(PROJECT_ROOT, "characters")
 # Optional reusable intro/outro bumpers for final assembly.
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(EPISODES_DIR, exist_ok=True)
+os.makedirs(TEMP_DIR, exist_ok=True)
+os.makedirs(TEMP_EPISODES_DIR, exist_ok=True)
 os.makedirs(CHARACTERS_DIR, exist_ok=True)
 os.makedirs(ASSETS_DIR, exist_ok=True)
 

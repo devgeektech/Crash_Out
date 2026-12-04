@@ -84,7 +84,7 @@
                     {% endif %}
                     {% if sc.scene_action %}
                     <div style="font-size: 0.92rem; line-height: 1.5; color: var(--text); margin-bottom: 0.4rem;">
-                        <strong style="color: var(--brand); font-weight: 700;">🎬 Action Blocking:</strong> {{ sc.scene_action }}
+                        <strong style="color: var(--brand); font-weight: 700;">Action Blocking:</strong> {{ sc.scene_action }}
                     </div>
                     {% endif %}
                     <div style="display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.82rem; color: var(--muted);">
@@ -133,7 +133,7 @@
 
                 <details class="vidu-prompt-accordion" style="margin-bottom: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);" {% if not sc.dialogue %}open{% endif %}>
                     <summary style="padding: 0.65rem 0.9rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; color: var(--text); display: flex; align-items: center; justify-content: space-between; background: var(--surface-2); border-radius: var(--radius-sm);">
-                        <span>⚡ Vidu Q4 Video Prompt & Reference Tags</span>
+                        <span>Vidu Q4 Video Prompt &amp; Reference Tags</span>
                         <span class="muted" style="font-size: 0.75rem; font-weight: 400;">(Raw prompt)</span>
                     </summary>
                     <div style="padding: 0.85rem;">
@@ -231,7 +231,16 @@
             <div class="master-merged-wrapper">
                 <div class="master-merged-player-box">
                     {% if master_video.has_video and master_video.playable_url %}
-                    <video id="main-video-player" controls playsinline loop preload="metadata" src="{{ master_video.playable_url }}"></video>
+                    <div class="scene-video-frame">
+                        <video
+                            id="main-video-player"
+                            class="scene-video"
+                            controls
+                            playsinline
+                            preload="metadata"
+                            src="{{ master_video.playable_url }}"
+                        ></video>
+                    </div>
                     {% else %}
                     <div class="scene-video-placeholder tall">No master video on file</div>
                     {% endif %}
