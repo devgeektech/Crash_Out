@@ -15,10 +15,34 @@ SCENE_COUNT = 5
 EPISODE_DURATION_SEC = SCENE_DURATION_SEC * SCENE_COUNT  # 55s target
 MAX_VIDU_SOUNDS = 3
 
-STYLE_SHORT = (
-    "2D satirical cartoon sitcom series CRASH OUT, bold black outlines, flat cel-shading, "
-    "simple backgrounds, expressive suburban comedy, 9:16 vertical."
+# Canonical look for every generated asset: refs, props, screens, backgrounds, Vidu frames.
+# Keep compact — STYLE_SHORT is prepended to every Vidu clip and must leave room for Dialogue.
+CARTOON_STYLE_LOCK = (
+    "Stylized 2D/3D cartoon / cel-shaded only — bold outlines, flat color, sitcom faces; "
+    "never photoreal, live-action, or realistic refs."
 )
+
+STYLE_SHORT = (
+    f"{CARTOON_STYLE_LOCK} "
+    "CRASH OUT 9:16 sitcom. No on-screen text. Screens = blank cartoon glow/icons only. "
+    "Exactly two hands and two eyes per character (one pupil per eye — never four pupils)."
+)
+
+
+def ensure_cartoon_visual_prompt(text: str) -> str:
+    """Prefix character/portrait prompts so generators never drift into photoreal."""
+    raw = (text or "").strip()
+    lower = raw.lower()
+    if "stylized 2d/3d cartoon" in lower or "cel-shaded" in lower or "cel shading" in lower:
+        if "never photoreal" in lower or "no photoreal" in lower:
+            return raw
+    prefix = (
+        "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, "
+        "never photoreal or live-action. "
+    )
+    if not raw:
+        return prefix.strip()
+    return f"{prefix}{raw}"
 
 CHARACTERS: Dict[str, Dict[str, Any]] = {
     "gary": {
@@ -35,9 +59,10 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "navy polo tucked into khaki pants, brown belt/shoes, glowing phone + cyan smartwatch, stressed."
         ),
         "visual_prompt": (
-            "2D adult satirical animation. Gary, 44, pear-shaped dad build, receding light-brown hair, "
-            "wide circular eyes with heavy dark bags, shocked open mouth. Navy short-sleeve polo tucked into "
-            "khaki trousers, brown belt, dark brown loafers. Holds glowing smartphone; cyan-glow smartwatch on wrist."
+            "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
+            "Gary, pear-shaped dad build, receding light-brown hair, wide circular eyes with heavy dark bags, "
+            "shocked open mouth. Navy short-sleeve polo tucked into khaki trousers, brown belt, dark brown loafers. "
+            "Holds glowing smartphone; cyan-glow smartwatch on wrist."
         ),
         "psychological_profile": (
             "Wants to be an enlightened gentle parent who broke generational trauma, but under pressure "
@@ -79,9 +104,10 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "white sneakers, giant light-green Stanley tumbler with straw."
         ),
         "visual_prompt": (
-            "2D adult satirical animation. Linda, 42, slim athletic build, shoulder-length wavy honey-blonde hair, "
-            "large eyes with tired lines, wide toothy smile, white stud earrings. Matching mauve-pink sports bra and "
-            "high-waisted leggings, white sneakers. Holds oversized light-green Stanley tumbler with straw."
+            "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
+            "Linda, slim athletic build, shoulder-length wavy honey-blonde hair, large eyes with tired lines, "
+            "wide toothy smile, white stud earrings. Matching mauve-pink sports bra and high-waisted leggings, "
+            "white sneakers. Holds oversized light-green Stanley tumbler with straw."
         ),
         "psychological_profile": (
             "Preaches clean living and high vibration while secretly bingeing junk food and wine. "
@@ -122,9 +148,10 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "wired white earbuds, hands in kangaroo pocket, black sweatpants, black-and-white sneakers, deadpan."
         ),
         "visual_prompt": (
-            "2D adult satirical animation. Chris, 15, slim teen, hood up on oversized charcoal hoodie, messy brown hair, "
-            "heavy-lidded circular eyes, flat mouth. White wired earbuds, hands in front pocket, baggy black sweatpants, "
-            "black-and-white sneakers. Completely deadpan."
+            "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
+            "Chris, slim teen, hood up on oversized charcoal hoodie, messy brown hair, heavy-lidded circular eyes, "
+            "flat mouth. White wired earbuds, hands in front pocket, baggy black sweatpants, black-and-white sneakers. "
+            "Completely deadpan."
         ),
         "psychological_profile": (
             "Anti-work apocalyptic about civilization yet dependent on dad's salary and wifi. "
@@ -163,9 +190,11 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "(purple/green/teal/pink), black joggers, rainbow charm Crocs, phone with glowing ring light."
         ),
         "visual_prompt": (
-            "2D adult satirical animation. Chloe, 11, brown middle-part pigtails with orange-pink tips, large eyes, "
-            "mischievous smirk. Color-block zip hoodie (purple/green/teal/pink/red), white tee, black joggers, "
-            "rainbow Crocs with charms. Holds smartphone with circular glowing ring light."
+            "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
+            "Chloe, brown middle-part pigtails with orange-pink tips, mischievous smirk. "
+            "Exactly two large eyes with one solid black pupil each (never double pupils / four pupils), no glasses. "
+            "Color-block zip hoodie (purple/green/teal/pink/red), white tee, black joggers, rainbow Crocs with charms. "
+            "Holds smartphone with circular glowing ring light; phone screen is blank cartoon glow only."
         ),
         "psychological_profile": (
             "Cutthroat 45-year-old talent-manager instincts in an 11-year-old body. Family meltdowns are raw IP "

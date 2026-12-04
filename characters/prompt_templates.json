@@ -15,7 +15,7 @@
       "name": "Driveway Optics Crisis",
       "scene_type": "driveway",
       "camera": "9:16, wide driveway then close on Linda's Stanley / Gary's face flush",
-      "scene_instructions": "Suburban driveway / HOA sightline. Status anxiety and neighbor optics. Keep character looks locked to refs.",
+      "scene_instructions": "Suburban driveway / HOA sightline. Status anxiety and neighbor optics. Keep character looks locked to refs. No text overlays.",
       "dialogue_hint": "Linda optics panic; Gary tariff rant; kids rate engagement."
     },
     {
@@ -23,7 +23,7 @@
       "name": "Continuity Cut (from prior frame)",
       "scene_type": "continuity",
       "camera": "Match previous clip final frame; continue action without redesign",
-      "scene_instructions": "Continue DIRECTLY from previous clip final frame. Identical kitchen layout, outfits, faces. No extras.",
+      "scene_instructions": "Continue DIRECTLY from previous clip final frame. Identical kitchen layout, outfits, faces. No extras. No text overlays.",
       "dialogue_hint": "Pick up mid-argument; escalate."
     }
   ]

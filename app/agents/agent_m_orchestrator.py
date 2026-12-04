@@ -1569,6 +1569,10 @@ class AgentMOrchestrator:
                         new_script = scriptwriter_agent.generate_script(concept, episode_id=ep_id)
                         if target_ep:
                             target_ep.script = new_script
+                            if new_script.get("qa_ratings"):
+                                checklists = dict(target_ep.qa_checklists or {})
+                                checklists["script_ratings"] = new_script["qa_ratings"]
+                                target_ep.qa_checklists = checklists
                             state_manager.save()
                         log_system_incident(
                             event_type="INCIDENT_RESOLVED",

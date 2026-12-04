@@ -35,7 +35,7 @@
                 hx-swap="innerHTML"
             >
                 <!-- Vidu Q4 Video Prompt & Character References (Moved Above) -->
-                <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
+                <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
                     <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm) var(--radius-sm) 0 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
                         <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">Vidu Q4 Video Prompt &amp; Character References</span>
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -110,9 +110,9 @@
                 </div>
 
                 <!-- Clip Section: Heading, Scene Action & Screenplay Dialogues (Moved Below) -->
-                <div class="script-scene-meta script-edit-meta" style="margin-bottom: 0.85rem;">
+                <div class="script-scene-meta script-edit-meta">
                     <div class="script-edit-heading">
-                        <h2 class="script-scene-title" style="font-size: 1.25rem; font-weight: 700; margin: 0;">Dialogue Review</h2>
+                        <h2 class="script-scene-title" style="font-size: 1.15rem; font-weight: 700; margin: 0;">Dialogue Review</h2>
                     </div>
                     {% if clip_ready and ep.current_gateway and ep.current_gateway|int >= 3 %}
                     <div class="script-save-status">
@@ -120,9 +120,18 @@
                     </div>
                     {% endif %}
                 </div>
+                {% if clip_ready and active_script_clip_url %}
+                <div class="script-clip-preview" style="margin: 0 0 1rem; max-width: 220px;">
+                    <div class="scene-video-frame" style="border-radius: 8px;">
+                        <video class="scene-video" controls playsinline webkit-playsinline preload="metadata">
+                            <source src="{{ active_script_clip_url }}#t=0.1" type="video/mp4">
+                        </video>
+                    </div>
+                </div>
+                {% endif %}
 
                 {% if active_script_scene.scene_action or active_script_scene.camera_cue or active_script_scene.location %}
-                <div class="scene-direction-card" style="margin-bottom: 1rem; padding: 0.85rem 1rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                <div class="scene-direction-card" style="margin-bottom: 0.75rem; padding: 0.7rem 0.85rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">
                     {% if active_script_scene.location %}
                     <div style="font-size: 0.8rem; font-weight: 700; color: var(--muted); margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.04em;">
                         📍 {{ active_script_scene.location }}
@@ -159,7 +168,7 @@
                             </div>
                         </div>
                         <div style="flex: 1; min-width: 0;">
-                            <div class="dialogue-meta" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.35rem; flex-wrap: wrap;">
+                            <div class="dialogue-meta" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.35rem; flex-wrap: wrap; gap: 0.35rem;">
                                 <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                                     <strong class="dialogue-char-name" style="font-weight: 700; font-size: 0.98rem; text-transform: uppercase; letter-spacing: 0.03em; color: {% if cid == 'gary' %}#1e3a8a{% elif cid == 'linda' %}#db2777{% elif cid == 'chris' %}#374151{% elif cid == 'chloe' %}#0d9488{% else %}var(--brand){% endif %};">
                                         {{ (line.character or 'Character')|upper }}
@@ -170,7 +179,9 @@
                                     </span>
                                     {% endif %}
                                 </div>
-                                <span style="font-size: 0.72rem; color: var(--muted); font-weight: 500;">Turn #{{ loop.index }}</span>
+                                <span class="dialogue-timing" style="font-size: 0.72rem; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap;" title="Clip-local timing">
+                                    Turn #{{ loop.index }}{% if line.time_start is defined and line.time_end is defined %} · {{ '%.1f'|format(line.time_start|float) }}s–{{ '%.1f'|format(line.time_end|float) }}s{% endif %}
+                                </span>
                             </div>
 
                             <!-- Spoken Dialogue Line -->

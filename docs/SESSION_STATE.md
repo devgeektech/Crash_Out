@@ -7,6 +7,283 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Dialogue Review meta cleanup
+
+- Removed `time_range · Ns · Lead` subtitle under Dialogue Review; tightened panel/meta margins around that heading.
+
+Files: `app/templates/partials/script_scene_block.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Fix over-strict Safety QA scoring
+
+- Safety rubric now matches Agent 1’s real audit list only; stops false penalties for ordinary words / voice tags. Confirmed scores are live OpenAI values scored right after script QA pass.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Drop JSON structure QA tag
+
+- Removed `json_structure` from the OpenAI scorecard and Stage 2 tag row (also hidden for older stored ratings).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`
+
+### 2026-12-04 — Script QA ratings: live OpenAI only
+
+- Removed heuristic/static rating fallbacks. Tags render only when `script.qa_ratings` comes from OpenAI; incomplete/failed scoring omits the tag row.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`
+
+### 2026-12-04 — Overall readiness tag accent
+
+- Overall production readiness uses a soft green pill (`#d9ebe0` / `#1f4a35`) so it stands apart from the flat mauve QA tags.
+
+Files: `app/static/css/app.css`
+
+### 2026-12-04 — Script QA ratings: darker tags + OpenAI scoring
+
+- Darkened rating tag text (`#2a1f28` / `#140e16`) for readability.
+- After Agent 1 script QA pass, OpenAI scores 8 production dimensions; result stored on `script.qa_ratings` (+ `qa_checklists.script_ratings`). Heuristic fallback if scoring fails.
+- Stage 2 title card renders live `qa_ratings.areas` (static fallback only for older scripts).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`, `app/ui.py`, `app/main.py`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-04 — Scriptwriter QA rating tag colors
+
+- Softened QA tags to muted mauve/taupe pills instead of bright info/ok badges.
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Scriptwriter QA ratings as tags
+
+- Replaced the Area/Rating table with wrapped badge tags (`Area score/10`) under the merch title row (still static placeholders).
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Scriptwriter merch title card + static QA ratings
+
+- Title row: pencil left of title, then title, then `Merch punchline/Title` badge.
+- Removed Gateway 5 apparel mockup helper text.
+- Added static script QA ratings (placeholder until real scores are wired).
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Agent 1 prompt: merch-hook audit exception + dialogue schema
+
+- Added merch-hook exemption from audit-trip words (exact phrase only).
+- Banned real brand names/logos; tightened Scene 4 “earned reversal”; dialogue 7–10 words (max 12).
+- JSON examples now show dialogue as arrays of line objects for every scene.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Agent 1 episodic structure + ~2k-token prompt trim
+
+- Replaced Scene 1–5 beat sheet with clearer Hook / Escalation / Crack / Reversal / Climax language.
+- Added GLOBAL STORY RULES block (cause-effect, visual-first, no ad-hook, no on-screen text).
+- Compressed locks, dialogue caps, self-check, and JSON schema toward ~2000 tokens; trimmed roster fields; dropped ages from roster lines.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Episode Set lock bible for Vidu background continuity
+
+Problem: soft Continuity lines do nothing because each clip is an independent Vidu job.
+Characters stay stable via reference images; backgrounds needed a repeated technical set bible.
+
+Change:
+- Agent 1 emits episode-level `set_lock` (architecture/materials/colors/light/props).
+- Same `set_lock` stamped onto every scene and injected as `Set lock:` in every Vidu prompt.
+- Soft Continuity replaced with short Set rule; `prepare_api_prompt` upgrades older prompts.
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/studio/worker.py`
+
+### 2026-12-04 — Queue status: Video Review vs still generating
+
+- `_format_queue_status` no longer shows "Waiting for Video Generation" when clips/master are ready (`production_status=review` / merged).
+- Ready episodes now show "Waiting for Video Review".
+
+Files: `app/ui.py`
+
+### 2026-12-04 — Fix unplayable clips (foreign MOCK contamination)
+
+Root cause:
+- `ep_1796373556` Animation stage mixed real Scene 1 with MOCK scenes 2–5 from `ep_1796118007`, then merged them. Browser showed "Clip file found but browser could not play it" / placeholder cards.
+
+Fixes:
+- `sanitize_foreign_scene_media` + ownership checks in merge/auto-merge/playable URL resolution.
+- Browser-safe H.264 remux after Vidu download / caption burn (refuses to shrink duration).
+- Re-rendered scenes 2–5 via Vidu, resumed Scene 1 download, remastered `merged_60s.mp4`.
+- Safer `<video>` error handling (no false broken state from `#t=0.1`).
+
+Files: `app/paths.py`, `app/studio/generation.py`, `app/studio/worker.py`, `app/ui.py`, `app/main.py`, `app/media/browser_mp4.py`, `app/media/captions.py`, `app/engines/vidu_engine.py`, `app/templates/partials/scene_video_card.html`, `app/templates/partials/stages/stage_3.html`
+
+### 2026-12-04 — Restore Dialogue Review clip timing
+
+Completed:
+- Dialogue Review again shows scene `time_range` + duration under the heading.
+- `_script_scene_bundle` stamps clip-local `time_start`/`time_end` onto scene dialogue (from flat `dialogue_lines`).
+- Each dialogue card shows turn timing (`0.0s–3.7s`).
+
+Files: `app/templates/partials/script_scene_block.html`, `app/ui.py`
+
+### 2026-12-04 — Chloe 4-pupils ref fix + Crash Out video playback sync
+
+Completed:
+- Root cause of Chloe “4 pupils”: the Vidu reference PNG (`characters/chloe_9x16.png`) itself had double pupils; rebuilt eyes to one pupil/eye and mirrored to static branding asset. Prompt locks now require exactly 2 eyes / 1 pupil each.
+- UI playback: `set_production_status(..., "review")` was silently mapped back to `generating` (review missing from `PRODUCTION_STATUSES`). Added real `review` status; `_sync_ready_episode_playback_state` promotes when local clips+master exist. Video players use `<source type="video/mp4">` + `#t=0.1`, broken-file overlay, responsive clip grid, Script stage preview.
+
+Files: `characters/chloe_9x16.png`, `app/static/assets/characters/chloe.png`, `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/ui.py`, `app/studio/generation.py`, `app/state.py`, `app/templates/partials/scene_video_card.html`, `app/templates/partials/stages/stage_3.html`, `app/templates/partials/script_scene_block.html`, `app/static/css/app.css`, `app/studio/worker.py`
+
+### 2026-12-04 — Validate Vidu 2000-char prompt cap end-to-end
+
+Completed:
+- Confirmed `VIDU_PROMPT_MAX_CHARS = 2000` and `ViduEngine.prompt_max_chars = 2000`.
+- Scanned 73 stored scenes: all `vidu_prompt` / rebuilds ≤ 2000; ep_1796371197 scenes 1545–1989 with Dialogue present.
+- Fixed `apply_simplicity_lock` so it recognizes the new compact Set/Locks language and no longer re-prepends the legacy header (that was bloating to 2000 and cutting the last spoken line at send time).
+- Agent 1 now `assert_prompt_budget` on every generated scene prompt.
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Fix Vidu prompts dropping dialogue (dead air / weak clips)
+
+Root cause on `ep_1796371197`:
+- Cartoon/style/prop/anatomy locks + reference binding duplicated `CARTOON_STYLE_LOCK` until prompts hit 2000 chars.
+- `build_scene_prompt` then **popped all Dialogue lines** and hard-truncated mid-Camera — Vidu got no spoken lines (huge dead air), weak static framing, and vague set language.
+
+Completed:
+- Compacted `STYLE_SHORT` / bindings; single short Locks block; Dialogue assembled before Action/Camera and never dropped to fit budget.
+- Locked-set `location` carried into Set/Continuity; auto-append slow push-in when camera cues lack a move verb.
+- `prepare_api_prompt` rebuilds when a stored prompt is missing `Dialogue:` but structured lines exist.
+- Agent 1: fill ~11s with ~3 clear lines (8–12 words), require camera move verbs, same locked location every scene.
+- Repaired stored prompts on `ep_1796371197` (re-render scenes to pick up audio/motion).
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, episode.json for ep_1796371197
+
+### 2026-12-04 — Sidebar Available Credits: stop showing Used on home
+
+Completed:
+- Home first paint no longer puts episode “Used” credits in the Available hero (was reading as `1727 used` / Balance unavailable until a page switch).
+- Panel always shows Available (live number, `…` while loading, or `—` while retrying) with Used only in the subtitle.
+- HTMX keeps polling `/ui/shell/credits-panel` until a real Vidu balance lands; failed fetches use a short 5s retry TTL instead of sticky 45s errors.
+- CSS keeps the unit label from overlapping the number.
+
+Files: `app/templates/partials/sidebar_credits_panel.html`, `app/ui.py`, `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-04 — Episode Pitch modal: show full card copy
+
+Completed:
+- Removed `line-clamp` / ellipsis truncation on Episode Potential, Comedy Angle, Character Involvement, and Possible Storyline in the research pitch modal so full text is visible (body still scrolls).
+- Raised modal panel max-height slightly for longer pitches.
+
+Files: `app/static/css/app.css`
+
+### 2026-12-04 — Trend Research card gradient (light → dark)
+
+Completed:
+- Flipped `.stage-agent0` background to a soft light→dark vertical wash (`#f8f4f6` → `#e8e0e6`) so it no longer reads as dark-pink-to-light or as white / hot-pink page bleed.
+
+Files: `app/static/css/app.css`
+
+### 2026-12-04 — Global cartoon-only asset lock (refs, images, screens)
+
+Completed:
+- Added canonical `CARTOON_STYLE_LOCK` + `ensure_cartoon_visual_prompt()` so every character visual prompt / portrait description is forced into stylized 2D/3D cartoon (never photoreal).
+- Character create/update, seed visual prompts, Vidu reference binding line, Characters UI copy, and portrait-upload notes now require cartoon refs only.
+- Agent 1 / guardrails / prompt library restated: characters, props, backgrounds, screens, and references must all stay cartoon/cel-shaded.
+
+Files: `app/core/personas.py`, `app/studio/characters.py`, `app/core/prompts.py`, `app/studio/character_media.py`, `app/templates/characters.html`, `app/agents/agent_1_scriptwriter.py`, `app/core/vidu_guardrails.py`, `app/studio/prompt_library.py`
+
+### 2026-12-04 — Anti-artifact Vidu locks (phone screens, extra hands, glasses)
+
+Analysis (`ep_1796301500` scene 1): script asked for “phone plays dramatic flood footage” → photoreal palm-tree image on phone; also extra/floating hands. Glasses/pupil-on-lens risk noted for future clips.
+
+Hardened for all new episodes:
+- Agent 1: phone/screen lock (blank cartoon glow only), anatomy lock (exactly 2 hands), glasses lock.
+- Every Vidu scene prompt: Prop lock + Anatomy lock; Action lines sanitized if they request footage/photos on screens.
+- Simplicity lock / STYLE_SHORT / guardrails updated so older stored prompts get the same bans on send.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/vidu_guardrails.py`
+
+### 2026-12-04 — Fix missing kinetic captions on single-scene clips
+
+Root cause:
+- Captions burned only on some paths; existing completed single clips kept `kinetic_captions` unset and stayed uncaptioned.
+
+Fix:
+- `ensure_scene_captions` central helper (dialogue_lines or scene dialogue fallback).
+- Worker burns via captions module (no `app.main` import).
+- Opening Animation & Rendering backfills captions onto any on-disk scene clip still missing them.
+
+Files: `app/media/captions.py`, `app/media/__init__.py`, `app/main.py`, `app/studio/worker.py`, `app/ui.py`
+
+### 2026-12-04 — Unlock A2 (Video) after single-scene generate
+
+Root cause:
+- Stepper + `_resolve_viewing_stage` locked stage 3 strictly to `current_gateway`, so A2 stayed grey and unclickable after single-clip generate from A1 (or if gateway lag/clamp bounced the user back to Script).
+
+Fix:
+- `_unlock_video_stage` advances gateway/status and persists before enqueue.
+- `_video_pipeline_unlocked` / `ui_gateway` also unlock A2 when generating jobs, scene videos, or `SCRIPT_APPROVED` / generating status exist.
+- Single-clip generate pushes `/studio?stage=3` and opens Animation & Rendering.
+
+Files: `app/ui.py`, `app/templates/partials/workspace.html`
+
+### 2026-12-04 — Fix Gate 2 status when script already exists
+
+Root cause:
+- `_format_queue_status` returned “Waiting for Scriptwriting” for every `gw==2` / `scripting` episode, even when scenes were already on screen.
+
+Fix:
+- If Gate 2 and `ep.script` has scenes/dialogue → **Waiting for Script Approval**.
+- Only use **Waiting for Scriptwriting** when the script is still missing.
+
+Files: `app/ui.py`
+
+### 2026-12-04 — Prompt lock: stylized 2D/3D cartoon only (no realistic humans)
+
+Completed:
+- `STYLE_SHORT`, scene prompt builder, simplicity lock, Agent 1 LOOK rules, Vidu guardrails, and prompt-library templates now hard-ban photoreal / live-action / realistic human faces-skin; keep stylized 2D/3D cartoon matching reference art.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/vidu_guardrails.py`, `app/studio/prompt_library.py`
+
+### 2026-12-04 — Live Vidu resolution confirmed 540p
+
+Verified on `54.166.201.137` `/var/www/Crash_Out`:
+- `.env` `VIDU_RESOLUTION=540p`
+- Running `crashout.service` process environ `VIDU_RESOLUTION=540p`
+- `config.vidu_resolution` / `ViduEngine.resolution` = `540p`
+- No change needed; README example aligned to `540p`.
+
+### 2026-12-04 — Fix Video stage greyed out after single-clip generate
+
+Root cause:
+- “Generate scene” from Scriptwriter queued the clip and opened stage 3, but left `current_gateway` at 2, so the Animation stepper chip stayed `is-disabled` / grey.
+
+Fix:
+- Advance `current_gateway` to 3 (and set `SCRIPT_APPROVED` when still on Gate 2) on single-clip queue from Scriptwriter and from Video regenerate.
+- Stepper: never lock the stage the user is currently viewing (unless it is a disabled/soon stage).
+
+Files: `app/ui.py`, `app/templates/partials/workspace.html`
+
+### 2026-12-04 — Scriptwriter panel: ~11s clips copy
+
+Completed:
+- Gate 2 panel desc now says “~11s clips (~55s total)” (matches `SCENE_DURATION_SEC=11`).
+
+Files: `app/templates/partials/stages/stage_2.html`
+
+### 2026-12-04 — Kinetic captions on scene clips + master
+
+Completed:
+- Agent 1 / Vidu prompts: hard ban on readable on-screen text (captions, signs, labels, slogans, title cards). Merch hook is spoken, not drawn; Scene 5 ends on a visual punchline, not a text gag.
+- `build_scene_prompt`, `apply_simplicity_lock`, `STYLE_SHORT`, and Vidu guardrail system instructions all require no baked-in lettering (Vidu lags / garbles text).
+- New `app/media/captions.py`: builds kinetic ASS from Agent 1 `dialogue_lines` (pop-in bounce + speaker tint). **Vidu has no role** — burn-in is local FFmpeg only.
+- Captions burn onto each `scene_N.mp4` after generation (API + worker); master inherits via concat (no second burn). Legacy uncaptioned clips get captioned before rematch merge; master-only burn is the last fallback.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/media/captions.py`, `app/media/__init__.py`, `app/main.py`, `app/studio/worker.py`, `app/studio/prompt_library.py`, `characters/prompt_templates.json`
+
+### 2026-12-04 — Live pull master (`54.166.201.137`) → `29b6909`
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `c586238` → `29b6909` (env example, Admin API 429 fix, render-all concurrency=5).
+- Restarted `crashout.service` (`active`); `/login` HTTP 200.
+
 ### 2026-12-04 — Align API render-all concurrency with worker (5)
 
 Completed:

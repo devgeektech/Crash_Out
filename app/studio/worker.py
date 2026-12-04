@@ -143,6 +143,13 @@ def _maybe_merge_when_ready(ep) -> None:
     if not needed:
         return
 
+    from app.paths import media_belongs_to_episode
+    from app.studio.generation import sanitize_foreign_scene_media
+
+    scrub = sanitize_foreign_scene_media(ep)
+    if scrub.get("changed"):
+        state_manager.save_episode(ep.id)
+
     folder = getattr(ep, "output_folder", None)
     title = getattr(ep, "title", None)
     ready: set[int] = set()
@@ -150,10 +157,14 @@ def _maybe_merge_when_ready(ep) -> None:
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
         )
-        if path and os.path.isfile(path):
+        if (
+            path
+            and os.path.isfile(path)
+            and media_belongs_to_episode(path, episode_id=ep.id, folder_name=folder)
+        ):
             ready.add(sid)
             continue
-        # Fall back to recorded local_path when candidates miss a relocated file.
+        # Fall back to recorded local_path only when it lives in THIS episode folder.
         for v in ep.scene_videos or []:
             try:
                 if int(v.get("scene_id") or 0) != sid:
@@ -161,7 +172,12 @@ def _maybe_merge_when_ready(ep) -> None:
             except (TypeError, ValueError):
                 continue
             lp = v.get("local_path") or ""
-            if lp and os.path.isfile(lp) and os.path.getsize(lp) > 1000:
+            if (
+                lp
+                and os.path.isfile(lp)
+                and os.path.getsize(lp) > 1000
+                and media_belongs_to_episode(lp, episode_id=ep.id, folder_name=folder)
+            ):
                 ready.add(sid)
             break
 
@@ -276,6 +292,18 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
         set_production_status(ep, "generating")
         state_manager.save_episode(ep_id)
         target = dict(target)
+        # Stamp episode Set bible onto this clip so Vidu gets the same technical set.
+        script = ep.script if isinstance(ep.script, dict) else {}
+        ep_set_lock = str(script.get("set_lock") or "").strip()
+        ep_location = str(script.get("location") or target.get("location") or "").strip()
+        if ep_set_lock and not str(target.get("set_lock") or "").strip():
+            target["set_lock"] = ep_set_lock
+        if ep_location and not str(target.get("location") or "").strip():
+            target["location"] = ep_location
+        if not str(target.get("set_lock") or "").strip() and ep_location:
+            from app.core.prompts import normalize_set_lock
+
+            target["set_lock"] = normalize_set_lock("", location=ep_location)
 
     orchestrator.log(
         ep_id,
@@ -424,6 +452,44 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                         j["vidu_task_id"] = str(res.job_id)
                     j["vidu_credits"] = credits_used
                     break
+            # Kinetic captions: local FFmpeg from Agent 1 dialogue — Vidu not involved.
+            try:
+                from app.media.captions import ensure_scene_captions
+
+                if res.local_path:
+                    for sc_info in ep.scene_videos or []:
+                        try:
+                            if int(sc_info.get("scene_id") or 0) == int(scene_id):
+                                sc_info["kinetic_captions"] = False
+                                break
+                        except (TypeError, ValueError):
+                            continue
+                    cap = ensure_scene_captions(ep, scene_id, res.local_path)
+                    if cap.get("success") and not cap.get("skipped"):
+                        for sc_info in ep.scene_videos or []:
+                            try:
+                                if int(sc_info.get("scene_id") or 0) == int(scene_id):
+                                    sc_info["kinetic_captions"] = True
+                                    break
+                            except (TypeError, ValueError):
+                                continue
+                        orchestrator.log(
+                            ep_id,
+                            f"Scene {scene_id} kinetic captions: "
+                            f"{cap.get('lines_captioned')} lines ({cap.get('latency_sec')}s)",
+                        )
+                    elif not cap.get("success"):
+                        orchestrator.log(
+                            ep_id,
+                            f"Scene {scene_id} captions skipped (raw clip kept): "
+                            f"{cap.get('error') or cap.get('reason')}",
+                        )
+            except Exception as cap_exc:
+                orchestrator.log(
+                    ep_id,
+                    f"Scene {scene_id} captions skipped (raw clip kept): {cap_exc}",
+                )
+
             ep.video_engine_used = engine_display_name()
             state_manager.save_episode(ep_id)
             _invalidate_credits_cache()

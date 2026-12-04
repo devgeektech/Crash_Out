@@ -82,7 +82,7 @@ VIDU_API_KEY=your_token_here
 VIDU_BASE_URL=https://api.vidu.com
 VIDU_MODEL=viduq4-preview
 VIDU_REFERENCE_MODEL=viduq4-preview
-VIDU_RESOLUTION=720p
+VIDU_RESOLUTION=540p
 ```
 
 2. Install dependencies:

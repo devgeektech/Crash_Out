@@ -15,7 +15,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from app.paths import CHARACTERS_DIR
-from app.core.personas import CHARACTERS
+from app.core.personas import CHARACTERS, ensure_cartoon_visual_prompt
 
 logger = logging.getLogger("app.studio.characters")
 
@@ -60,7 +60,9 @@ def _seed_entry(char_id: str) -> Dict[str, Any]:
         "archetype": base.get("archetype") or "",
         "description": base.get("psychological_profile") or "",
         "personality": base.get("mannerisms") or "",
-        "visual_prompt": base.get("visual_prompt") or base.get("visual_short") or "",
+        "visual_prompt": ensure_cartoon_visual_prompt(
+            base.get("visual_prompt") or base.get("visual_short") or ""
+        ),
         "image_file": f"{char_id}_9x16.png",
         "voice": {
             "tone": voice.get("tone") or "",
@@ -170,6 +172,7 @@ def _with_media_urls(entry: Dict[str, Any]) -> Dict[str, Any]:
     voice["speed"] = format_speed_hint(voice.get("speed") or 1.0)
     voice["pitch"] = normalize_pitch_hint(voice.get("pitch") or "medium")
     out["voice"] = voice
+    out["visual_prompt"] = ensure_cartoon_visual_prompt(out.get("visual_prompt") or "")
     image_file = out.get("image_file") or f"{cid}_9x16.png"
     updated = out.get("updated_at")
     out["image_url"] = _cache_bust(f"/characters/{image_file}", updated)
@@ -273,7 +276,7 @@ def create_character(
         "archetype": archetype.strip(),
         "description": description.strip(),
         "personality": personality.strip(),
-        "visual_prompt": visual_prompt.strip(),
+        "visual_prompt": ensure_cartoon_visual_prompt(visual_prompt),
         "image_file": f"{cid}_9x16.png",
         "voice": {
             "tone": voice_tone.strip(),
@@ -309,7 +312,10 @@ def update_character(char_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         "visual_prompt",
     ):
         if key in patch and patch[key] is not None:
-            entry[key] = str(patch[key])
+            val = str(patch[key])
+            if key == "visual_prompt":
+                val = ensure_cartoon_visual_prompt(val)
+            entry[key] = val
     if "voice" in patch and isinstance(patch["voice"], dict):
         voice = dict(entry.get("voice") or {})
         for vk, vv in patch["voice"].items():

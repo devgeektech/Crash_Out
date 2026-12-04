@@ -104,14 +104,24 @@
         autosizeAllPromptFields(document);
     });
 
+    function ensureSidebarCreditsPoll() {
+        const panel = document.getElementById("sidebar-credits-panel");
+        if (!panel || panel.getAttribute("data-credits-pending") !== "1") return;
+        if (window.htmx && typeof window.htmx.process === "function") {
+            window.htmx.process(panel);
+        }
+    }
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             autosizeAllConceptFields(document);
             autosizeAllPromptFields(document);
+            ensureSidebarCreditsPoll();
         });
     } else {
         autosizeAllConceptFields(document);
         autosizeAllPromptFields(document);
+        ensureSidebarCreditsPoll();
     }
 
     let pendingConfirm = null;

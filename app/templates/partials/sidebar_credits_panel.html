@@ -6,15 +6,18 @@
 {% set _vidu_bal = none %}
 {% endif %}
 {% set _used = (total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0) %}
-{% set _is_loading = _vidu_bal and ((_vidu_bal.mode|default('')) == 'loading' or (_vidu_bal.error|default('')) == 'loading') %}
+{% set _has_balance = _vidu_bal and _vidu_bal.available and _vidu_bal.remaining is not none %}
+{% set _is_loading = (not _has_balance) and _vidu_bal and ((_vidu_bal.mode|default('')) == 'loading' or (_vidu_bal.error|default('')) == 'loading') %}
+{% set _needs_poll = not _has_balance %}
 <a
     id="sidebar-credits-panel"
     class="sidebar-credits-panel {% if page == 'credits' %}active{% endif %} {% if _vidu_bal and _vidu_bal.is_low %}is-low{% endif %}"
     href="/credits"
     title="Vidu balance and episode credit usage"
-    {% if _is_loading %}
+    {% if _needs_poll %}
+    data-credits-pending="1"
     hx-get="/ui/shell/credits-panel"
-    hx-trigger="load delay:900ms, every 2s"
+    hx-trigger="load delay:600ms, every 2s"
     hx-swap="outerHTML"
     hx-select="#sidebar-credits-panel"
     {% endif %}
@@ -30,7 +33,7 @@
         </span>
         {% endif %}
     </div>
-    {% if _vidu_bal and _vidu_bal.available and _vidu_bal.remaining is not none %}
+    {% if _has_balance %}
     <div class="credits-panel-val {% if _vidu_bal.is_low %}is-low{% endif %}">
         <strong>{{ '{:,}'.format(_vidu_bal.remaining|int) }}</strong>
         <span class="credits-unit">available</span>
@@ -40,17 +43,16 @@
         {% if _vidu_bal.is_low %} · Low (&lt; {{ '{:,}'.format(_vidu_bal.threshold|default(5000)|int) }}){% endif %}
     </div>
     {% else %}
-    <div class="credits-panel-val">
-        <strong>{{ '%.0f'|format(_used) }}</strong>
-        <span class="credits-unit">used</span>
+    <div class="credits-panel-val {% if _is_loading %}is-loading{% endif %}">
+        <strong>{% if _is_loading %}…{% else %}—{% endif %}</strong>
+        <span class="credits-unit">available</span>
     </div>
     <div class="credits-panel-sub muted">
+        Used {{ '%.0f'|format(_used) }}
         {% if _is_loading %}
-        Loading balance…
+        · Loading balance…
         {% elif _vidu_bal and _vidu_bal.error %}
-        Balance unavailable
-        {% else %}
-        Video Generations
+        · Retrying…
         {% endif %}
     </div>
     {% endif %}

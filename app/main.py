@@ -412,6 +412,10 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=422, detail=qa_msg)
 
     ep.script = script_data
+    if script_data.get("qa_ratings"):
+        checklists = dict(ep.qa_checklists or {})
+        checklists["script_ratings"] = script_data["qa_ratings"]
+        ep.qa_checklists = checklists
     ep.merch_punchline = script_data.get("merch_punchline_trigger")
     ep.status = "WAITING_GATEWAY_2"
     ep.current_gateway = 2
@@ -454,7 +458,48 @@ def _scene_result_payload(sc: Dict[str, Any], res) -> Dict[str, Any]:
         "vidu_mode": res.metadata.get("mode"),
         "engine": res.engine,
         "credits": res.metadata.get("credits"),
+        "kinetic_captions": False,
     }
+
+
+def _burn_scene_kinetic_captions(ep: Episode, scene_id: int, video_path: str) -> Dict[str, Any]:
+    """
+    Local FFmpeg burn-in from Agent 1 dialogue. Vidu is not involved.
+    Marks the matching scene_videos entry when burn succeeds.
+    """
+    from app.media.captions import ensure_scene_captions
+
+    # Force re-burn after regenerate: clear stale flag first.
+    for sc_info in ep.scene_videos or []:
+        try:
+            if int(sc_info.get("scene_id", 0)) == int(scene_id):
+                sc_info["kinetic_captions"] = False
+                break
+        except (TypeError, ValueError):
+            continue
+
+    cap = ensure_scene_captions(ep, int(scene_id), video_path)
+    if cap.get("success") and not cap.get("skipped"):
+        orchestrator.log(
+            ep.id,
+            f"Scene {scene_id} kinetic captions: {cap.get('lines_captioned')} lines "
+            f"({cap.get('latency_sec')}s)",
+        )
+    elif cap.get("skipped") and cap.get("reason") not in {
+        "Already captioned",
+        "No dialogue lines",
+        "No dialogue or path",
+    }:
+        orchestrator.log(
+            ep.id,
+            f"Scene {scene_id} captions skipped: {cap.get('reason') or cap.get('error')}",
+        )
+    elif not cap.get("success"):
+        orchestrator.log(
+            ep.id,
+            f"Scene {scene_id} captions skipped (raw clip kept): {cap.get('error') or cap.get('reason')}",
+        )
+    return cap
 
 
 def _generate_scene_worker(
@@ -531,7 +576,15 @@ def render_all_episode_scenes(ep: Episode) -> List[Dict[str, Any]]:
                     update_job(ep, job_id, status="failed", error=err)
                 continue
 
-            completed[done_id] = _scene_result_payload(scene, res)
+            payload = _scene_result_payload(scene, res)
+            # Keep ep.scene_videos current so caption helper can mark the flag.
+            ep.scene_videos = [
+                sv for sv in (ep.scene_videos or []) if int(sv.get("scene_id", 0)) != done_id
+            ] + [payload]
+            cap = _burn_scene_kinetic_captions(ep, done_id, res.local_path)
+            if cap.get("success") and not cap.get("skipped"):
+                payload["kinetic_captions"] = True
+            completed[done_id] = payload
             try:
                 credits_used = float(res.metadata.get("credits_used") or 0)
             except (TypeError, ValueError):
@@ -572,25 +625,81 @@ def render_all_episode_scenes(ep: Episode) -> List[Dict[str, Any]]:
 
 
 def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
+    from app.paths import media_belongs_to_episode
+    from app.studio.generation import sanitize_foreign_scene_media
+
+    scrub = sanitize_foreign_scene_media(ep)
+    if scrub.get("changed"):
+        state_manager.save_episode(ep.id)
+
     if not ep.scene_videos:
         render_all_episode_scenes(ep)
 
     folder = ensure_episode_output_folder(ep)
     scene_paths = []
-    for sc in ep.scene_videos:
+    script_scenes = (ep.script or {}).get("scenes") or []
+    needed_ids = [
+        int(sc.get("scene_id") or 0)
+        for sc in script_scenes
+        if int(sc.get("scene_id") or 0) > 0
+    ] or sorted(
+        {
+            int(sc.get("scene_id") or 0)
+            for sc in (ep.scene_videos or [])
+            if int(sc.get("scene_id") or 0) > 0
+        }
+    )
+    by_sid = {}
+    for sc in ep.scene_videos or []:
+        try:
+            by_sid[int(sc.get("scene_id") or 0)] = sc
+        except (TypeError, ValueError):
+            continue
+    for sc_id in needed_ids:
+        sc = by_sid.get(sc_id) or {}
         p = sc.get("local_path")
-        if not p or not os.path.exists(p):
-            sc_id = int(sc.get("scene_id", 1))
+        if (
+            not p
+            or not os.path.exists(p)
+            or not media_belongs_to_episode(p, episode_id=ep.id, folder_name=folder)
+        ):
             p = find_existing(
                 scene_file_candidates(ep.id, sc_id, folder_name=folder)
             )
-        if p and os.path.exists(p):
+        if (
+            p
+            and os.path.exists(p)
+            and media_belongs_to_episode(p, episode_id=ep.id, folder_name=folder)
+        ):
             scene_paths.append(p)
+        else:
+            return {
+                "success": False,
+                "error": (
+                    f"Scene {sc_id} clip missing for this episode "
+                    f"(refusing foreign/MOCK paths from other folders)."
+                ),
+            }
 
     merged_rel = merged_relpath(folder)
     merged_path = merged_abspath(folder)
     intro = os.path.join(ASSETS_DIR, "intro.mp4")
     outro = os.path.join(ASSETS_DIR, "outro.mp4")
+
+    # Ensure each scene clip has kinetic captions before concat (legacy clips too).
+    for sv in ep.scene_videos or []:
+        if sv.get("kinetic_captions"):
+            continue
+        sid = int(sv.get("scene_id") or 0)
+        path = sv.get("local_path") or ""
+        if not path or not os.path.isfile(path):
+            path = find_existing(
+                scene_file_candidates(ep.id, sid, folder_name=folder)
+            ) if sid else None
+            if path:
+                sv["local_path"] = path
+        if sid and path and os.path.isfile(path):
+            _burn_scene_kinetic_captions(ep, sid, path)
 
     orchestrator.log(
         ep.id,
@@ -607,6 +716,45 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
     )
 
     if merge_res.get("success"):
+        flagged = sum(1 for sv in (ep.scene_videos or []) if sv.get("kinetic_captions"))
+        if flagged:
+            merge_res["captions"] = {
+                "success": True,
+                "skipped": True,
+                "reason": "Inherited from pre-captioned scene clips",
+                "scenes_captioned": flagged,
+            }
+            orchestrator.log(
+                ep.id,
+                f"Master inherits kinetic captions from {flagged} scene clip(s).",
+            )
+        else:
+            # Last resort: burn episode-timed captions on the master only.
+            dialogue_lines = (ep.script or {}).get("dialogue_lines") or []
+            intro_offset = 0.0
+            if os.path.isfile(intro):
+                try:
+                    from app.media.captions import probe_media_duration_sec
+
+                    intro_offset = probe_media_duration_sec(intro)
+                except Exception:
+                    intro_offset = 0.0
+            if dialogue_lines:
+                from app.media.captions import burn_kinetic_captions
+
+                cap_res = burn_kinetic_captions(
+                    merged_path,
+                    dialogue_lines,
+                    time_offset_sec=intro_offset,
+                    replace_input=True,
+                )
+                merge_res["captions"] = cap_res
+                if cap_res.get("success") and not cap_res.get("skipped"):
+                    orchestrator.log(
+                        ep.id,
+                        f"Master kinetic captions burned: {cap_res.get('lines_captioned')} lines",
+                    )
+
         ep.merged_video_url = public_url(merged_rel)
         ep.video_url = ep.merged_video_url
         ep.scenes_merged = True
@@ -715,6 +863,13 @@ def generate_single_scene(payload: Dict[str, Any] = Body(...)):
             break
     if not updated:
         ep.scene_videos.append(_scene_result_payload(target_scene, res))
+    else:
+        for sc_info in ep.scene_videos:
+            if sc_info.get("scene_id") == scene_id:
+                sc_info["kinetic_captions"] = False
+                break
+
+    _burn_scene_kinetic_captions(ep, scene_id, res.local_path)
 
     try:
         credits_used = float(res.metadata.get("credits_used") or 0)

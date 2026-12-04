@@ -510,6 +510,16 @@ class ViduEngine(BaseVideoEngine):
                                 fh.write(chunk)
                 if os.path.getsize(local_path) < 10000:
                     raise RuntimeError(f"Downloaded Vidu video looks empty: {local_path}")
+                try:
+                    from app.media.browser_mp4 import ensure_browser_playable
+
+                    remux = ensure_browser_playable(local_path, replace=True)
+                    if not remux.get("success"):
+                        logger.warning(
+                            "Vidu browser remux skipped · %s", remux.get("error")
+                        )
+                except Exception as remux_exc:
+                    logger.warning("Vidu browser remux skipped · %s", remux_exc)
                 return local_path
             except Exception as exc:
                 last_err = exc

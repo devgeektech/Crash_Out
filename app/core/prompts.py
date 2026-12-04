@@ -26,6 +26,42 @@ def _get_char(cid: str) -> Dict[str, Any]:
         return CHARACTERS.get(cid) or {}
 
 
+_SCREEN_RISK_RE = re.compile(
+    r"(?i)\b(?:footage|photograph|selfie|livestream|recording)\b"
+    r"|\b(?:plays?|playing|shows?|showing|displays?|displaying|streams?|streaming)\b"
+    r".{0,48}\b(?:clip|video|photo|footage|map)\b"
+    r"|\b(?:clip|video|photo|footage|map)\b.{0,32}\b(?:phone|screen|tablet|tv)\b"
+    r"|\blivestreams?\b"
+)
+
+
+def _sanitize_screen_action(action: str) -> str:
+    """
+    Soften action lines that ask Vidu to put real footage/photos on device screens.
+    Those requests routinely produce photoreal phone-screen glitches.
+    """
+    text = (action or "").strip()
+    if not text:
+        return text
+    if not _SCREEN_RISK_RE.search(text):
+        return text
+    cleaned = re.sub(
+        r"(?i)\b(?:dramatic\s+|live\s+|real\s+|flood\s+|news\s+)*"
+        r"(?:footage|clips?|videos?|photos?|photographs?|selfies?|livestreams?|recordings?)\b",
+        "blank cartoon glow",
+        text,
+    )
+    cleaned = re.sub(r"(?i)\bplays?\s+blank cartoon glow\b", "shows a blank cartoon glow", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.;")
+    if cleaned and not cleaned.endswith("."):
+        cleaned += "."
+    cleaned += (
+        " Device screens stay blank flat cartoon glow only — never photos or realistic footage. "
+        "Exactly two hands per character; no extra limbs."
+    )
+    return cleaned
+
+
 def _truncate(text: str, limit: int, *, collapse: bool = True) -> str:
     if collapse:
         text = " ".join((text or "").split())
@@ -34,6 +70,78 @@ def _truncate(text: str, limit: int, *, collapse: bool = True) -> str:
     if len(text) <= limit:
         return text
     return text[: max(0, limit - 1)].rstrip() + "…"
+
+
+# Identical technical set description stamped into every clip prompt.
+# Soft "continuity" lines are ignored by Vidu because each scene is a fresh job —
+# only a repeated, specific Set bible + character refs can stabilize backgrounds.
+SET_LOCK_MAX_CHARS = 320
+
+
+def normalize_set_lock(text: str, *, location: str = "", max_chars: int = SET_LOCK_MAX_CHARS) -> str:
+    """Collapse whitespace and cap length for a reusable episode set bible."""
+    cleaned = " ".join((text or "").split()).strip()
+    if cleaned:
+        return _truncate(cleaned, max_chars)
+    loc = " ".join((location or "").split()).strip() or "plain suburban cartoon room"
+    # Fallback bible when older scripts only stored a short location name.
+    return _truncate(
+        (
+            f"{loc}: single locked cartoon set for the whole episode — "
+            "fixed architecture, fixed wall/floor materials and colors, fixed key light direction, "
+            "1–2 blank props in fixed positions, empty of crowds/signage/readable lettering; "
+            "camera may move but the room geometry never changes."
+        ),
+        max_chars,
+    )
+
+
+def resolve_set_lock(scene_data: Dict[str, Any] | None = None, *, max_chars: int = SET_LOCK_MAX_CHARS) -> str:
+    """Prefer scene/episode set_lock, then location-derived fallback."""
+    sc = scene_data or {}
+    raw = (
+        sc.get("set_lock")
+        or sc.get("set_bible")
+        or sc.get("background_lock")
+        or ""
+    )
+    location = str(sc.get("location") or "").strip()
+    return normalize_set_lock(str(raw or ""), location=location, max_chars=max_chars)
+
+
+def stamp_set_lock_on_scenes(
+    scenes: Sequence[Dict[str, Any]],
+    *,
+    set_lock: str = "",
+    location: str = "",
+) -> str:
+    """
+    Force one identical set_lock (+ location) onto every scene dict.
+    Returns the canonical set_lock string used.
+    """
+    loc = ""
+    for sc in scenes or []:
+        loc = str((sc or {}).get("location") or "").strip()
+        if loc:
+            break
+    loc = loc or (location or "").strip() or "Suburban Setting"
+    canonical = ""
+    if set_lock:
+        canonical = normalize_set_lock(set_lock, location=loc)
+    if not canonical:
+        for sc in scenes or []:
+            candidate = resolve_set_lock(sc)
+            if candidate:
+                canonical = candidate
+                break
+    if not canonical:
+        canonical = normalize_set_lock("", location=loc)
+    for sc in scenes or []:
+        if not isinstance(sc, dict):
+            continue
+        sc["location"] = loc
+        sc["set_lock"] = canonical
+    return canonical
 
 
 def strip_character_bible(text: str) -> str:
@@ -120,7 +228,7 @@ def build_reference_bindings(
     if not parts:
         return "", [], {}
     return (
-        "Match reference images exactly. Same clothes only — no jackets, shrugs, coats, hats, or new outfits: "
+        "Match cartoon reference images exactly. Same clothes only — no jackets, shrugs, coats, hats, or new outfits: "
         + ", ".join(parts)
         + ".",
         ordered,
@@ -152,15 +260,89 @@ def _simplify_staging(text: str, limit: int, *, kind: str = "action") -> str:
 
 def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VIDU_PROMPT_MAX_CHARS) -> str:
     """
-    Prepend wardrobe / simple-set / slow-pace / continuity lines when a stored
-    prompt was written before those rules. Trims a long Action block if needed
-    so dialogue is kept.
+    Ensure wardrobe / set / pace / continuity locks exist on older stored prompts.
+
+    Newer builders already emit a compact Set/Locks/Pace/Continuity block — do NOT
+    prepend the legacy header (that re-bloats past 2000 and truncates Dialogue).
+    When trimming is required, keep the Dialogue block intact.
     """
     text = (prompt or "").strip()
     if not text:
         return text
-    if "simple flat cartoon background" in text.lower():
-        return text if len(text) <= max_chars else text[: max_chars - 1].rstrip() + "…"
+    text = _sanitize_prompt_action_blocks(text)
+    lower = text.lower()
+    cartoon_lock = (
+        "Style lock: stylized 2D/3D cartoon only. No photoreal/live-action humans. "
+        "Screens = flat cartoon glow/icons only (never photos/footage). "
+        "Exactly 2 hands per character; no extra limbs; no pupils drawn on glasses lenses.\n"
+    )
+    has_set = (
+        "simple flat cartoon background" in lower
+        or "locked cartoon location" in lower
+        or "locked set" in lower
+        or "set lock:" in lower
+        or "set bible:" in lower
+        or lower.startswith("set:")
+        or "\nset:" in lower
+    )
+    has_no_text = "no on-screen text" in lower or "no readable lettering" in lower
+    has_cartoon_lock = (
+        "no photoreal" in lower
+        or "never photoreal" in lower
+        or "style lock: stylized 2d/3d" in lower
+        or "stylized 2d/3d cartoon" in lower
+        or "locks:" in lower
+    )
+    has_screen_lock = (
+        "screens =" in lower
+        or "flat cartoon glow" in lower
+        or "blank screen glow" in lower
+        or "blank cartoon glow" in lower
+    )
+    has_anatomy_lock = (
+        "exactly 2 hands" in lower
+        or "exactly two hands" in lower
+        or "2 hands per character" in lower
+    )
+
+    def _fit_keep_dialogue(body: str) -> str:
+        """Hard-cap without chopping the Dialogue section when present."""
+        if len(body) <= max_chars:
+            return body
+        dlg_idx = body.find("\nDialogue:")
+        if dlg_idx < 0:
+            dlg_idx = 0 if body.startswith("Dialogue:") else -1
+        if dlg_idx < 0:
+            return body[: max_chars - 1].rstrip() + "…"
+        head = body[:dlg_idx]
+        tail = body[dlg_idx:]
+        # Keep Dialogue through the next section or EOS.
+        m = re.search(r"\n(?:Action:|Camera:|SFX:)", tail[1:])
+        dlg_block = tail[: m.start() + 1] if m else tail
+        rest = tail[m.start() + 1 :] if m else ""
+        # Prefer full dialogue; trim head/rest around it.
+        if len(dlg_block) >= max_chars:
+            return dlg_block[: max_chars - 1].rstrip() + "…"
+        budget = max_chars - len(dlg_block)
+        head_budget = min(len(head), max(80, budget - min(120, len(rest))))
+        kept_head = head if len(head) <= head_budget else (head[: head_budget - 1].rstrip() + "…")
+        leftover = max_chars - len(kept_head) - len(dlg_block)
+        kept_rest = rest if len(rest) <= leftover else (rest[: max(0, leftover - 1)].rstrip() + ("…" if leftover > 1 else ""))
+        out = kept_head + dlg_block + kept_rest
+        return out if len(out) <= max_chars else out[: max_chars - 1].rstrip() + "…"
+
+    if has_set and has_no_text and has_cartoon_lock and has_screen_lock and has_anatomy_lock:
+        return _fit_keep_dialogue(text)
+    if has_set:
+        # Older stored prompts: inject missing locks without rebuilding the whole header.
+        inject = ""
+        if not has_no_text:
+            inject += "No on-screen text, captions, subtitles, signs, labels, or readable lettering.\n"
+        if not (has_cartoon_lock and has_screen_lock and has_anatomy_lock):
+            inject += cartoon_lock
+        if inject:
+            text = inject + text
+        return _fit_keep_dialogue(text)
     try:
         sid = int(scene_id or 1)
     except (TypeError, ValueError):
@@ -171,6 +353,8 @@ def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VI
         continuity = "Continuity: same room, clothes, and light. Continue the previous clip. Do not change location."
     header = (
         "Set: simple flat cartoon background, one room, one or two props. No busy detail.\n"
+        "No on-screen text, captions, subtitles, signs, labels, or readable lettering.\n"
+        f"{cartoon_lock}"
         "Wardrobe: exact reference outfits only. No jackets, shrugs, coats, or new clothes.\n"
         "Pace: speak slowly and clearly, short pause between lines.\n"
         f"{continuity}\n\n"
@@ -185,9 +369,54 @@ def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VI
         count=1,
     )
     merged = header + trimmed
-    if len(merged) <= max_chars:
-        return merged
-    return merged[: max_chars - 1].rstrip() + "…"
+    return _fit_keep_dialogue(merged)
+
+
+def _sanitize_prompt_action_blocks(prompt: str) -> str:
+    """Rewrite Action: lines that request photoreal phone/TV screen content."""
+
+    def _repl(match: re.Match[str]) -> str:
+        return f"Action: {_sanitize_screen_action(match.group(1))}"
+
+    return re.sub(
+        r"(?is)\bAction:\s*(.+?)(?=\n\s*(?:Camera:|Dialogue:|SFX:|Native spoken|Style lock|Prop lock|Anatomy lock|$))",
+        _repl,
+        prompt or "",
+        count=1,
+    )
+
+
+def ensure_set_lock_in_prompt(prompt: str, scene_data: Dict[str, Any] | None = None) -> str:
+    """
+    Guarantee a technical Set lock line exists in the Vidu prompt.
+
+    Soft Continuity prose is not enough across independent clip jobs — replace thin
+    Set lines with the episode's identical set_lock bible when available.
+    """
+    text = (prompt or "").strip()
+    if not text:
+        return text
+    set_lock = resolve_set_lock(scene_data or {})
+    lock_line = f"Set lock: {set_lock}"
+    lower = text.lower()
+    # Replace an existing Set / Set lock block with the canonical bible.
+    replaced, n = re.subn(
+        r"(?im)^(Set(?:\s*lock)?\s*:)\s*.+$",
+        lock_line,
+        text,
+        count=1,
+    )
+    if n:
+        return replaced
+    # Insert after Match/bindings block when possible.
+    m = re.search(r"(?im)^(Match cartoon reference images exactly\.[^\n]*\n)", text)
+    if m:
+        return text[: m.end()] + "\n" + lock_line + "\n" + text[m.end() :]
+    # Fallback: after first paragraph / style header.
+    parts = text.split("\n\n", 1)
+    if len(parts) == 2:
+        return parts[0] + "\n\n" + lock_line + "\n\n" + parts[1]
+    return lock_line + "\n\n" + text
 
 
 def prepare_api_prompt(
@@ -200,10 +429,18 @@ def prepare_api_prompt(
 
     cast_ids = list(cast) if cast is not None else characters_in_scene(scene_data)
     source = (scene_data.get("source_prompt") or scene_data.get("vidu_prompt") or "").strip()
-    if source:
-        raw = source
+    has_structured_dialogue = bool(
+        any(str((ln or {}).get("text") or "").strip() for ln in (scene_data.get("dialogue") or []))
+    )
+    # Rebuild when stored prompt lost its Dialogue block (old 2000-char truncations).
+    source_missing_dialogue = bool(source) and ("dialogue:" not in source.lower()) and has_structured_dialogue
+    if source and not source_missing_dialogue:
+        raw = ensure_set_lock_in_prompt(source, scene_data)
     else:
-        raw = build_scene_prompt(scene_data, cast=cast_ids, max_chars=max_chars)
+        raw = build_scene_prompt(
+            scene_data, cast=cast_ids, max_chars=max_chars, prefer_source=False
+        )
+    raw = _sanitize_prompt_action_blocks(raw)
     # Always soften known Vidu AuditSubmitIllegal triggers before the API call.
     return apply_vidu_prompt_guardrails(raw, max_chars=max_chars).cleaned
 
@@ -633,7 +870,7 @@ def format_vidu_prompt(text: str) -> str:
     if refs:
         sections.append(refs)
     if action:
-        sections.append(f"Action: {action}")
+        sections.append(f"Action: {_sanitize_screen_action(action)}")
     if camera:
         sections.append(f"Camera: {camera}\nNative spoken audio in video.")
     elif "native spoken audio" in text.lower():
@@ -674,12 +911,17 @@ def build_scene_prompt(
         scene_id = int(scene_data.get("scene_id") or 1)
     except (TypeError, ValueError):
         scene_id = 1
-    # Keep Vidu prompts simple: short staging, plain set, locked clothes.
-    action = _simplify_staging(str(scene_data.get("scene_action") or ""), 160, kind="action")
-    camera = _simplify_staging(str(scene_data.get("camera_cue") or ""), 110, kind="camera")
-    sfx = _truncate(str(scene_data.get("sfx") or "").strip(), 80)
+    # Keep Vidu prompts simple: short staging, locked set, locked clothes.
+    location = _truncate(str(scene_data.get("location") or "same plain cartoon room").strip(), 72)
+    # Identical technical Set bible on every clip (Vidu cannot "remember" prior clips).
+    set_lock = resolve_set_lock(scene_data, max_chars=SET_LOCK_MAX_CHARS)
+    action = _simplify_staging(str(scene_data.get("scene_action") or ""), 140, kind="action")
+    camera = _simplify_staging(str(scene_data.get("camera_cue") or ""), 100, kind="camera")
+    sfx = _truncate(str(scene_data.get("sfx") or "").strip(), 60)
     dialogue = scene_data.get("dialogue") or []
 
+    # Compact per-turn staging so Dialogue fits under the 2000-char hard cap.
+    turn_budget = {"cam": 70, "act": 70, "vtag": 48, "sfx": 28}
     dialogue_lines: List[str] = []
     for line in dialogue:
         cid = str(line.get("character", "gary")).lower()
@@ -688,14 +930,16 @@ def build_scene_prompt(
         text = str(line.get("text", "")).strip()
         if not text:
             continue
-        cam = _simplify_staging(str(line.get("camera_cue") or ""), 80, kind="camera")
-        act = _simplify_staging(str(line.get("action") or ""), 90, kind="action")
+        cam = _simplify_staging(str(line.get("camera_cue") or ""), turn_budget["cam"], kind="camera")
+        act = _simplify_staging(str(line.get("action") or ""), turn_budget["act"], kind="action")
         vtag = str(line.get("voice_tag") or line.get("emotion") or "").strip()
-        if vtag and "slow" not in vtag.lower():
-            vtag = _truncate(f"slow clear, {vtag}", 70)
+        if vtag and "slow" not in vtag.lower() and "clear" not in vtag.lower():
+            vtag = _truncate(f"clear, {vtag}", turn_budget["vtag"])
         elif not vtag:
-            vtag = "slow clear delivery"
-        turn_sfx = _truncate(str(line.get("sfx") or "").strip(), 40)
+            vtag = "clear delivery"
+        else:
+            vtag = _truncate(vtag, turn_budget["vtag"])
+        turn_sfx = _truncate(str(line.get("sfx") or "").strip(), turn_budget["sfx"])
 
         # Remove redundant character name prefix from action if present.
         if act and act.split()[0].lower() in (cid, name.lower()):
@@ -722,44 +966,174 @@ def build_scene_prompt(
             )
         )
 
+    # Hard set lock replaces soft continuity prose — same bytes every scene.
+    set_lock_line = f"Set lock: {set_lock}"
     if scene_id <= 1:
         continuity = (
-            "Continuity: opening of one continuous episode. One simple location. "
-            "Later clips stay in this same room with the same clothes and lighting."
+            "Set rule: this exact Set lock is the only background for all clips; "
+            "do not invent new walls, lights, shops, crowds, or architecture."
         )
     else:
         continuity = (
-            f"Continuity: scene {scene_id} of one episode. Same room, clothes, and lighting as scene 1. "
-            "Start mid-action from the previous clip. Do not cut to a new place."
+            f"Set rule: scene {scene_id} uses the identical Set lock as scene 1; "
+            "start mid-action; do not change architecture, lights, props, or location."
         )
 
-    def assemble(d_lines: List[str]) -> str:
+    def assemble(
+        d_lines: List[str],
+        *,
+        action_txt: str,
+        camera_txt: str,
+        continuity_txt: str,
+        set_lock_txt: str,
+        sfx_txt: str,
+        include_turn_staging: bool = True,
+    ) -> str:
         sections = []
         sections.append(f"{STYLE_SHORT}\nScene: {title}.")
         if bind_line:
             sections.append(bind_line)
+        # Identical technical Set bible every clip (character refs handle faces/clothes).
+        sections.append(set_lock_txt)
         sections.append(
-            "Set: simple flat cartoon background, one room, one or two props. No busy signs, crowds, or detailed scenery."
+            "Locks: cartoon refs only; blank screen glow/icons; exactly 2 hands; "
+            "exactly 2 eyes with 1 pupil each (never 4 pupils); no glasses unless in the ref; "
+            "no pupils drawn on glass; no on-screen text."
         )
-        sections.append("Pace: speak slowly and clearly, with a short pause between lines.")
-        sections.append(continuity)
-        if action:
-            sections.append(f"Action: {action}")
-        cam_part = f"Camera: {camera}" if camera else "Camera: Simple 9:16 vertical framing in the same room."
-        sections.append(f"{cam_part}\nNative spoken audio in video.")
+        sections.append("Pace: continuous clear speech fills the clip; short beat between lines only.")
+        sections.append(continuity_txt)
+        # Dialogue FIRST after locks — never truncate spoken lines away.
         if d_lines:
-            sections.append("Dialogue:\n" + "\n\n".join(d_lines))
-        if sfx:
-            sections.append(f"SFX: {sfx.rstrip('.')}.")
+            if include_turn_staging:
+                sections.append("Dialogue:\n" + "\n\n".join(d_lines))
+            else:
+                bare: List[str] = []
+                for raw_line in dialogue:
+                    cid = str(raw_line.get("character", "gary")).lower()
+                    char_data = _get_char(cid)
+                    name = (
+                        char_data.get("name")
+                        or (CHARACTERS.get(cid) or {}).get("name")
+                        or cid.capitalize()
+                    )
+                    text = str(raw_line.get("text", "")).strip()
+                    if not text:
+                        continue
+                    img = image_index.get(cid)
+                    aud = audio_index.get(cid)
+                    bind = ""
+                    if img:
+                        bind += f"[@reference_image_{img}] "
+                    if aud:
+                        bind += f"uses [reference_audio_{aud}] "
+                    bare.append(f'{name}: {bind}"{text}"'.strip())
+                sections.append("Dialogue:\n" + "\n".join(bare))
+        if action_txt:
+            sections.append(f"Action: {_sanitize_screen_action(action_txt)}")
+        cam_part = (
+            f"Camera: {camera_txt}"
+            if camera_txt
+            else "Camera: Slow push-in, 9:16, same locked set."
+        )
+        # Require a movement verb so clips don't freeze as static holds.
+        cam_lower = cam_part.lower()
+        if not any(
+            v in cam_lower
+            for v in ("push", "pan", "tilt", "dolly", "track", "orbit", "whip", "crane", "move")
+        ):
+            cam_part = cam_part.rstrip(".") + "; slow push-in during the lines."
+        sections.append(f"{cam_part}\nNative spoken audio in video.")
+        if sfx_txt:
+            sections.append(f"SFX: {sfx_txt.rstrip('.')}.")
         return "\n\n".join(sections).strip()
 
-    prompt = assemble(dialogue_lines)
-    while len(prompt) > max_chars and dialogue_lines:
-        dialogue_lines.pop()
-        prompt = assemble(dialogue_lines)
+    # Fit budget by shrinking staging — NEVER by dropping dialogue lines.
+    # Prefer trimming Action/Camera/SFX before the Set lock bible.
+    action_fit = action
+    camera_fit = camera
+    continuity_fit = continuity
+    set_lock_fit = set_lock_line
+    sfx_fit = sfx
+    include_staging = True
+    prompt = assemble(
+        dialogue_lines,
+        action_txt=action_fit,
+        camera_txt=camera_fit,
+        continuity_txt=continuity_fit,
+        set_lock_txt=set_lock_fit,
+        sfx_txt=sfx_fit,
+        include_turn_staging=include_staging,
+    )
+    shrink_steps = [
+        ("action", 100),
+        ("camera", 80),
+        ("continuity", 90),
+        ("sfx", 40),
+        ("action", 70),
+        ("camera", 60),
+        ("strip_turn_staging", 0),
+        ("action", 0),
+        ("sfx", 0),
+        ("continuity", 55),
+        ("set_lock", 240),
+        ("set_lock", 180),
+    ]
+    for kind, limit in shrink_steps:
+        if len(prompt) <= max_chars:
+            break
+        if kind == "action":
+            action_fit = _truncate(action_fit, limit) if limit else ""
+        elif kind == "camera":
+            camera_fit = _truncate(camera_fit, limit) if limit else (
+                "Slow push-in on speaker, same locked set"
+            )
+        elif kind == "continuity":
+            continuity_fit = (
+                _truncate(continuity_fit, limit)
+                if limit
+                else f"Set rule: identical Set lock ({location}); no new architecture."
+            )
+        elif kind == "set_lock":
+            set_lock_fit = f"Set lock: {_truncate(set_lock, limit)}"
+        elif kind == "sfx":
+            sfx_fit = _truncate(sfx_fit, limit) if limit else ""
+        elif kind == "strip_turn_staging":
+            include_staging = False
+        prompt = assemble(
+            dialogue_lines,
+            action_txt=action_fit,
+            camera_txt=camera_fit,
+            continuity_txt=continuity_fit,
+            set_lock_txt=set_lock_fit,
+            sfx_txt=sfx_fit,
+            include_turn_staging=include_staging,
+        )
 
     if len(prompt) > max_chars:
-        prompt = _truncate(prompt, max_chars, collapse=False)
+        # Last resort: keep header + dialogue; hard-trim trailing Action/Camera/SFX only.
+        dlg_idx = prompt.find("\nDialogue:")
+        if dlg_idx > 0:
+            head = prompt[:dlg_idx]
+            tail = prompt[dlg_idx:]
+            # Find end of dialogue block (next section header or EOS).
+            m = re.search(r"\n(?:Action:|Camera:|SFX:)", tail[1:])
+            if m:
+                dlg_only = tail[: m.start() + 1]
+                rest = tail[m.start() + 1 :]
+            else:
+                dlg_only = tail
+                rest = ""
+            budget = max_chars - len(dlg_only) - 1
+            if budget > 80:
+                prompt = _truncate(head, budget, collapse=False).rstrip("…") + dlg_only
+                # Append a minimal camera closer if room remains.
+                closer = "\n\nCamera: Slow push-in, same locked set.\nNative spoken audio in video."
+                if len(prompt) + len(closer) <= max_chars:
+                    prompt = prompt + closer
+            else:
+                prompt = _truncate(dlg_only.strip(), max_chars, collapse=False)
+        else:
+            prompt = _truncate(prompt, max_chars, collapse=False)
 
     return prompt
 
