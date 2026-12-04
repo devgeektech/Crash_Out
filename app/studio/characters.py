@@ -1,18 +1,26 @@
 """
 Editable character library overlay on top of personas.CHARACTERS.
-Persists to characters/library.json; images stay as *_9x16.png.
+
+Runtime state:  characters/library.json          (gitignored — UI edits live here)
+Seed defaults:  characters/library.seed.json     (tracked — bootstrap / reset source)
+Images stay as *_9x16.png.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
 import time
 from typing import Any, Dict, List, Optional
 
 from app.paths import CHARACTERS_DIR
 from app.core.personas import CHARACTERS
 
+logger = logging.getLogger("app.studio.characters")
+
 LIBRARY_PATH = os.path.join(CHARACTERS_DIR, "library.json")
+LIBRARY_SEED_PATH = os.path.join(CHARACTERS_DIR, "library.seed.json")
 CHAR_IDS = ("gary", "linda", "chris", "chloe")
 
 
@@ -73,28 +81,66 @@ def _default_library() -> Dict[str, Any]:
     }
 
 
+def _read_json_file(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            return data
+    except Exception as exc:
+        logger.warning("Could not read character library %s: %s", path, exc)
+    return None
+
+
+def _bootstrap_library_from_seed() -> Dict[str, Any]:
+    """
+    Create runtime library.json from the tracked seed (or persona defaults).
+    Never writes back into library.seed.json — that stays deploy-stable.
+    """
+    seed = _read_json_file(LIBRARY_SEED_PATH)
+    if seed is not None:
+        data = seed
+        logger.info("Bootstrapped characters/library.json from library.seed.json")
+    else:
+        data = _default_library()
+        logger.info("Bootstrapped characters/library.json from persona defaults")
+    save_library(data)
+    return data
+
+
 def load_library() -> Dict[str, Any]:
     if not os.path.isfile(LIBRARY_PATH):
-        data = _default_library()
-        save_library(data)
-        return data
-    try:
-        with open(LIBRARY_PATH, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-    except Exception:
-        data = _default_library()
+        return _bootstrap_library_from_seed()
+    data = _read_json_file(LIBRARY_PATH)
+    if data is None:
+        return _bootstrap_library_from_seed()
     data.setdefault("characters", {})
     data.setdefault("deleted_ids", [])
     return data
 
 
 def save_library(data: Dict[str, Any]) -> None:
+    """Persist runtime library only — never overwrite the tracked seed file."""
     data["updated_at"] = time.time()
     os.makedirs(CHARACTERS_DIR, exist_ok=True)
     tmp = LIBRARY_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
     os.replace(tmp, LIBRARY_PATH)
+
+
+def reset_library_from_seed() -> Dict[str, Any]:
+    """Replace runtime library.json with a fresh copy of the tracked seed."""
+    if os.path.isfile(LIBRARY_SEED_PATH):
+        os.makedirs(CHARACTERS_DIR, exist_ok=True)
+        shutil.copy2(LIBRARY_SEED_PATH, LIBRARY_PATH)
+        data = _read_json_file(LIBRARY_PATH)
+        if data is not None:
+            data.setdefault("characters", {})
+            data.setdefault("deleted_ids", [])
+            return data
+    return _bootstrap_library_from_seed()
 
 
 def _cache_bust(path: str, *markers: Any) -> str:

@@ -7,6 +7,27 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Fix: live library.json dirtying git / blocking pulls
+
+Root cause:
+- Characters UI writes runtime edits into tracked `characters/library.json` (`updated_at` bumps).
+- Live had those timestamp-only edits, so `git pull --ff-only` required a stash.
+
+Fix:
+- Tracked seed: `characters/library.seed.json`
+- Runtime file `characters/library.json` is gitignored; `load_library()` bootstraps from the seed when missing.
+- `git rm --cached characters/library.json` (file kept on disk).
+- Live: drop obsolete timestamp stash; interim `--skip-worktree` until this lands on master.
+
+Files: `app/studio/characters.py`, `.gitignore`, `characters/library.seed.json`
+
+### 2026-12-04 — Live pull master (`54.166.201.137`)
+
+Completed:
+- Fast-forward `/var/www/Crash_Out` `origin/master` `13b59f3` → `d5c6a5f` (Merge branch `dev`).
+- Stashed dirty live `characters/library.json` before pull (`stash@{0}: live-pre-pull-library-`).
+- Restarted `crashout.service` (`active`); `/login` HTTP 200 (local + public).
+
 ### 2026-12-04 — Simpler Vidu prompts: wardrobe lock, plain set, slow lines, one episode
 
 Completed:
