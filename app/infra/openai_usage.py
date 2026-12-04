@@ -12,7 +12,6 @@ import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -24,10 +23,19 @@ logger = logging.getLogger("app.openai_usage")
 _LOCK = threading.Lock()
 _USAGE_FILE = os.path.join(OUTPUT_DIR, "openai_usage.json")
 _MAX_ENTRIES = 2000
-_LIVE_CACHE: Dict[str, Any] = {}  # keyed by window days → {at, payload}
-_LIVE_CACHE_TTL_SEC = 90.0
+_LIVE_CACHE: Dict[int, Dict[str, Any]] = {}  # window days → {at, payload, ttl}
+# Admin org Costs/Usage is capped at 30 req/min — keep TTL high and coalesce in-flight fetches.
+_LIVE_CACHE_TTL_SEC = 600.0  # 10 minutes for healthy responses
+_LIVE_CACHE_ERROR_TTL_SEC = 120.0  # short TTL for generic failures
+_LIVE_CACHE_RATE_LIMIT_TTL_SEC = 300.0  # 5 minutes after HTTP 429
 _ALLOWED_WINDOWS = (1, 7, 30, 90)
 _ADMIN_HTTP_TIMEOUT_SEC = 8.0
+_ADMIN_MAX_PAGES = 4  # ceil(90/31) ≈ 3; hard cap keeps us well under 30/min
+_ADMIN_MIN_INTERVAL_SEC = 2.2  # self-throttle (~27/min max even under stampede)
+_admin_inflight: Dict[int, threading.Event] = {}
+_admin_inflight_result: Dict[int, Dict[str, Any]] = {}
+_admin_last_call_at = 0.0
+_admin_call_lock = threading.Lock()
 
 
 def extract_usage(payload: Optional[Dict[str, Any]]) -> Dict[str, int]:
@@ -437,25 +445,106 @@ def _admin_key() -> str:
         return (os.getenv("OPENAI_ADMIN_KEY") or "").strip()
 
 
+def _cache_ttl_for_payload(payload: Dict[str, Any]) -> float:
+    err = str(payload.get("error") or "")
+    if "429" in err or "rate limit" in err.lower():
+        return _LIVE_CACHE_RATE_LIMIT_TTL_SEC
+    if payload.get("available"):
+        return _LIVE_CACHE_TTL_SEC
+    if err:
+        return _LIVE_CACHE_ERROR_TTL_SEC
+    return _LIVE_CACHE_TTL_SEC
+
+
+def _read_live_cache(window_days: int, *, now: float, force: bool) -> Optional[Dict[str, Any]]:
+    if force:
+        return None
+    cached = _LIVE_CACHE.get(window_days)
+    if not isinstance(cached, dict) or cached.get("payload") is None:
+        return None
+    ttl = float(cached.get("ttl") or _LIVE_CACHE_TTL_SEC)
+    if (now - float(cached.get("at") or 0)) >= ttl:
+        return None
+    return dict(cached["payload"])
+
+
+def _write_live_cache(window_days: int, payload: Dict[str, Any], *, now: Optional[float] = None) -> None:
+    ts = float(now if now is not None else time.time())
+    _LIVE_CACHE[window_days] = {
+        "at": ts,
+        "ttl": _cache_ttl_for_payload(payload),
+        "payload": dict(payload),
+    }
+
+
+def _throttle_admin_call() -> None:
+    """Space Admin API calls so we stay under OpenAI's 30 req/min org cap."""
+    global _admin_last_call_at
+    with _admin_call_lock:
+        now = time.time()
+        wait = _ADMIN_MIN_INTERVAL_SEC - (now - float(_admin_last_call_at or 0))
+        if wait > 0:
+            time.sleep(wait)
+        _admin_last_call_at = time.time()
+
+
 def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, Any]:
     """
     Live organization spend + completion tokens via Admin API.
     Requires OPENAI_ADMIN_KEY. Falls back gracefully when missing/unreachable.
+
+    OpenAI Admin rate limit is 30 requests / minute. Each Credits panel load can
+    need 2–6 HTTP calls (costs + usage, paginated). We cache aggressively and
+    coalesce concurrent fetches for the same window.
     """
     now = time.time()
     window_days = normalize_usage_window(days)
-    cached = _LIVE_CACHE.get(window_days) if isinstance(_LIVE_CACHE.get(window_days), dict) else None
-    if (
-        not force
-        and cached
-        and cached.get("payload") is not None
-        and (now - float(cached.get("at") or 0)) < _LIVE_CACHE_TTL_SEC
-    ):
-        return dict(cached["payload"])
+    hit = _read_live_cache(window_days, now=now, force=force)
+    if hit is not None:
+        return hit
 
+    # Single-flight: if another thread is already fetching this window, wait for it.
+    leader = False
+    wait_event: Optional[threading.Event] = None
+    with _LOCK:
+        hit = _read_live_cache(window_days, now=time.time(), force=force)
+        if hit is not None:
+            return hit
+        existing = _admin_inflight.get(window_days)
+        if existing is not None and not force:
+            wait_event = existing
+        else:
+            wait_event = threading.Event()
+            _admin_inflight[window_days] = wait_event
+            leader = True
+
+    if not leader and wait_event is not None:
+        wait_event.wait(timeout=30.0)
+        result = _admin_inflight_result.get(window_days)
+        if isinstance(result, dict):
+            return dict(result)
+        hit = _read_live_cache(window_days, now=time.time(), force=False)
+        if hit is not None:
+            return hit
+
+    try:
+        payload = _fetch_openai_org_live_uncached(window_days=window_days)
+        _write_live_cache(window_days, payload)
+        _admin_inflight_result[window_days] = dict(payload)
+        return dict(payload)
+    finally:
+        if leader and wait_event is not None:
+            wait_event.set()
+            with _LOCK:
+                if _admin_inflight.get(window_days) is wait_event:
+                    _admin_inflight.pop(window_days, None)
+
+
+def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
+    now = time.time()
     key = _admin_key()
     if not key:
-        payload = {
+        return {
             "available": False,
             "live": False,
             "error": "OPENAI_ADMIN_KEY not configured",
@@ -467,21 +556,20 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
             "num_model_requests": 0,
             "days": window_days,
         }
-        _LIVE_CACHE[window_days] = {"at": now, "payload": payload}
-        return dict(payload)
 
     start_time = int(now) - (window_days * 86400)
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
-    # Admin API caps 1d buckets at 31 per request — page for longer windows.
-    page_limit = min(31, window_days)
+    # Admin API caps 1d buckets at 31 per request — page only as needed.
+    page_limit = min(31, max(1, window_days))
+    max_pages = min(_ADMIN_MAX_PAGES, max(1, (window_days + page_limit - 1) // page_limit))
 
     def _paged_get(url: str) -> List[Dict[str, Any]]:
         buckets: List[Dict[str, Any]] = []
         page: Optional[str] = None
-        for _ in range(8):
+        for page_idx in range(max_pages):
             params: Dict[str, Any] = {
                 "start_time": start_time,
                 "bucket_width": "1d",
@@ -489,6 +577,7 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
             }
             if page:
                 params["page"] = page
+            _throttle_admin_call()
             resp = requests.get(
                 url,
                 headers=headers,
@@ -502,12 +591,19 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
             page = body.get("next_page")
             if not page:
                 break
+            logger.info(
+                "OpenAI Admin paging · url=%s · page=%d/%d · buckets=%d",
+                url.rsplit("/", 1)[-1],
+                page_idx + 1,
+                max_pages,
+                len(buckets),
+            )
         return buckets
 
     def _fetch_costs() -> Tuple[float, str, List[Dict[str, Any]], Optional[str]]:
         spend = 0.0
         curr = "usd"
-        days: List[Dict[str, Any]] = []
+        day_rows: List[Dict[str, Any]] = []
         try:
             for bucket in _paged_get("https://api.openai.com/v1/organization/costs"):
                 day_spend = 0.0
@@ -521,16 +617,16 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
                     day_spend += value
                     if amount.get("currency"):
                         curr = str(amount.get("currency")).lower()
-                days.append(
+                day_rows.append(
                     {
                         "start_time": bucket.get("start_time"),
                         "end_time": bucket.get("end_time"),
                         "spend_usd": round(day_spend, 4),
                     }
                 )
-            return spend, curr, days, None
+            return spend, curr, day_rows, None
         except Exception as exc:
-            return spend, curr, days, f"costs request failed: {exc}"
+            return spend, curr, day_rows, f"costs request failed: {exc}"
 
     def _fetch_usage() -> Tuple[int, int, int, Optional[str]]:
         inp = out = reqs = 0
@@ -553,11 +649,10 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
         except Exception as exc:
             return inp, out, reqs, f"usage request failed: {exc}"
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        costs_fut = pool.submit(_fetch_costs)
-        usage_fut = pool.submit(_fetch_usage)
-        spend_usd, currency, daily_spend, costs_err = costs_fut.result()
-        input_tokens, output_tokens, requests_count, usage_err = usage_fut.result()
+    # Sequential on purpose: parallel costs+usage doubles burst rate against the
+    # shared 30/min Admin cap (and both share the throttle lock anyway).
+    spend_usd, currency, daily_spend, costs_err = _fetch_costs()
+    input_tokens, output_tokens, requests_count, usage_err = _fetch_usage()
 
     err = None
     if costs_err and usage_err:
@@ -569,7 +664,7 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
 
     total_tokens = input_tokens + output_tokens
     avg_daily = round(spend_usd / window_days, 4) if window_days and spend_usd else 0.0
-    payload = {
+    return {
         "available": err is None,
         "live": True,
         "error": err,
@@ -584,8 +679,6 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
         "daily_spend": daily_spend[-14:],
         "fetched_at": now,
     }
-    _LIVE_CACHE[window_days] = {"at": now, "payload": payload}
-    return dict(payload)
 
 
 def summarize_openai_usage_with_live(

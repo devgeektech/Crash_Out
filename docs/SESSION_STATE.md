@@ -7,6 +7,41 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Align API render-all concurrency with worker (5)
+
+Completed:
+- `render_all_episode_scenes` used `min(4, …)`; now uses `MAX_CONCURRENT_SCENES` (5) from `app/studio/worker.py`.
+
+Files: `app/main.py`
+
+### 2026-12-04 — Fix OpenAI Admin API HTTP 429 on Credits page
+
+Root cause:
+- Credits OpenAI panel called `/organization/costs` + `/organization/usage/completions` (paginated, previously up to 8 pages each) per load.
+- In-memory cache was only 90s; concurrent HTMX loads stampeded; Admin cap is **30 req/min**.
+
+Fix:
+- Cache healthy live payloads for **10 minutes**; **5 minutes** after 429.
+- Single-flight coalesce per window; sequential costs→usage; ≥2.2s between Admin HTTP calls.
+- Cap pages to `ceil(days/31)` (max 4).
+
+Files: `app/infra/openai_usage.py`
+
+### 2026-12-04 — Refresh `.env.example` to match live/local key set
+
+Completed:
+- Aligned template with current config: `VIDU_POLL_TIMEOUT_SEC=1800`, `OPENAI_ADMIN_KEY`, `YOUTUBE_API_KEY`, Telegram, `VIDU_LOW_CREDIT_THRESHOLD`, `NEWS_API_KEY` alias, `TEMPORAL_CONNECT_TIMEOUT_SEC=8`.
+- Placeholders only — no real secrets.
+
+Files: `.env.example`
+
+### 2026-12-04 — Configure API keys on live `.env`
+
+Completed:
+- Synced selected local keys onto `/var/www/Crash_Out/.env` (lengths only logged): `VIDU_API_KEY`, `OPENAI_ADMIN_KEY`, `YOUTUBE_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `VIDU_LOW_CREDIT_THRESHOLD`, `VIDEO_ENGINE`, `VIDU_RESOLUTION`.
+- Left protected prod secrets untouched (`AUTH_SECRET_KEY`, `SECRET_ENCRYPTION_KEY`, `DATABASE_URL`, Temporal host settings).
+- Backed up prior `.env` as `.env.bak.prekeys`; restarted `crashout.service` (`active`, `/login` 200).
+
 ### 2026-12-04 — Fix: live library.json dirtying git / blocking pulls
 
 Root cause:
