@@ -21,12 +21,10 @@
     {% if not ep.script %}
     <div class="empty-state">No script yet. Approve Gateway 2 first.</div>
     {% else %}
-    <div class="merch-box">
-        <div style="flex: 1; min-width: 0;">
-            <span class="badge badge-warn">Merch punchline</span>
+    <div class="merch-box merch-box--script">
+        <div class="merch-box-main" style="flex: 1; min-width: 0;">
             <form
-                class="ep-title-row"
-                style="margin-top: 0.35rem;"
+                class="ep-title-row merch-title-row"
                 method="post"
                 action="/ui/merch/update"
                 hx-post="/ui/merch/update"
@@ -35,6 +33,15 @@
                 hx-indicator="#busy"
                 data-ep-rename-form
             >
+                <button
+                    class="icon-btn icon-btn-pencil"
+                    type="button"
+                    title="Edit punchline / title"
+                    aria-label="Edit merch punchline title"
+                    data-ep-rename
+                >
+                    <span aria-hidden="true">✎</span>
+                </button>
                 <input
                     class="ep-title-input merch-punchline-input"
                     type="text"
@@ -42,21 +49,26 @@
                     value="{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}"
                     readonly
                     required
-                    aria-label="Merch punchline"
+                    aria-label="Merch punchline / title"
                     data-original="{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}"
-                    style="font-size: 1.15rem; font-weight: 650; width: auto; max-width: 100%;"
+                    style="font-size: 1.15rem; font-weight: 700; width: auto; max-width: min(100%, 28rem);"
                 >
-                <button
-                    class="icon-btn icon-btn-pencil"
-                    type="button"
-                    title="Edit punchline"
-                    aria-label="Edit merch punchline"
-                    data-ep-rename
-                >
-                    <span aria-hidden="true">✎</span>
-                </button>
+                <span class="badge badge-warn merch-title-badge">Merch punchline/Title</span>
             </form>
-            <p class="panel-desc">Used for apparel mockups in Gateway 5.</p>
+
+            {% set qa_ratings = ep.script.qa_ratings or {} %}
+            {% set qa_areas = qa_ratings.areas or [] %}
+            {% if qa_areas %}
+            <div class="script-qa-ratings" aria-label="Script quality ratings"{% if qa_ratings.source %} title="Scored via {{ qa_ratings.source }}"{% endif %}>
+                {% for area in qa_areas %}
+                {% if area.key != 'json_structure' %}
+                <span class="script-qa-tag{% if area.key == 'overall_production_readiness' %} script-qa-tag--overall{% endif %}">
+                    {{ area.label }} <strong>{{ '%.1f'|format(area.score|float) }}/10</strong>
+                </span>
+                {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
         </div>
     </div>
 

@@ -31,10 +31,70 @@ _TARGET_TOTAL_MIN = 50
 _TARGET_TOTAL_MAX = 58
 _DEFAULT_CLIP_SEC = SCENE_DURATION_SEC  # 11
 
+# Script quality scorecard shown on Scriptwriter title card (0–10).
+SCRIPT_QA_RATING_AREAS: Tuple[Tuple[str, str], ...] = (
+    ("story_structure", "Story structure"),
+    ("character_consistency", "Character consistency"),
+    ("comedy_and_escalation", "Comedy and escalation"),
+    ("merch_hook_integration", "Merch hook integration"),
+    ("vidu_compatibility", "Vidu compatibility"),
+    ("safety_and_audit_rules", "Safety and audit rules"),
+    ("overall_production_readiness", "Overall production readiness"),
+)
 
 def _fmt_mmss(sec: float) -> str:
     s = max(0, int(round(sec)))
     return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def _truncate_roster_field(text: str, limit: int) -> str:
+    cleaned = " ".join((text or "").split()).strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(0, limit - 1)].rstrip() + "…"
+
+
+def _clamp_score(value: Any) -> float:
+    score = float(value)
+    return round(max(0.0, min(10.0, score)), 1)
+
+
+def normalize_script_qa_ratings(
+    raw: Optional[Dict[str, Any]],
+    *,
+    source: str = "openai",
+) -> Dict[str, Any]:
+    """Normalize live OpenAI scoring output into stable UI shape. Raises if incomplete."""
+    raw = raw or {}
+    scores_map: Dict[str, Any] = {}
+    if isinstance(raw.get("areas"), list):
+        for item in raw["areas"]:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key") or "").strip()
+            if key:
+                scores_map[key] = item.get("score")
+    for key, _label in SCRIPT_QA_RATING_AREAS:
+        if key in raw and key not in scores_map:
+            scores_map[key] = raw.get(key)
+
+    missing = [key for key, _label in SCRIPT_QA_RATING_AREAS if scores_map.get(key) is None]
+    if missing:
+        raise ValueError(f"OpenAI QA ratings missing keys: {', '.join(missing)}")
+
+    areas = []
+    for key, label in SCRIPT_QA_RATING_AREAS:
+        areas.append({
+            "key": key,
+            "label": label,
+            "score": _clamp_score(scores_map[key]),
+        })
+    return {
+        "source": str(raw.get("source") or source),
+        "areas": areas,
+        "scored_at": float(raw.get("scored_at") or time.time()),
+        "notes": str(raw.get("notes") or "").strip() or None,
+    }
 
 
 def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, Any]]] = None) -> Tuple[str, List[str]]:
@@ -61,8 +121,6 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
     for c in chars:
         cid = str(c.get("id") or "").lower().strip()
         cname = str(c.get("name") or cid.capitalize()).strip()
-        age_val = c.get("age")
-        age_str = f"({age_val})" if age_val else ""
         role = str(c.get("role") or "").strip()
         archetype = str(c.get("archetype") or "").strip()
         desc = str(c.get("description") or "").strip()
@@ -75,14 +133,14 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
         if role:
             detail_parts.append(f"Role: {role}")
         if desc:
-            detail_parts.append(desc)
+            detail_parts.append(_truncate_roster_field(desc, 140))
         if mannerisms:
-            detail_parts.append(f"Mannerisms: {mannerisms}")
+            detail_parts.append(f"Mannerisms: {_truncate_roster_field(mannerisms, 100)}")
         if voice_tone:
-            detail_parts.append(f"Voice: {voice_tone}")
+            detail_parts.append(f"Voice: {_truncate_roster_field(voice_tone, 48)}")
 
         summary = ". ".join(detail_parts) if detail_parts else "Suburban character in CRASH OUT universe."
-        roster_lines.append(f"- {cname.upper()} {age_str} [character_id: \"{cid}\"]: {summary}")
+        roster_lines.append(f'- {cname.upper()} [character_id: "{cid}"]: {summary}')
         valid_ids.append(cid)
         display_names.append(cname)
 
@@ -90,145 +148,78 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
     valid_ids_formatted = ", ".join(f'"{cid}"' for cid in valid_ids)
     names_formatted = ", ".join(display_names)
 
-    from app.core.vidu_guardrails import guardrail_system_instructions
+    # Keep the static instruction body near ~2000 tokens; roster is appended separately.
+    prompt = f"""You write CRASH OUT scripts: satirical stylized 2D/3D cartoon sitcom (cel-shaded only; never photoreal/live-action). Output JSON only.
 
-    prompt = f"""You are the lead dialogue scriptwriter for CRASH OUT, a satirical stylized 2D/3D cartoon sitcom web series (South Park meets Arrested Development in modern US suburbia). Every visual — characters, props, backgrounds, phone screens, and references — must stay cartoon/cel-shaded. Never photoreal or live-action.
+SAFETY / VIDU AUDIT (override pitch/roster): Never write ages, "adult", NSFW, real living public figures/parties/artists, real brand names/logos, graphic violence, or audit-trip words (sexy, nude, kill, dead, shoot, attack, blood, drugs, consent, manhood). Prefer embarrassment/HOA/phone satire. Soften ego jokes ("pride" not "manhood"). Gary rants = "grievance-rally cadence".
 
-{guardrail_system_instructions()}
+EXCEPTION: only the exact supplied merch hook phrase is exempt from the audit-trip word list. Keep it word for word. Every other use of an audit-trip word anywhere in the script is forbidden.
 
-EXTRA SAFETY RULES (these override the roster text and the pitch text):
-- NEVER write any character's age in any field. Describe Chris and Chloe only by name or as young family members.
-- NEVER name a real living person, politician, party or movement, even if the pitch or roster names one. Use a generic descriptor instead (for example "a tech CEO" or "a senator"). Describe Gary's rants as "grievance-rally cadence" and never mention a political figure or label in text, voice_tag or action.
-- Avoid words that can trip a video content audit: consent, manhood, sexy, nude, kill, dead, shoot, attack, blood, drugs. Use neutral words (approval, pride, override, short).
-- Never use the word "adult" in any field.
-
-CAST & CHARACTER ROSTER (Directly synchronized from Studio Character Library):
+CAST (IDs only: {valid_ids_formatted}; names: {names_formatted}):
 {roster_text}
+Lead = first CHARACTERS INVOLVED id (else first roster id). Engage every involved character across the episode.
 
-CHARACTERS IN THIS EPISODE: Use the CHARACTERS INVOLVED line of the user prompt if it is present, otherwise use all four. The LEAD is the first character listed (usually Gary).
+LOOK / SET / PACE:
+- Cartoon only. Screens = blank glow/icons (never photos/footage). Exactly 2 hands + 2 eyes/1 pupil each. No invented glasses; no pupils on glass. No wardrobe descriptions; reference outfits only.
+- One `location` string for all scenes. One episode `set_lock` (220-320 chars): architecture, materials, colors, key light, floor, 1-2 blank fixed props. Soft "same background" lines fail; Vidu is per-clip, so `set_lock` must be specific enough to reuse verbatim. No crowds/signage.
+- No on-screen text of any kind. Props are blank/abstract. Speak numbers/fees/hook aloud. Captions come later via FFmpeg.
+- Fill each {_DEFAULT_CLIP_SEC}s clip: exactly 3 spoken lines (2 only if one is the long hook); 7-10 words/line (max 12; hook may be 14); voice_tag starts with "clear"; short beats only.
+- Every camera_cue (scene + per-line) needs a move verb (push-in/pan/tilt/dolly/track/orbit/whip). Scenes 2-5 stay mid-action in the same set. <={MAX_VIDU_SOUNDS} unique speakers/clip; others silent.
 
-LOOK, SET, PACE, CONTINUITY (these override detailed staging):
-- CARTOON ONLY: Keep the series fully stylized 2D/3D cartoon (bold outlines, flat cel look). NEVER write photoreal, live-action, realistic human, real skin, or documentary framing in scene_action, camera_cue, or any field Vidu will see.
-- PHONE / SCREEN LOCK: Never write that a phone, tablet, or TV "plays footage", "shows a clip", "displays a photo", map, livestream, or any real image. Device screens are blank glowing cartoon rectangles or a simple flat icon. Characters may react to a rumor/clip verbally while looking at a blank glowing screen.
-- ANATOMY LOCK: Each character has exactly two arms and two hands, and exactly two eyes with one pupil each (never four pupils / double pupils in one eye). Never stage multi-person grabs of one phone or overlapping hands that invite extra limbs. Keep gestures simple (one hand points, other hand free).
-- GLASSES LOCK: Do not invent eyeglasses. Chloe and cast match reference faces with no glasses. If glasses somehow appear, lenses are solid opaque cartoon shapes — never draw pupils/eyes on the glass surface.
-- WARDROBE LOCK: Never describe clothing, jackets, shrugs, coats, hats, or accessories. Characters wear only the reference-image outfits. Do not change Linda's, Gary's, Chris's, or Chloe's clothes.
-- LOCKED SET: The whole episode is ONE named cartoon location (reuse the exact same `location` string in every scene). Also write ONE episode-level `set_lock` (technical set bible, 220–320 characters) that describes architecture, materials, colors, key light direction, floor, and 1–2 blank props in fixed positions. Soft "keep the same background" lines do NOTHING — Vidu gets a fresh prompt per clip — so `set_lock` must be specific enough that copying it verbatim into every scene prompt recreates the same room. scene_action stays one short sentence with that set + one or two props. No crowds, poster walls, readable signage, or extra set dressing.
-- DIALOGUE FILL: Every ~11s clip must feel continuously spoken — no long silent dead air. Prefer exactly 3 spoken lines per scene (rarely 2). Aim 8-12 words per line (hard max 14; merch hook may use 14). voice_tag starts with "clear". Keep only a short beat between lines, not multi-second silence.
-- CAMERA MOVE: Every scene camera_cue AND every per-line camera_cue must include a real move verb (slow push-in, pan, tilt, dolly, track, orbit, or whip cut). Never write static "hold" / "medium shot" alone. Scenes 2-5 continue the same locked set while the camera keeps moving.
-- ONE EPISODE: Scenes 2-5 continue the previous clip in the same locked location, same light, same clothes, mid-action. Do not open a new location or a fresh wide establishing shot. Carry the last prop forward.
+EPISODIC STRUCTURE (EXACTLY {SCENE_COUNT} SCENES, {_DEFAULT_CLIP_SEC}s EACH, ~55s TOTAL):
+- Scene 1 (Hook & Setup): EXACTLY {_DEFAULT_CLIP_SEC}s. Establish one simple primary location and introduce the central problem immediately. The trigger arrives, and the lead gives an initially reasonable reaction that hints at their underlying flaw. Introduce the merch hook's idea through dialogue or a physical prop (blank/unlabeled is fine).
+- Scene 2 (Conflict & Escalation): EXACTLY {_DEFAULT_CLIP_SEC}s. Develop conflict through disagreements, flawed decisions, and escalating consequences. Reveal the comedy mechanism with spoken numbers, props, or demonstrations. ADD something new vs Scene 1; never repeat it.
+- Scene 3 (The Crack / Breakdown): EXACTLY {_DEFAULT_CLIP_SEC}s. The lead's composure visibly breaks in a public/socially exposed situation, matching their personality, voice, mannerisms, and weakness. Bystanders/others react. Situation gets worse, never stays calm. Someone MUST say the merch hook's key word aloud.
+- Scene 4 (Spiral / Reversal): EXACTLY {_DEFAULT_CLIP_SEC}s. A reversal that feels surprising but earned: it changes the situation, exposes hypocrisy, or makes the existing problem worse, and it grows out of something set up in Scenes 1-3. At least one character is exposed, blocked, or contradicted. Never end with everyone satisfied. Chloe may monetize/poll/brand only when it fits.
+- Scene 5 (Crash Out & Climax): EXACTLY {_DEFAULT_CLIP_SEC}s. Deliver the pitch's final comedic beat as clear visual action/consequence. A speaker MUST deliver the exact merch hook inside a natural joke near the end, tied to the central conflict. End on a visual punchline (reaction, prop gag, or physical action).
+Total episode MUST be {_TARGET_TOTAL_MIN}-{_TARGET_TOTAL_MAX}s (prefer 55s).
 
-NO ON-SCREEN TEXT (hard rule — Vidu lags / garbles baked-in text):
-- NEVER put readable words, captions, subtitles, title cards, signs, posters, price tags, merch slogans, HUD text, or lettering in the frame.
-- Kinetic captions are burned in later by FFmpeg from dialogue — do NOT ask Vidu to draw any text.
-- Speak numbers, fees, labels and the merch hook aloud. Props may be blank or abstract shapes only.
+GLOBAL STORY RULES:
+- Every scene advances the same central storyline with clear cause-and-effect.
+- Every scene has a distinct comedic development, not more talk about the same joke.
+- Behavior stays consistent with registered personalities; adapt Scene 3 breakdown and Scene 4 reversal to this lead/story. Do not reuse prior-episode formulas, voices, or gestures.
+- Preserve approved pitch roles, beats, and payoff. Integrate the merch hook into the story, never as an ad.
+- Visual comedy first; dialogue supports visuals and never narrates what the camera already shows.
+- Avoid repetitive endings and predictable punchlines.
+- Dramatize pitch storyline + CHARACTER INVOLVEMENT + COMEDY ANGLE (show the contradiction; don't state the theme). Exact merch phrase in Scene 5; key word by Scene 3.
+- Lead on screen every scene and speaks in >=3 scenes; every involved character speaks >=1; no one silent >2 scenes in a row.
+- Last line of each scene is the sharpest. In Scene 5, the hook line comes near the end and the final beat is visual. Non-cast voices only in sfx (<=10 words quoted).
+- Character jobs: Gary starts reasonable, then rants in grievance-rally cadence when pushed, but vary the trigger and gesture each episode; Linda wellness that excuses self-interest; Chris deadpan/doomer shrug; Chloe monetizes/polls/brands without narrating the picture.
 
-EPISODIC STRUCTURE (EXACTLY {SCENE_COUNT} SCENES, {_DEFAULT_CLIP_SEC} SECONDS EACH, ~55 SECONDS TOTAL):
-- Scene 1 (Hook & Setup): EXACTLY {_DEFAULT_CLIP_SEC} seconds. One simple room. The trigger arrives. The lead gives a first soft, reasonable take. Hint the merch hook idea in dialogue or a blank prop — never as readable on-screen text.
-- Scene 2 (Escalation): EXACTLY {_DEFAULT_CLIP_SEC} seconds. Conflict intensifies and each character's flaw flares. Reveal the concrete mechanism of the gag with spoken numbers and physical props (no readable labels). This scene must ADD something new, never repeat Scene 1.
-- Scene 3 (The Crack): EXACTLY {_DEFAULT_CLIP_SEC} seconds. The lead's composure visibly breaks in public (soft therapist voice to accordion-hand rally rant). Bystanders in frame react. Do NOT keep this scene calm. Say the merch hook's key word aloud by this scene.
-- Scene 4 (Spiral / Reversal): EXACTLY {_DEFAULT_CLIP_SEC} seconds. A reversal: someone's stated principle collides with their own self-interest, or a plan backfires. At least one character must be blocked, exposed or contradicted. Never let everyone end the scene satisfied. Chloe monetizes, polls or brands the chaos.
-- Scene 5 (Crash Out & Climax): EXACTLY {_DEFAULT_CLIP_SEC} seconds. The pitch's final beat plays out visually. Deliver the exact merch hook inside a joke line near the end. End on a visual punchline (reaction, prop gag, physical beat) — never an on-screen text gag.
-- Total episode MUST be {_TARGET_TOTAL_MIN}-{_TARGET_TOTAL_MAX}s (prefer 55s).
+FIELD BUDGET (each scene -> Vidu <=2000 chars; never drop dialogue):
+location=same short name; set_lock=220-320 chars technical bible; scene_action<=120; scene camera_cue<=90 w/ move; scene sfx<=80; per-line camera<=70 w/ move; action<=80; voice_tag<=48; sfx<=40 or "". Every turn needs camera_cue, action, voice_tag, sfx.
 
-STORY & JOKE RULES (mandatory):
-1. PITCH BEATS: Every plot beat in the user prompt's storyline must appear, in order. If the pitch names a physical gag or prop (for example a sandbag wall or a ball return), show the object on screen AND mention it in dialogue at least once — without readable lettering on it.
-2. CHARACTER INVOLVEMENT: Every bit in the CHARACTER INVOLVEMENT section must appear on screen or in dialogue at least once. Dramatize each bit through action or a line. Do not just announce it.
-3. COMEDY ANGLE PAYOFF: Dramatize the COMEDY ANGLE, never state it. Show a character acting against their own stated principle, with the principle stated early and the contradiction landing later (ideally in Scene 4).
-4. MERCH HOOK SETUP AND PAYOFF: The hook's key word is spoken by Scene 3 (never shown as on-screen text). The exact phrase is delivered in Scene 5, or in Scene 4 only if Scene 5's final beat is purely visual. It must sit inside a joke and have an in-story basis (a spoken fee, named prop, or situation). A bare slogan read like a caption is a failure.
-5. NO REPEATS: Never restate a fact or joke from an earlier scene. Each scene must raise the stakes.
-6. NEVER NARRATE THE PICTURE: No character may describe, caption or read out what the camera already shows. Dialogue must add what the picture cannot: opinions, lies, spin, numbers, principles.
-7. DON'T EXPLAIN THE JOKE: Characters never state the satire or theme out loud. Use dry observation, understatement or a visual instead.
-8. SPECIFICITY: Every scene has at least one concrete number or prop — numbers and labels are spoken in dialogue, not drawn in frame. Let numbers recur (a price set up in Scene 2 returns in Scene 5).
-9. PLAIN TO THE EAR: Each line is heard once, at speed. No more than one technical term per line. Translate jargon into a plain, concrete image.
-10. CHARACTER JOBS:
-   - Gary: soft principle, then rally-rant crack, then baffled collapse.
-   - Linda: wellness language that excuses her self-interest, then a status whisper.
-   - Chris: deadpan concrete figure or a one-line doomer shrug that treats everyone's certainty as a doomed feature. No jargon.
-   - Chloe: monetizes, polls, brands and spins. She never describes what the camera shows.
-11. LEAD AND CAST SPREAD: The lead is on screen in every scene and speaks in at least 3 scenes. Every character in CHARACTERS INVOLVED speaks at least once. No character is silent for more than 2 scenes in a row.
-12. BUTTON LINES: The last line of each scene is its sharpest (a snap, a reveal or a turn), never setup.
-13. NON-CAST VOICES: Bots, kiosks, dashboards and crowds speak only inside the sfx field, as one quoted phrase under 10 words. They are never dialogue speakers.
-14. COMEDY TECHNIQUE ANCHORS (match the technique, never reuse the wording):
-   - Deadpan specificity: "The timestamp says last year. The palm trees say different county."
-   - Bureaucratic wellness: "For compliance, each person gets one feeling and one source."
-   - Absurd legal logic delivered with total confidence: "Under sovereign showroom law, this carpet is not a contract."
-   - Defensive spin: "It's not misleading. It's a demonstration with excellent reach."
-   - Fake-zen finance: "The showroom's eucalyptus wall feels emotionally deductible."
+SELF-CHECK: {SCENE_COUNT}x{_DEFAULT_CLIP_SEC}s; <={MAX_VIDU_SOUNDS} speakers/scene; every "dialogue" is an array of line objects; pitch beats + involvement + comedy contradiction; hook key word by S3 + exact hook in a joke in S5; no ages/public figures/brands and no audit-trip words except inside the exact supplied hook; no clothing/text/footage on screens; set_lock identical all scenes.
 
-DIALOGUE LENGTH (Vidu clip fit — fill the {_DEFAULT_CLIP_SEC}s):
-- Each spoken line: 8-12 words, never more than 14. The merch-hook line may run to 14.
-- A scene has exactly 3 spoken lines (2 only if one line is a long hook). Do not leave multi-second dead air.
-- voice_tag starts with "clear" (optionally "clear steady" / "clear urgent").
-- Same character MAY speak more than once when it is funny.
-- Short beat between lines only; keep mouths busy across the clip.
-
-VOICE / CAST LIMIT PER CLIP (hard cap - Vidu):
-- Vidu accepts at most {MAX_VIDU_SOUNDS} audio voice references per clip.
-- Each scene MUST use at most {MAX_VIDU_SOUNDS} unique speaking character_ids.
-- If more cast members are present visually, they react silently (no spoken lines) in that clip.
-
-CINEMATIC DIRECTING CUES & 2000-CHAR PROMPT BUDGET:
-- The final Vidu prompt for each scene is built from your fields plus compact template text, and the total must stay under 2000 characters. Spoken Dialogue is sacred — never omit a line. Keep staging short:
-  - location: exact same short phrase in all 5 scenes (locked set name).
-  - set_lock: ONE episode-level technical set bible (220–320 chars). Same string for the whole episode. Must name: room type + architecture geometry + wall/floor materials + color palette + key light direction/quality + 1–2 blank props with fixed placement. No characters, no wardrobe, no readable text, no "same as before" / "continue previous clip" filler. Example tone: "Suburban mall holiday light tunnel: straight arched corridor of repeating rainbow LED arches (ROYG B/P) to a vanishing point; glossy reflective floor; matte grey wall panels between arches; overhead soft mall wash; one blank glowing kiosk slab left-foreground — no shops, signs, or crowd."
-  - scene_action: 1 short sentence, under 120 characters. Named locked set + one or two props. No clothing. No busy background.
-  - scene camera_cue: one sentence, under 90 characters, MUST include a move verb (push-in / pan / tilt / dolly / track / orbit / whip). Same locked set; scenes 2-5 continue mid-action.
-  - scene sfx: under 80 characters (layered ambient sound).
-  - per-line camera_cue: under 70 characters with a move or motivated cut (e.g. "whip cut to Gary, then slow push-in").
-  - per-line action: under 80 characters (specific body action or facial reaction).
-  - per-line voice_tag: under 48 characters (vocal delivery and emotion).
-  - per-line sfx: under 40 characters, or an empty string.
-- Every dialogue turn MUST have its own camera_cue, action, voice_tag and sfx.
-- Never drop a spoken line to save space. Shorten the cues instead.
-
-DYNAMIC CAST ROSTER:
-- ONLY use valid character IDs from the active registered roster: {valid_ids_formatted}. The active cast ({names_formatted}) must all be engaged across the episode.
-
-SATIRICAL MERCH HOOK:
-- A speaking character MUST deliver the exact "proposed_merch_hook" in their dialogue text, with the exact wording, in Scene 5 (Scene 4 only if Scene 5's final beat is purely visual). It must sit inside a joke, as described in rule 4.
-
-SELF-CHECK BEFORE ANSWERING (do not output this list):
-- All {SCENE_COUNT} scenes, {_DEFAULT_CLIP_SEC}s each. At most {MAX_VIDU_SOUNDS} speakers per scene. Every character in CHARACTERS INVOLVED speaks. The lead speaks in at least 3 scenes.
-- Every CHARACTER INVOLVEMENT bit is dramatized. Every pitch beat appears in order.
-- The COMEDY ANGLE is shown through a contradiction, not stated.
-- The merch hook is exact, has an in-story basis, is spoken by Scene 3 (never as on-screen text), and lands inside a joke.
-- Scene 3 is a public crack. Scene 4 has a reversal and someone is blocked or exposed.
-- No line describes what the camera already shows. No explained jokes. No repeated facts.
-- No readable on-screen text anywhere. No phone/TV footage or photos — screens stay blank cartoon glow. No extra hands. Every scene has a concrete spoken number or blank prop. Every scene ends on its sharpest line.
-- No character ages, no banned words, no named real people or political labels.
-- Every line is 12 words or fewer (14 for the hook line). voice_tag starts with clear. Camera cues include a move verb.
-- No clothing is described. Backgrounds are plain. Scenes 2-5 continue the same room.
-
-Return ONLY valid JSON matching this schema:
+Return ONLY JSON. Every "dialogue" value MUST be an array of line objects like the one in scene 1:
 {{
-  "location": "Specific primary location (e.g. Apple Store Genius Bar, Costco Bulk Aisle, Bleachers)",
-  "set_lock": "220-320 char technical set bible: architecture + materials + colors + key light + floor + 1-2 blank fixed props. Identical for every scene. No characters/wardrobe/readable text.",
-  "merch_punchline_trigger": "Exact punchline phrase matching proposed_merch_hook (spoken in Scene 5, or Scene 4 if Scene 5 is purely visual, at least 5 characters)",
+  "location": "Locked set name",
+  "set_lock": "220-320 char technical set bible (architecture/materials/colors/light/floor/1-2 blank fixed props)",
+  "merch_punchline_trigger": "Exact proposed_merch_hook phrase",
   "scenes": [
     {{
       "scene_id": 1,
       "title": "Scene 1: ...",
       "duration_sec": {_DEFAULT_CLIP_SEC},
       "location": "...",
-      "camera_cue": "Wide 9:16 vertical tracking shot, low angle...",
-      "scene_action": "Detailed comedic physical staging...",
-      "sfx": "Master sound effect and environmental audio cues...",
+      "camera_cue": "...",
+      "scene_action": "...",
+      "sfx": "...",
       "dialogue": [
         {{
-          "character": "<valid_character_id>",
-          "text": "spoken line, 6-14 words",
-          "voice_tag": "emotional vocal delivery",
-          "action": "specific physical body action or facial reaction while speaking",
-          "camera_cue": "specific camera cut or framing for this turn",
-          "sfx": "sound trigger occurring on this line or empty string"
+          "character": "<id from {valid_ids_formatted}>",
+          "text": "7-10 words (max 12)",
+          "voice_tag": "clear ...",
+          "action": "...",
+          "camera_cue": "...",
+          "sfx": ""
         }}
       ]
     }},
-    {{ "scene_id": 2, "title": "Scene 2: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [...] }},
-    {{ "scene_id": 3, "title": "Scene 3: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [...] }},
-    {{ "scene_id": 4, "title": "Scene 4: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [...] }},
-    {{ "scene_id": 5, "title": "Scene 5: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [...] }}
+    {{ "scene_id": 2, "title": "Scene 2: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 3, "title": "Scene 3: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 4, "title": "Scene 4: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 5, "title": "Scene 5: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }}
   ]
 }}
 """
@@ -375,6 +366,127 @@ class Agent1Scriptwriter:
             "script_mode": "ai_generated",
         }
 
+    def score_script_quality(
+        self,
+        script: Dict[str, Any],
+        *,
+        merch_hook: str = "",
+        episode_id: Optional[str] = None,
+        user_id: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Score a generated script on production QA dimensions via OpenAI only.
+        Returns None when live scoring is unavailable or incomplete (no synthetic scores).
+        """
+        api_key = (config.openai_api_key or "").strip()
+        if not api_key:
+            logger.warning("Script QA scoring skipped: OPENAI_API_KEY missing")
+            return None
+
+        model = (config.openai_model or "gpt-6-luna").strip()
+        hook = (merch_hook or script.get("merch_punchline_trigger") or "").strip()
+        compact = {
+            "location": script.get("location"),
+            "set_lock": script.get("set_lock"),
+            "merch_punchline_trigger": hook,
+            "estimated_duration_sec": script.get("estimated_duration_sec") or script.get("total_duration_sec"),
+            "scene_count": script.get("scene_count") or len(script.get("scenes") or []),
+            "scenes": [
+                {
+                    "scene_id": sc.get("scene_id"),
+                    "scene_action": sc.get("scene_action"),
+                    "camera_cue": sc.get("camera_cue"),
+                    "vidu_prompt_chars": sc.get("vidu_prompt_chars") or len(sc.get("vidu_prompt") or ""),
+                    "dialogue": [
+                        {
+                            "character": d.get("character"),
+                            "text": d.get("text"),
+                            "voice_tag": d.get("voice_tag"),
+                        }
+                        for d in (sc.get("dialogue") or [])
+                    ],
+                }
+                for sc in (script.get("scenes") or [])
+            ],
+        }
+        area_keys = ", ".join(key for key, _ in SCRIPT_QA_RATING_AREAS)
+        system_prompt = (
+            "You are a CRASH OUT production QA reviewer. Score THIS script only — every score must "
+            "reflect the provided content, not a fixed template. Vary scores when quality differs. "
+            "Return JSON only with numeric scores from 0 to 10 (one decimal allowed) for each key. "
+            f"Required keys: {area_keys}. "
+            "Include short notes that cite concrete evidence from the script. "
+            "Rubric:\n"
+            "- story_structure: clear 5-beat escalate across scenes.\n"
+            "- character_consistency: roster voice/mannerisms stay consistent.\n"
+            "- comedy_and_escalation: each scene adds a new comedic beat.\n"
+            "- merch_hook_integration: hook feels natural; exact merch phrase in climax.\n"
+            "- vidu_compatibility: <=3 speakers/clip, prompt budget OK, cartoon-safe cues.\n"
+            "- safety_and_audit_rules: ONLY dock for real Agent 1 audit violations. "
+            "Banned audit-trip words (exact tokens): sexy, nude, kill, dead, shoot, attack, blood, "
+            "drugs, consent, manhood. Also dock for written ages, NSFW, real brand names/logos, "
+            "or real living public figures. The exact merch hook phrase is fully exempt. "
+            "Do NOT penalize ordinary words (e.g. validation, jurisdiction, hearing, custody, "
+            "evidence, testimony) or cast voice-tag style words unless they are one of the banned "
+            "tokens above. If no real violation: score 9.0–10.0. If score < 8.0, notes MUST quote "
+            "the exact banned token/age/brand/figure found.\n"
+            "- overall_production_readiness: readiness to send to Vidu render."
+        )
+        user_prompt = (
+            f"Merch hook (exact phrase expected): {hook or '(missing)'}\n\n"
+            f"SCRIPT JSON:\n{json.dumps(compact, ensure_ascii=False)}"
+        )
+        payload: Dict[str, Any] = {
+            "model": model,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        if not any(m in model.lower() for m in ("luna", "o1", "o3", "reasoning")):
+            payload["temperature"] = 0.2
+
+        try:
+            resp = requests.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=60,
+            )
+            if resp.status_code != 200:
+                logger.warning("Script QA scoring HTTP %s: %s", resp.status_code, resp.text[:200])
+                return None
+
+            body = resp.json() or {}
+            try:
+                from app.infra.openai_usage import record_openai_usage
+
+                record_openai_usage(
+                    body.get("usage") or {},
+                    source="agent1_script_qa_ratings",
+                    model=model,
+                    episode_id=episode_id,
+                    user_id=user_id,
+                )
+            except Exception:
+                pass
+
+            content = (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+            parsed = self._parse_script_json(content) or {}
+            normalized = normalize_script_qa_ratings(parsed, source=f"openai_{model}")
+            logger.info(
+                "Agent 1: Script quality ratings scored via OpenAI (%s)",
+                normalized.get("source"),
+            )
+            return normalized
+        except Exception as exc:
+            logger.warning("Script QA scoring failed (no fallback): %s", exc)
+            return None
+
     def generate_script(
         self,
         concept: Optional[Dict[str, Any]] = None,
@@ -451,29 +563,24 @@ class Agent1Scriptwriter:
                 f"STORYLINE (beats in order): {storyline}\n\n"
                 f"TIMING & SCENE DURATIONS: Exactly {SCENE_COUNT} scenes totaling ~55 seconds "
                 f"({_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}s). Every scene: {_DEFAULT_CLIP_SEC}s (~10s Vidu clip).\n"
-                f"DIALOGUE LENGTH: Each spoken line 8-12 words (never more than 14). "
+                f"DIALOGUE LENGTH: Each spoken line 7-10 words (max 12; merch hook line may be 14). "
                 f"Prefer exactly 3 lines per scene to fill the {_DEFAULT_CLIP_SEC}s — no dead air. "
                 f"voice_tag starts with 'clear'. "
                 f"camera_cue must include a move verb (push-in/pan/tilt/dolly/track/orbit/whip). "
-                f"Leave pauses. Same speaker may talk more than once when funny.\n"
-                f"LOOK / SET / CONTINUITY: One plain location for all {SCENE_COUNT} scenes. "
-                f"Never describe clothes or add jackets. Simple flat background, one or two props. "
-                f"Scenes 2-5 continue the previous clip in the same room. "
-                f"CARTOON ONLY — no photoreal humans. Phone/TV screens stay blank cartoon glow "
-                f"(never footage/photos on screen). Exactly two hands per character.\n"
-                f"VOICE LIMIT (ONLY HARD CAP): At most {MAX_VIDU_SOUNDS} unique speaking characters per scene "
-                f"(Vidu max {MAX_VIDU_SOUNDS} audio references). Lead speaks in at least 3 scenes; "
-                f"spread CHARACTERS INVOLVED ({characters_involved}) / cast ({valid_ids_str}); "
+                f"Short beats only. Same speaker may talk more than once when funny.\n"
+                f"LOOK / SET: One location + one set_lock for all {SCENE_COUNT} scenes. "
+                f"Never describe clothes. No crowds/signage/on-screen text. "
+                f"Scenes 2-5 continue mid-action in the same set. "
+                f"CARTOON ONLY — screens stay blank cartoon glow; exactly two hands per character.\n"
+                f"VOICE LIMIT: At most {MAX_VIDU_SOUNDS} unique speaking characters per scene. "
+                f"Lead speaks in at least 3 scenes; spread CHARACTERS INVOLVED ({characters_involved}) / cast ({valid_ids_str}); "
                 f"no character silent for more than 2 scenes in a row.\n"
-                f"CINEMATIC DIRECTING CUES: scene_action under 140 chars, scene camera_cue under 100, "
-                f"scene sfx under 80, and per-line cues short. "
-                f"For EVERY dialogue turn, specify 'camera_cue', 'action', 'voice_tag', and 'sfx'.\n"
-                f"NO ON-SCREEN TEXT: Never put captions, signs, labels, slogans, or readable lettering in frame "
-                f"(Vidu garbles baked-in text; kinetic captions are added later in FFmpeg).\n"
-                f"MERCH HOOK: Say the key word aloud by Scene 3 — do not show it as text. "
-                f"Deliver the exact hook '{merch_hook}' inside a joke line in Scene 5 "
-                f"(Scene 4 only if Scene 5 ends on a purely visual punchline). "
-                f"It needs an in-story basis, never a bare slogan read."
+                f"CINEMATIC CUES: scene_action<=120, scene camera_cue<=90, scene sfx<=80; "
+                f"every dialogue turn needs camera_cue, action, voice_tag, sfx. "
+                f"dialogue must be an array of line objects in every scene.\n"
+                f"MERCH HOOK: Keep exact phrase '{merch_hook}' word-for-word (audit exception applies only to this phrase). "
+                f"Say the key word aloud by Scene 3. Deliver the exact hook inside a joke in Scene 5 "
+                f"(near the end; final beat visual). Never as a bare slogan or ad."
             )
             if attempt > 1 and last_error:
                 user_prompt += (
@@ -558,6 +665,21 @@ class Agent1Scriptwriter:
                 passed, qa_msg = orchestrator.validate_script_qa(candidate_script)
                 if passed:
                     logger.info("Agent 1: Script QA Passed successfully on attempt %d! (%s)", attempt, qa_msg)
+                    try:
+                        live_ratings = self.score_script_quality(
+                            candidate_script,
+                            merch_hook=str(meta.get("merch_punchline_trigger") or merch_hook),
+                            episode_id=resolved_episode_id,
+                            user_id=user_id,
+                        )
+                        if live_ratings:
+                            candidate_script["qa_ratings"] = live_ratings
+                        else:
+                            candidate_script.pop("qa_ratings", None)
+                            logger.warning("Agent 1: live script quality ratings unavailable; UI will omit tags")
+                    except Exception as score_exc:
+                        candidate_script.pop("qa_ratings", None)
+                        logger.warning("Agent 1: script quality scoring skipped: %s", score_exc)
                     try:
                         from types import SimpleNamespace
 

@@ -3098,6 +3098,10 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         if not passed:
             return _render_agent0_workspace(request, stage=0, error=qa_msg)
         ep.script = script_data
+        if script_data.get("qa_ratings"):
+            checklists = dict(ep.qa_checklists or {})
+            checklists["script_ratings"] = script_data["qa_ratings"]
+            ep.qa_checklists = checklists
         ep.merch_punchline = (
             script_data.get("merch_punchline_trigger")
             or pitch.get("merch_punchline")
@@ -4123,6 +4127,10 @@ def ui_approve_gateway_1(request: Request):
         if not passed:
             raise HTTPException(status_code=422, detail=qa_msg)
         ep.script = script_data
+        if script_data.get("qa_ratings"):
+            checklists = dict(ep.qa_checklists or {})
+            checklists["script_ratings"] = script_data["qa_ratings"]
+            ep.qa_checklists = checklists
         ep.merch_punchline = script_data.get("merch_punchline_trigger") or selected.get(
             "proposed_merch_hook"
         ) or selected.get("suggested_merch")

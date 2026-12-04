@@ -7,6 +7,80 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-04 — Dialogue Review meta cleanup
+
+- Removed `time_range · Ns · Lead` subtitle under Dialogue Review; tightened panel/meta margins around that heading.
+
+Files: `app/templates/partials/script_scene_block.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Fix over-strict Safety QA scoring
+
+- Safety rubric now matches Agent 1’s real audit list only; stops false penalties for ordinary words / voice tags. Confirmed scores are live OpenAI values scored right after script QA pass.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Drop JSON structure QA tag
+
+- Removed `json_structure` from the OpenAI scorecard and Stage 2 tag row (also hidden for older stored ratings).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`
+
+### 2026-12-04 — Script QA ratings: live OpenAI only
+
+- Removed heuristic/static rating fallbacks. Tags render only when `script.qa_ratings` comes from OpenAI; incomplete/failed scoring omits the tag row.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`
+
+### 2026-12-04 — Overall readiness tag accent
+
+- Overall production readiness uses a soft green pill (`#d9ebe0` / `#1f4a35`) so it stands apart from the flat mauve QA tags.
+
+Files: `app/static/css/app.css`
+
+### 2026-12-04 — Script QA ratings: darker tags + OpenAI scoring
+
+- Darkened rating tag text (`#2a1f28` / `#140e16`) for readability.
+- After Agent 1 script QA pass, OpenAI scores 8 production dimensions; result stored on `script.qa_ratings` (+ `qa_checklists.script_ratings`). Heuristic fallback if scoring fails.
+- Stage 2 title card renders live `qa_ratings.areas` (static fallback only for older scripts).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`, `app/ui.py`, `app/main.py`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-04 — Scriptwriter QA rating tag colors
+
+- Softened QA tags to muted mauve/taupe pills instead of bright info/ok badges.
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Scriptwriter QA ratings as tags
+
+- Replaced the Area/Rating table with wrapped badge tags (`Area score/10`) under the merch title row (still static placeholders).
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Scriptwriter merch title card + static QA ratings
+
+- Title row: pencil left of title, then title, then `Merch punchline/Title` badge.
+- Removed Gateway 5 apparel mockup helper text.
+- Added static script QA ratings (placeholder until real scores are wired).
+
+Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`
+
+### 2026-12-04 — Agent 1 prompt: merch-hook audit exception + dialogue schema
+
+- Added merch-hook exemption from audit-trip words (exact phrase only).
+- Banned real brand names/logos; tightened Scene 4 “earned reversal”; dialogue 7–10 words (max 12).
+- JSON examples now show dialogue as arrays of line objects for every scene.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-04 — Agent 1 episodic structure + ~2k-token prompt trim
+
+- Replaced Scene 1–5 beat sheet with clearer Hook / Escalation / Crack / Reversal / Climax language.
+- Added GLOBAL STORY RULES block (cause-effect, visual-first, no ad-hook, no on-screen text).
+- Compressed locks, dialogue caps, self-check, and JSON schema toward ~2000 tokens; trimmed roster fields; dropped ages from roster lines.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
 ### 2026-12-04 — Episode Set lock bible for Vidu background continuity
 
 Problem: soft Continuity lines do nothing because each clip is an independent Vidu job.

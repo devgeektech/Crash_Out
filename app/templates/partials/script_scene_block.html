@@ -35,7 +35,7 @@
                 hx-swap="innerHTML"
             >
                 <!-- Vidu Q4 Video Prompt & Character References (Moved Above) -->
-                <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
+                <div id="vidu-prompt-card" class="vidu-prompt-card" style="margin-bottom: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); transition: all 0.2s ease;">
                     <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm) var(--radius-sm) 0 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
                         <span style="font-size: 0.9rem; font-weight: 700; color: var(--text);">Vidu Q4 Video Prompt &amp; Character References</span>
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -110,15 +110,9 @@
                 </div>
 
                 <!-- Clip Section: Heading, Scene Action & Screenplay Dialogues (Moved Below) -->
-                <div class="script-scene-meta script-edit-meta" style="margin-bottom: 0.85rem;">
+                <div class="script-scene-meta script-edit-meta">
                     <div class="script-edit-heading">
-                        <h2 class="script-scene-title" style="font-size: 1.25rem; font-weight: 700; margin: 0;">Dialogue Review</h2>
-                        <p class="panel-desc muted" style="margin: 0.2rem 0 0; font-weight: 400;">
-                            {% if active_script_scene.time_range %}{{ active_script_scene.time_range }} · {% endif %}{{ active_script_scene.duration_sec or 11 }}s
-                            {% if active_script_scene.primary_character or (active_script_scene.characters and active_script_scene.characters[0]) %}
-                            · Lead: {{ (active_script_scene.primary_character or active_script_scene.characters[0])|capitalize }}
-                            {% endif %}
-                        </p>
+                        <h2 class="script-scene-title" style="font-size: 1.15rem; font-weight: 700; margin: 0;">Dialogue Review</h2>
                     </div>
                     {% if clip_ready and ep.current_gateway and ep.current_gateway|int >= 3 %}
                     <div class="script-save-status">
@@ -137,7 +131,7 @@
                 {% endif %}
 
                 {% if active_script_scene.scene_action or active_script_scene.camera_cue or active_script_scene.location %}
-                <div class="scene-direction-card" style="margin-bottom: 1rem; padding: 0.85rem 1rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                <div class="scene-direction-card" style="margin-bottom: 0.75rem; padding: 0.7rem 0.85rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">
                     {% if active_script_scene.location %}
                     <div style="font-size: 0.8rem; font-weight: 700; color: var(--muted); margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.04em;">
                         📍 {{ active_script_scene.location }}

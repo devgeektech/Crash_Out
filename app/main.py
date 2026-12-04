@@ -412,6 +412,10 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=422, detail=qa_msg)
 
     ep.script = script_data
+    if script_data.get("qa_ratings"):
+        checklists = dict(ep.qa_checklists or {})
+        checklists["script_ratings"] = script_data["qa_ratings"]
+        ep.qa_checklists = checklists
     ep.merch_punchline = script_data.get("merch_punchline_trigger")
     ep.status = "WAITING_GATEWAY_2"
     ep.current_gateway = 2
