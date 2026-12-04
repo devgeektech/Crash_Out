@@ -82,6 +82,11 @@ tmp/
 *.mov
 *.wav
 *.mp3
+# Runtime character library edits (UI create/update) must not dirty git / block deploys.
+# Canonical defaults live in characters/library.seed.json (tracked).
+characters/library.json
+characters/library.json.tmp
+
 # Keep character reference art + voice samples tracked
 !characters/**/*.png
 !characters/**/*.jpg
