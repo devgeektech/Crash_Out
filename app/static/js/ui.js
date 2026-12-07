@@ -737,20 +737,41 @@
             }
             return;
         }
-        if (!path.includes("/ui/agent0/approve-pitch")) return;
-        // Close Episode Pitch immediately, then show generating alert while script builds.
-        window.closeResearchPitchModal && window.closeResearchPitchModal();
-        if (window.showInAppToast) {
-            window.showInAppToast("Generating Script…", "info", 0);
+        if (
+            path.includes("/ui/agent0/approve-pitch") ||
+            path.includes("/ui/gateway/1/approve")
+        ) {
+            // Close Episode Pitch immediately; script continues in the background.
+            window.closeResearchPitchModal && window.closeResearchPitchModal();
+            window.__scriptBusy = true;
+            if (typeof syncTopBusyBar === "function") syncTopBusyBar();
+            else {
+                const busy = document.getElementById("busy");
+                if (busy) {
+                    busy.classList.add("is-busy");
+                    busy.setAttribute("aria-hidden", "false");
+                }
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast("Generating Script…", "info", 0);
+            }
         }
     });
 
     document.body.addEventListener("htmx:afterRequest", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
-        if (!path.includes("/ui/agent0/approve-pitch")) return;
+        if (
+            !path.includes("/ui/agent0/approve-pitch") &&
+            !path.includes("/ui/gateway/1/approve")
+        ) {
+            return;
+        }
         window.closeResearchPitchModal && window.closeResearchPitchModal();
-        if (!evt.detail?.successful && window.showInAppToast) {
-            window.showInAppToast("Script generation failed", "error", 4000);
+        if (!evt.detail?.successful) {
+            window.__scriptBusy = false;
+            if (window.showInAppToast) {
+                window.showInAppToast("Script generation failed", "error", 4000);
+            }
         }
     });
 
@@ -850,15 +871,51 @@
         }
     });
 
-    // —— Top busy bar (HTMX + long-running Mockup / deferred research) ——
+    // —— Animation stage: when clips finish, keep Full episode panel live ——
+    window.__masterReadyToastAt = 0;
+
+    document.body.addEventListener("masterReady", (evt) => {
+        const detail = evt.detail || {};
+        const now = Date.now();
+        // Avoid toast spam if the last poll already flipped Ready.
+        if (now - (window.__masterReadyToastAt || 0) < 8000) return;
+        window.__masterReadyToastAt = now;
+        if (window.showInAppToast) {
+            window.showInAppToast(detail.message || "Full episode ready", "ok", 5000);
+        }
+        // Soft-refresh credits strip without a full page reload.
+        try {
+            const credits = document.getElementById("sidebar-credits-panel");
+            if (credits && window.htmx) {
+                window.htmx.trigger(credits, "load");
+            }
+        } catch (_) { /* ignore */ }
+    });
+
+    document.body.addEventListener("htmx:afterSwap", (evt) => {
+        const target = evt.detail && evt.detail.target;
+        if (!target || !target.id) return;
+        // Scene card left the loading state → nudge master panel immediately.
+        if (String(target.id).startsWith("scene-card-") && !target.classList.contains("is-loading")) {
+            document.body.dispatchEvent(new CustomEvent("clipReady", {
+                detail: { scene_id: String(target.id).replace("scene-card-", "") },
+            }));
+        }
+    });
+
+    // —— Top busy bar (HTMX + long-running Mockup / script / deferred research) ——
     window.__mockupBusy = false;
+    window.__scriptBusy = false;
 
     function syncTopBusyBar() {
         const bar = document.getElementById("busy");
         if (!bar) return;
         const deferred = !!document.querySelector("#research-root[data-research-deferred='1']");
-        const hold = !!window.__mockupBusy || deferred;
+        // SSR / HTMX can paint Searching... before __mockupBusy is set — trust the button too.
+        const searchingBtn = !!document.querySelector("#research-mockup-btn.is-searching");
+        const hold = !!window.__mockupBusy || !!window.__scriptBusy || searchingBtn || deferred;
         bar.classList.toggle("is-busy", hold);
+        bar.setAttribute("aria-hidden", hold ? "false" : "true");
     }
 
     // —— Mockup background search (survives page switches) ——
@@ -960,7 +1017,20 @@
         const elt = evt.detail && evt.detail.elt;
         if (elt && elt.id === "research-mockup-btn") {
             window.__mockupBusy = true;
+            // Show Searching immediately (don't wait for the swap / HX-Trigger).
+            setMockupButtonSearching(true);
             syncTopBusyBar();
+        }
+    });
+
+    document.body.addEventListener("htmx:afterRequest", (evt) => {
+        const elt = evt.detail && evt.detail.elt;
+        if (elt && (elt.id === "research-mockup-btn" || (elt.getAttribute && elt.getAttribute("data-mockup-btn")))) {
+            // HTMX clears htmx-request from #busy when the POST ends; re-assert is-busy
+            // so the top bar stays visible for the whole background search.
+            if (window.__mockupBusy || document.querySelector("#research-mockup-btn.is-searching")) {
+                syncTopBusyBar();
+            }
         }
     });
 
@@ -968,7 +1038,96 @@
         window.startMockupSearchPolling(evt.detail || {});
     });
 
-    // Resume Searching state + polling after any full/partial page load.
+    // —— Background Agent 1 script generation (Approve Pitch) ——
+    window.__scriptPollTimer = window.__scriptPollTimer || null;
+    window.__scriptFinishing = false;
+
+    async function fetchScriptStatus(ack = false) {
+        const url = ack ? "/ui/queue/script/status?ack=1" : "/ui/queue/script/status";
+        const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`script status ${res.status}`);
+        return res.json();
+    }
+
+    async function finishScriptGeneration(job) {
+        if (window.__scriptFinishing) return;
+        window.__scriptFinishing = true;
+        try {
+            if (window.__scriptPollTimer) {
+                window.clearInterval(window.__scriptPollTimer);
+                window.__scriptPollTimer = null;
+            }
+            const status = String(job?.status || "");
+            const epId = String(job?.episode_id || "");
+            window.__scriptBusy = false;
+            syncTopBusyBar();
+            if (status === "error") {
+                if (window.showInAppToast) {
+                    window.showInAppToast(job?.error || "Script generation failed", "error", 7000);
+                }
+                await fetchScriptStatus(true);
+                return;
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast(job?.message || "Script ready", "ok", 5000);
+            }
+            await fetchScriptStatus(true);
+            const stageUrl = epId
+                ? `/ui/stage/2?scene=1&episode=${encodeURIComponent(epId)}`
+                : "/ui/stage/2?scene=1";
+            const push = epId
+                ? `/studio?stage=2&scene=1&episode=${encodeURIComponent(epId)}`
+                : "/studio?stage=2&scene=1";
+            try { history.pushState({}, "", push); } catch (_) {}
+            if (window.htmx) {
+                window.htmx.ajax("GET", stageUrl, {
+                    target: "#workspace",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            } else {
+                window.location.href = push;
+            }
+        } finally {
+            window.__scriptFinishing = false;
+        }
+    }
+
+    window.startScriptGenerationPolling = function(detail) {
+        window.__scriptBusy = true;
+        syncTopBusyBar();
+        if (detail && window.showInAppToast) {
+            window.showInAppToast(
+                detail.message || "Generating Script…",
+                "info",
+                0
+            );
+        }
+        if (window.__scriptPollTimer) {
+            window.clearInterval(window.__scriptPollTimer);
+        }
+        window.__scriptPollTimer = window.setInterval(async () => {
+            try {
+                const job = await fetchScriptStatus(false);
+                if (job.running) {
+                    window.__scriptBusy = true;
+                    syncTopBusyBar();
+                    return;
+                }
+                if (job.status === "done" || job.status === "error") {
+                    await finishScriptGeneration(job);
+                }
+            } catch (_) {
+                // Keep polling through transient blips.
+            }
+        }, 1500);
+    };
+
+    document.body.addEventListener("scriptGenerationStarted", (evt) => {
+        window.startScriptGenerationPolling(evt.detail || {});
+    });
+
+    // Resume Searching / script-generation state after any full/partial page load.
     async function resumeMockupSearchIfNeeded() {
         try {
             const job = await fetchMockupStatus(false);
@@ -985,14 +1144,33 @@
         syncTopBusyBar();
     }
 
+    async function resumeScriptGenerationIfNeeded() {
+        try {
+            const job = await fetchScriptStatus(false);
+            if (job.running) {
+                window.startScriptGenerationPolling({
+                    message: job.message || "Generating Script…",
+                    episode_id: job.episode_id || "",
+                });
+            } else if (job.status === "done" || job.status === "error") {
+                await finishScriptGeneration(job);
+            } else {
+                window.__scriptBusy = false;
+            }
+        } catch (_) {}
+        syncTopBusyBar();
+    }
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             syncTopBusyBar();
             resumeMockupSearchIfNeeded();
+            resumeScriptGenerationIfNeeded();
         });
     } else {
         syncTopBusyBar();
         resumeMockupSearchIfNeeded();
+        resumeScriptGenerationIfNeeded();
     }
     document.body.addEventListener("htmx:afterSwap", (evt) => {
         syncTopBusyBar();
@@ -1000,6 +1178,7 @@
         if (!target) return;
         if (target.id === "workspace" || (target.querySelector && target.querySelector("#research-mockup-btn"))) {
             resumeMockupSearchIfNeeded();
+            resumeScriptGenerationIfNeeded();
         }
     });
 })();

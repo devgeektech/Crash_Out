@@ -12,7 +12,11 @@ from app.core.personas import (  # noqa: F401 — re-exported for existing impor
     SCENE_COUNT,
     SCENE_DURATION_SEC,
     EPISODE_DURATION_SEC,
+    SCRIPTWRITER_PROMPT_MAX_TOKENS,
+    SCRIPTWRITER_PROMPT_TARGET_TOKENS,
     VIDU_PROMPT_MAX_CHARS,
+    VIDU_PROMPT_MAX_TOKENS,
+    VIDU_PROMPT_TARGET_TOKENS,
     get_vidu_system_style_prefix,
     get_vidu_character_persona_prompt,
 )
@@ -29,8 +33,25 @@ class PlatformCredentials(BaseModel):
     vidu_reference_model: str = os.getenv("VIDU_REFERENCE_MODEL", "viduq4-preview")
     vidu_resolution: str = os.getenv("VIDU_RESOLUTION", "540p")
     vidu_poll_timeout_sec: int = int(os.getenv("VIDU_POLL_TIMEOUT_SEC", "1800"))
+    vidu_prompt_max_tokens: int = int(
+        os.getenv("VIDU_PROMPT_MAX_TOKENS", str(VIDU_PROMPT_MAX_TOKENS))
+    )
+    vidu_prompt_target_tokens: int = int(
+        os.getenv("VIDU_PROMPT_TARGET_TOKENS", str(VIDU_PROMPT_TARGET_TOKENS))
+    )
+    # Per-scene Vidu prompt stays character-budgeted (1980 target / 2000 hard).
     vidu_prompt_max_chars: int = int(
         os.getenv("VIDU_PROMPT_MAX_CHARS", str(VIDU_PROMPT_MAX_CHARS))
+    )
+    # Agent 1 scriptwriter OpenAI instruction budget (system+user), in tokens.
+    scriptwriter_prompt_max_tokens: int = int(
+        os.getenv("SCRIPTWRITER_PROMPT_MAX_TOKENS", str(SCRIPTWRITER_PROMPT_MAX_TOKENS))
+    )
+    scriptwriter_prompt_target_tokens: int = int(
+        os.getenv(
+            "SCRIPTWRITER_PROMPT_TARGET_TOKENS",
+            str(SCRIPTWRITER_PROMPT_TARGET_TOKENS),
+        )
     )
 
     # Agent 0 — friction scoring / embeddings (optional; heuristic fallback)

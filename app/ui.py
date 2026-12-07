@@ -510,17 +510,34 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
                 "progress_pct": 100,
             }
         err = str(progress.get("job_error") or "")
+        err_l = err.lower()
         audit_failed = bool(progress.get("is_failed")) and (
-            "AuditSubmitIllegal" in err or "content audit" in err.lower()
+            "AuditSubmitIllegal" in err or "content audit" in err_l
         )
         audio_format_failed = bool(progress.get("is_failed")) and (
-            "AudioFormatInvalid" in err or "audioformatinvalid" in err.lower()
+            "AudioFormatInvalid" in err or "audioformatinvalid" in err_l
+        )
+        network_failed = bool(progress.get("is_failed")) and any(
+            token in err_l
+            for token in (
+                "ssl",
+                "tls",
+                "max retries",
+                "unexpected_eof",
+                "timed out",
+                "timeout",
+                "api.vidu.com",
+                "connection",
+                "network error",
+            )
         )
         scene_credits = float(by_scene_credits.get(str(sid), 0.0))
         if audit_failed:
             failure_label = "AuditSubmitIllegal"
         elif audio_format_failed:
             failure_label = "AudioFormatInvalid"
+        elif network_failed:
+            failure_label = "Vidu connection error"
         elif progress.get("is_failed"):
             failure_label = "Render failed"
         else:
@@ -563,6 +580,8 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
 
 
 def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
+    from app.media.merger import media_file_looks_valid
+
     candidates = []
     if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
         candidates.append(abspath_from_public(str(ep.merged_video_url)))
@@ -574,19 +593,28 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
         )
     )
 
+    seen = set()
     for path in candidates:
-        if path and os.path.exists(path):
-            return {
-                "has_video": True,
-                "playable_url": _public_output_url(relpath_from_outputs(path), path),
-                "merged": True,
-            }
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        if not os.path.exists(path):
+            continue
+        if not media_file_looks_valid(path):
+            # Truncated merge left a non-playable MP4 — ignore so UI stays "Pending"
+            # and ensure_master_merged_async can re-stitch.
+            continue
+        return {
+            "has_video": True,
+            "playable_url": _public_output_url(relpath_from_outputs(path), path),
+            "merged": True,
+        }
 
     for url in (ep.merged_video_url, ep.video_url):
         if url and str(url).startswith("http"):
             return {"has_video": True, "playable_url": url, "merged": bool(ep.scenes_merged)}
 
-    return {"has_video": False, "playable_url": None, "merged": bool(ep.scenes_merged)}
+    return {"has_video": False, "playable_url": None, "merged": False}
 
 
 def _sync_ready_episode_playback_state(ep: Episode, scene_cards: list[Dict[str, Any]]) -> None:
@@ -815,9 +843,27 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
         active = ids[0]
     active_scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == active), None)
     if active_scene is not None:
-        from app.core.prompts import format_vidu_prompt
+        # Debug .txt archives the structured script fields (complete). The Vidu textarea
+        # must be rebuilt from those fields — never keep a mid-truncated cached prompt.
+        from app.core.prompts import build_scene_prompt, format_vidu_prompt, prompt_char_count
+
+        has_dialogue = any(
+            str((d or {}).get("text") or "").strip()
+            for d in (active_scene.get("dialogue") or [])
+        )
         raw_p = (active_scene.get("source_prompt") or active_scene.get("vidu_prompt") or "").strip()
-        if raw_p:
+        if has_dialogue:
+            rebuilt = build_scene_prompt(active_scene, prefer_source=False)
+            active_scene["source_prompt"] = rebuilt
+            active_scene["vidu_prompt"] = rebuilt
+            active_scene["vidu_prompt_chars"] = prompt_char_count(rebuilt)
+            # Persist when replacing an old truncated cache so Generate uses the full prompt.
+            if "…" in raw_p or raw_p != rebuilt:
+                try:
+                    state_manager.save()
+                except Exception:
+                    pass
+        elif raw_p:
             active_scene["source_prompt"] = format_vidu_prompt(raw_p)
             active_scene["vidu_prompt"] = active_scene["source_prompt"]
     from app.media.captions import dialogue_lines_for_scene
@@ -967,6 +1013,28 @@ def _attach_local_renders(ep: Episode) -> bool:
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=ep.title)
         )
+        if not path:
+            # Caption burn can leave only *.pre_captions.bak if replace failed mid-flight.
+            for cand in scene_file_candidates(
+                ep.id, sid, folder_name=folder, title=ep.title
+            ):
+                bak = f"{cand}.pre_captions.bak"
+                if os.path.isfile(bak) and os.path.getsize(bak) > 1000:
+                    try:
+                        os.replace(bak, cand)
+                        path = cand
+                        changed = True
+                        break
+                    except OSError:
+                        try:
+                            import shutil
+
+                            shutil.copy2(bak, cand)
+                            path = cand
+                            changed = True
+                            break
+                        except OSError:
+                            continue
         if not path:
             continue
         rel = relpath_from_outputs(path)
@@ -1626,6 +1694,17 @@ def build_context(
         )
     except Exception:
         pass
+    master = ctx.get("master_video") or {}
+    master_ready = bool(master.get("has_video") and master.get("playable_url"))
+    any_clip_loading = any(bool(c.get("is_loading")) for c in cards)
+    ctx["awaiting_master"] = bool(
+        (not master_ready)
+        and (
+            any_clip_loading
+            or ctx.get("has_active_render_jobs")
+            or ctx.get("all_clips_ready")
+        )
+    )
     # Allow partials (e.g. single scene card) to inject extra template vars.
     if extra:
         ctx.update(extra)
@@ -3182,14 +3261,13 @@ def ui_agent0_regenerate_pitch(
 @router.post("/ui/agent0/approve-pitch", response_class=HTMLResponse)
 async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
     """
-    Approve Episode Pitch → generate Scriptwriter package → open A1 Scriptwriter UI.
-    Same path as Gate 1 approve; Animation & Rendering UI stays unchanged.
+    Approve Episode Pitch → kick Agent 1 script generation in the background.
+    UI polls /ui/queue/script/status and opens Scriptwriter when done.
     """
     from app.auth.middleware import current_user_id
-    from app.studio.naming import apply_confirmed_pitch_title
+    from app.studio.script_job import get_script_job, start_script_job
     from app.trends.research_ui import get_pitch_for_signal, get_selected_signal_ids, remember_research_prefs
     from app.trends.schema import is_sensitive_pitch
-    from app.trends.store import remember_episode_topic
 
     user = get_current_user(request)
     user_id = user.id if user else current_user_id(request)
@@ -3206,6 +3284,27 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
     if not pitch or is_empty_concept(pitch):
         return _render_agent0_workspace(request, stage=0, error="No pitch to approve for this selection.")
 
+    running = get_script_job(user_id=user_id)
+    if running.get("running"):
+        remember_research_prefs(request.session, view="history")
+        response = _render_agent0_workspace(
+            request,
+            stage=0,
+            toast=running.get("message") or "Script already generating…",
+            toast_kind="info",
+        )
+        response.headers["HX-Trigger"] = json.dumps(
+            {
+                "scriptGenerationStarted": {
+                    "id": running.get("id") or "",
+                    "already_running": True,
+                    "episode_id": running.get("episode_id") or ep.id,
+                    "message": running.get("message") or "Generating Script…",
+                }
+            }
+        )
+        return response
+
     ep.available_concepts = [pitch]
     ep.selected_concept = pitch
     episode_name = str(
@@ -3221,8 +3320,6 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
             or pitch.get("suggested_merch")
             or ""
         )
-    state_manager.save()
-
     try:
         if is_sensitive_pitch(pitch):
             orchestrator.log(
@@ -3230,57 +3327,39 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
                 f"SENSITIVE_REVIEW pitch approved by human: {pitch.get('headline') or pitch.get('title')}",
             )
         orchestrator.approve_gateway(ep.id, 1, {"selected_concept": pitch})
-        script_key = pitch.get("script_key") or ep.script_key or "hoa_violation"
-        ep.script_key = script_key
-        orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}'...")
-        script_data = scriptwriter_agent.generate_script(
-            ep.selected_concept,
-            episode_id=ep.id,
-            user_id=user_id,
-        )
-        passed, qa_msg = orchestrator.validate_script_qa(script_data)
-        orchestrator.log(ep.id, qa_msg)
-        if not passed:
-            return _render_agent0_workspace(request, stage=0, error=qa_msg)
-        ep.script = script_data
-        if script_data.get("qa_ratings"):
-            checklists = dict(ep.qa_checklists or {})
-            checklists["script_ratings"] = script_data["qa_ratings"]
-            ep.qa_checklists = checklists
-        ep.merch_punchline = (
-            script_data.get("merch_punchline_trigger")
-            or pitch.get("merch_punchline")
-            or pitch.get("proposed_merch_hook")
-            or pitch.get("suggested_merch")
-            or ep.merch_punchline
-        )
-        ep.status = "WAITING_GATEWAY_2"
-        ep.current_gateway = 2
+        ep.script_key = pitch.get("script_key") or ep.script_key or "hoa_violation"
         set_production_status(ep, "scripting")
-        apply_confirmed_pitch_title(ep, episode_name)
-        remember_episode_topic(
-            ep.id,
-            title=ep.title,
-            label=episode_name or ep.title,
-        )
         state_manager.save()
+        job = start_script_job(
+            episode_id=ep.id,
+            concept=dict(pitch),
+            user_id=user_id,
+            episode_name=episode_name or ep.title,
+        )
     except Exception as exc:
-        logger.exception("Approve pitch → script generation failed: %s", exc)
+        logger.exception("Approve pitch → script job start failed: %s", exc)
         return _render_agent0_workspace(request, stage=0, error=str(exc))
 
-    # Leave Today's research mode so the agent bar reflects this episode's status.
+    # Leave Today's research mode; script finishes in background.
     remember_research_prefs(request.session, view="history")
-    _remember_studio_ui(ep, 2, 1, persist=False)
+    _remember_studio_ui(ep, 0, persist=False)
     state_manager.save()
-    response = render(
+    response = _render_agent0_workspace(
         request,
-        "partials/htmx_workspace.html",
-        viewing_stage=2,
-        script_scene=1,
-        toast="Script ready · Scriptwriter unlocked",
-        toast_kind="success",
+        stage=0,
+        toast=job.get("message") or "Generating Script…",
+        toast_kind="info",
     )
-    response.headers["HX-Push-Url"] = f"/studio?stage=2&scene=1&episode={ep.id}"
+    response.headers["HX-Trigger"] = json.dumps(
+        {
+            "scriptGenerationStarted": {
+                "id": job.get("id") or "",
+                "already_running": bool(job.get("already_running")),
+                "episode_id": ep.id,
+                "message": job.get("message") or "Generating Script…",
+            }
+        }
+    )
     return response
 
 def _mockup_button_html(*, searching: bool) -> str:
@@ -3328,6 +3407,21 @@ def ui_mockup_queue_scheduler(request: Request):
         }
     )
     return response
+
+
+@router.get("/ui/queue/script/status")
+def ui_script_status(request: Request):
+    """Poll background Agent 1 script generation (survives page navigation)."""
+    from app.studio.script_job import ack_script_job, get_script_job
+
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    job = get_script_job(user_id=user_id)
+    status = str(job.get("status") or "idle")
+    if request.query_params.get("ack") in {"1", "true", "yes"} and status in {"done", "error"}:
+        ack_script_job(user_id=user_id)
+        job = get_script_job(user_id=user_id)
+    return JSONResponse(job)
 
 
 @router.get("/ui/queue/mockup/status")
@@ -4237,8 +4331,9 @@ def ui_select_concept(request: Request, index: int = Form(...)):
 
 @router.post("/ui/gateway/1/approve", response_class=HTMLResponse)
 def ui_approve_gateway_1(request: Request):
+    """Approve Gate 1 pitch and generate the script in the background."""
+    from app.studio.script_job import get_script_job, start_script_job
     from app.trends.schema import is_sensitive_pitch
-    from app.trends.store import remember_episode_topic
 
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -4253,6 +4348,27 @@ def ui_approve_gateway_1(request: Request):
         )
     ep.selected_concept = selected
 
+    running = get_script_job(user_id=user_id)
+    if running.get("running"):
+        response = render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=1,
+            toast=running.get("message") or "Script already generating…",
+            toast_kind="info",
+        )
+        response.headers["HX-Trigger"] = json.dumps(
+            {
+                "scriptGenerationStarted": {
+                    "id": running.get("id") or "",
+                    "already_running": True,
+                    "episode_id": running.get("episode_id") or ep.id,
+                    "message": running.get("message") or "Generating Script…",
+                }
+            }
+        )
+        return response
+
     try:
         if is_sensitive_pitch(selected):
             orchestrator.log(
@@ -4260,45 +4376,15 @@ def ui_approve_gateway_1(request: Request):
                 f"SENSITIVE_REVIEW pitch approved by human: {selected.get('headline') or selected.get('title')}",
             )
         orchestrator.approve_gateway(ep.id, 1, {"selected_concept": selected})
-        script_key = selected.get("script_key") or ep.script_key or "hoa_violation"
-        ep.script_key = script_key
-        orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}'...")
-        script_data = scriptwriter_agent.generate_script(
-            ep.selected_concept,
-            episode_id=ep.id,
-            user_id=user_id,
-        )
-        passed, qa_msg = orchestrator.validate_script_qa(script_data)
-        orchestrator.log(ep.id, qa_msg)
-        if not passed:
-            raise HTTPException(status_code=422, detail=qa_msg)
-        ep.script = script_data
-        if script_data.get("qa_ratings"):
-            checklists = dict(ep.qa_checklists or {})
-            checklists["script_ratings"] = script_data["qa_ratings"]
-            ep.qa_checklists = checklists
-        ep.merch_punchline = script_data.get("merch_punchline_trigger") or selected.get(
-            "proposed_merch_hook"
-        ) or selected.get("suggested_merch")
-        ep.status = "WAITING_GATEWAY_2"
-        ep.current_gateway = 2
+        ep.script_key = selected.get("script_key") or ep.script_key or "hoa_violation"
         set_production_status(ep, "scripting")
-        from app.studio.naming import apply_confirmed_pitch_title
-
-        pitch_label = str(selected.get("headline") or selected.get("title") or "").strip()
-        apply_confirmed_pitch_title(ep, pitch_label)
-        remember_episode_topic(
-            ep.id,
-            title=ep.title,
-            label=pitch_label or ep.title,
-        )
         state_manager.save()
-    except HTTPException as exc:
-        return render(
-            request,
-            "partials/htmx_workspace.html",
-            viewing_stage=1,
-            error=str(exc.detail),
+        pitch_label = str(selected.get("headline") or selected.get("title") or "").strip()
+        job = start_script_job(
+            episode_id=ep.id,
+            concept=dict(selected),
+            user_id=user_id,
+            episode_name=pitch_label or ep.title,
         )
     except Exception as exc:
         return render(
@@ -4308,16 +4394,26 @@ def ui_approve_gateway_1(request: Request):
             error=str(exc),
         )
 
-    _remember_studio_ui(ep, 2, 1, persist=False)
+    _remember_studio_ui(ep, 1, persist=False)
     state_manager.save()
-    return render(
+    response = render(
         request,
         "partials/htmx_workspace.html",
-        viewing_stage=2,
-        script_scene=1,
-        toast="Pitch approved · status Scripting",
-        toast_kind="ok",
+        viewing_stage=1,
+        toast=job.get("message") or "Generating Script…",
+        toast_kind="info",
     )
+    response.headers["HX-Trigger"] = json.dumps(
+        {
+            "scriptGenerationStarted": {
+                "id": job.get("id") or "",
+                "already_running": bool(job.get("already_running")),
+                "episode_id": ep.id,
+                "message": job.get("message") or "Generating Script…",
+            }
+        }
+    )
+    return response
 
 
 @router.post("/ui/merch/update", response_class=HTMLResponse)
@@ -4343,13 +4439,14 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
 
 @router.post("/ui/gateway/2/approve", response_class=HTMLResponse)
 def ui_approve_gateway_2(request: Request):
-    """Approve script and enqueue scene renders in the background (live log on stage 3)."""
+    """Approve script and enqueue missing scene renders (skip clips already on disk)."""
     from app.engines.factory import engine_display_name, video_engine_mode
-    from app.studio.worker import enqueue_background
+    from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
+    queue_result: Dict[str, Any] = {"queued_count": 0, "skipped_count": 0}
     try:
         if not ep.script or not (ep.script.get("scenes") or []):
             raise HTTPException(status_code=400, detail="No script loaded. Approve a pitch first.")
@@ -4357,7 +4454,6 @@ def ui_approve_gateway_2(request: Request):
         # Keep SCRIPT_APPROVED visible after Generate Video (do not overwrite with WAITING_GATEWAY_3).
         ep.status = "SCRIPT_APPROVED"
         ep.current_gateway = 3
-        set_production_status(ep, "generating")
         mode = video_engine_mode()
         ep.selected_engine = mode
         ep.native_audio_enabled = True
@@ -4367,20 +4463,10 @@ def ui_approve_gateway_2(request: Request):
         scenes = ep.script.get("scenes") or []
         orchestrator.log(
             ep.id,
-            f"Gateway 2 approved · queueing {len(scenes)} scene clip(s) via {engine_display_name()}",
+            f"Gateway 2 approved · Generate Video via {engine_display_name()} "
+            f"({len(scenes)} scene(s); skip existing clips)",
         )
-        for sc in scenes:
-            sid = int(sc.get("scene_id") or 0)
-            if sid <= 0:
-                continue
-            try:
-                job = enqueue_background(ep, sid)
-                orchestrator.log(
-                    ep.id,
-                    f"Queued Scene {sid}/{len(scenes)} '{sc.get('title') or sid}' · job={job.get('id')} · status=waiting",
-                )
-            except ValueError as exc:
-                orchestrator.log(ep.id, f"Scene {sid} not queued: {exc}")
+        queue_result = enqueue_missing_scene_clips(ep)
         state_manager.save()
     except HTTPException as exc:
         return render(
@@ -4397,13 +4483,24 @@ def ui_approve_gateway_2(request: Request):
             error=str(exc),
         )
 
+    queued_n = int(queue_result.get("queued_count") or 0)
+    skipped_n = int(queue_result.get("skipped_count") or 0)
+    if queued_n and skipped_n:
+        toast = f"Queued {queued_n} clip(s), skipped {skipped_n} already rendered"
+    elif queued_n:
+        toast = f"Rendering {queued_n} clip(s) in background"
+    elif skipped_n:
+        toast = f"All {skipped_n} clips already rendered — nothing queued"
+    else:
+        toast = "No scenes to render"
+
     _remember_studio_ui(ep, 3, persist=False)
     state_manager.save()
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Rendering {len(ep.script.get('scenes') or [])} clips in background",
+        toast=toast,
         toast_kind="ok",
     )
 
@@ -4426,12 +4523,49 @@ def ui_video_scene_card(request: Request, scene_id: int):
     card = _scene_card_or_none(ep, scene_id)
     if not card:
         raise HTTPException(status_code=404, detail=f"Scene {scene_id} not found")
-    return render(
+    response = render(
         request,
         "partials/scene_video_card.html",
         viewing_stage=3,
         card=card,
     )
+    # Nudge the master panel as soon as a clip leaves the loading state.
+    if card and not card.get("is_loading") and card.get("has_video"):
+        response.headers["HX-Trigger"] = json.dumps({"clipReady": {"scene_id": int(scene_id)}})
+    return response
+
+
+@router.get("/ui/video/master-panel", response_class=HTMLResponse)
+def ui_video_master_panel(request: Request):
+    """HTMX poll for the Full episode player while clips/merge finish."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    _remember_studio_ui(ep, 3, persist=False)
+    # Kick merge off-request if all clips are ready but the master is still missing.
+    try:
+        from app.studio.worker import ensure_master_merged_async
+
+        ensure_master_merged_async(ep)
+    except Exception:
+        pass
+    response = render(
+        request,
+        "partials/master_video_panel.html",
+        viewing_stage=3,
+    )
+    master = _resolve_master_video(ep)
+    if master.get("has_video") and master.get("playable_url"):
+        # One-shot toast when the panel flips to Ready (client may ignore duplicates).
+        response.headers["HX-Trigger"] = json.dumps(
+            {
+                "masterReady": {
+                    "episode_id": ep.id,
+                    "message": "Full episode ready",
+                }
+            }
+        )
+    return response
 
 
 @router.get("/ui/video/scene-grid", response_class=HTMLResponse)
@@ -4457,7 +4591,7 @@ def ui_video_render_status(request: Request):
 @router.post("/ui/video/generate-all", response_class=HTMLResponse)
 def ui_generate_all_scenes(request: Request):
     from app.engines.factory import engine_display_name
-    from app.studio.worker import enqueue_background
+    from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -4470,28 +4604,28 @@ def ui_generate_all_scenes(request: Request):
             viewing_stage=3,
             error="No script scenes to render.",
         )
-    set_production_status(ep, "generating")
     orchestrator.log(
         ep.id,
-        f"Generate all · queueing {len(scenes)} clip(s) via {engine_display_name()}",
+        f"Generate all · via {engine_display_name()} "
+        f"({len(scenes)} scene(s); skip existing clips)",
     )
-    queued = 0
-    for sc in scenes:
-        sid = int(sc.get("scene_id") or 0)
-        if sid <= 0:
-            continue
-        try:
-            job = enqueue_background(ep, sid)
-            queued += 1
-            orchestrator.log(ep.id, f"Queued Scene {sid} · job={job.get('id')}")
-        except ValueError as exc:
-            orchestrator.log(ep.id, f"Scene {sid} not queued: {exc}")
+    result = enqueue_missing_scene_clips(ep)
     state_manager.save()
+    queued = int(result.get("queued_count") or 0)
+    skipped = int(result.get("skipped_count") or 0)
+    if queued and skipped:
+        toast = f"Queued {queued} clip(s), skipped {skipped} already rendered"
+    elif queued:
+        toast = f"Queued {queued} clip(s)"
+    elif skipped:
+        toast = f"All {skipped} clips already rendered — nothing queued"
+    else:
+        toast = "No scenes to render"
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Queued {queued} clip(s)",
+        toast=toast,
         toast_kind="ok",
     )
 
@@ -4634,10 +4768,22 @@ async def ui_import_video(
 
 @router.post("/ui/gateway/3/approve", response_class=HTMLResponse)
 def ui_approve_gateway_3(request: Request):
+    """
+    Gate 3: approve master video → stay in Studio for Publishing (Gate 4).
+    Only Gate 5 moves the episode into Episode Management.
+    """
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
+        # Never finalize / leave Studio while clips are still missing.
+        if not _video_ready_for_review(ep):
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=3,
+                error="Finish generating all scene clips (and the merged episode) before approving video.",
+            )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
         orchestrator.log(ep.id, "Agent 4 preparing social metadata and merch mockup...")
         deploy_result = publisher_agent.prepare_deployment(
@@ -4648,8 +4794,9 @@ def ui_approve_gateway_3(request: Request):
         ep.social_posts = deploy_result.get("social", {})
         ep.merch_listing = deploy_result.get("merch", {})
         ep.merch_mockup_url = deploy_result.get("mockup_url")
-        # Video confirmed → Published and moved to Episodes library.
-        mark_episode_final(ep)
+        # Stay in Studio — published library is Gate 5 only.
+        set_production_status(ep, "review")
+        ep.studio_ui_stage = 4
         state_manager.save()
     except Exception as exc:
         return render(
@@ -4658,7 +4805,15 @@ def ui_approve_gateway_3(request: Request):
             viewing_stage=3,
             error=str(exc),
         )
-    return RedirectResponse(url=f"/episodes/{ep.id}", status_code=303)
+    _remember_studio_ui(ep, 4, persist=False)
+    state_manager.save()
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="Video approved · Publishing unlocked",
+        toast_kind="ok",
+    )
 
 
 @router.post("/ui/gateway/4/approve", response_class=HTMLResponse)
@@ -4753,10 +4908,30 @@ def ui_episode_record(request: Request, episode_id: str):
         raise HTTPException(status_code=404, detail="Episode not found")
     if not is_final_episode(ep):
         # In-progress shows belong in Studio, not the records library.
-        return RedirectResponse(url="/studio?stage=0", status_code=303)
+        stage = int(getattr(ep, "studio_ui_stage", None) or 3)
+        if stage < 2 and ep.script:
+            stage = 2
+        if stage < 3 and _video_pipeline_unlocked(ep):
+            stage = 3
+        return RedirectResponse(
+            url=f"/studio?stage={stage}&episode={ep.id}",
+            status_code=303,
+        )
 
+    # Published-but-incomplete (legacy bug) → send back to Studio Animation.
     if _attach_local_renders(ep) or _hydrate_renders_from_siblings(ep):
         state_manager.save_episode(ep.id)
+    if not _video_ready_for_review(ep):
+        set_production_status(ep, "generating")
+        ep.status = "SCRIPT_APPROVED"
+        ep.current_gateway = 3
+        ep.studio_ui_stage = 3
+        state_manager.set_active(ep.id)
+        state_manager.save()
+        return RedirectResponse(
+            url=f"/studio?stage=3&episode={ep.id}",
+            status_code=303,
+        )
 
     return templates.TemplateResponse(
         request,
@@ -4766,7 +4941,7 @@ def ui_episode_record(request: Request, episode_id: str):
             "episodes",
             ep=ep,
             scene_cards=_build_scene_cards(ep),
-            master_video=_resolve_master_video(ep),
+            master_video=_resolve_master_video(ep) or {"has_video": False, "playable_url": None, "merged": False},
         ),
     )
 

@@ -1,0 +1,216 @@
+"""
+Background Agent 1 script generation.
+
+Approve Pitch returns immediately; a daemon thread runs generate_script + QA.
+UI polls status and opens Scriptwriter when done (survives page switches).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
+
+_lock = threading.Lock()
+# user_key -> job dict
+_JOBS: Dict[str, Dict[str, Any]] = {}
+
+
+def _user_key(user_id: Optional[int]) -> str:
+    return f"u:{int(user_id)}" if user_id is not None else "u:anon"
+
+
+def get_script_job(user_id: Optional[int] = None) -> Dict[str, Any]:
+    key = _user_key(user_id)
+    with _lock:
+        job = dict(_JOBS.get(key) or {})
+    if not job:
+        return {
+            "id": "",
+            "status": "idle",
+            "running": False,
+            "message": "",
+            "error": "",
+            "episode_id": "",
+            "episode_title": "",
+            "started_at": 0.0,
+            "finished_at": 0.0,
+        }
+    status = str(job.get("status") or "idle")
+    job["running"] = status == "running"
+    return job
+
+
+def start_script_job(
+    *,
+    episode_id: str,
+    concept: Dict[str, Any],
+    user_id: Optional[int] = None,
+    episode_name: str = "",
+) -> Dict[str, Any]:
+    """
+    Start background script generation if none is running for this user.
+    Returns the current job snapshot (running or newly started).
+    """
+    key = _user_key(user_id)
+    with _lock:
+        existing = _JOBS.get(key)
+        if existing and existing.get("status") == "running":
+            out = dict(existing)
+            out["running"] = True
+            out["already_running"] = True
+            return out
+
+        job_id = f"script_{uuid.uuid4().hex[:10]}"
+        job: Dict[str, Any] = {
+            "id": job_id,
+            "status": "running",
+            "running": True,
+            "already_running": False,
+            "message": "Generating Script…",
+            "error": "",
+            "episode_id": str(episode_id or ""),
+            "episode_title": str(episode_name or "")[:120],
+            "started_at": time.time(),
+            "finished_at": 0.0,
+            "user_id": user_id,
+        }
+        _JOBS[key] = job
+
+    thread = threading.Thread(
+        target=_run_script_job,
+        args=(key, job_id, str(episode_id or ""), dict(concept or {}), user_id, str(episode_name or "")),
+        name=f"agent1-script-{job_id}",
+        daemon=True,
+    )
+    thread.start()
+    return dict(job)
+
+
+def ack_script_job(user_id: Optional[int] = None) -> None:
+    """Clear a finished job after the UI has navigated to Scriptwriter."""
+    key = _user_key(user_id)
+    with _lock:
+        job = _JOBS.get(key)
+        if not job:
+            return
+        if job.get("status") in {"done", "error"}:
+            _JOBS.pop(key, None)
+
+
+def _update(key: str, job_id: str, **fields: Any) -> None:
+    with _lock:
+        job = _JOBS.get(key)
+        if not job or job.get("id") != job_id:
+            return
+        job.update(fields)
+
+
+def _run_script_job(
+    key: str,
+    job_id: str,
+    episode_id: str,
+    concept: Dict[str, Any],
+    user_id: Optional[int],
+    episode_name: str,
+) -> None:
+    try:
+        from app.agents.agent_1_scriptwriter import scriptwriter_agent
+        from app.agents.agent_m_orchestrator import orchestrator
+        from app.studio.generation import set_production_status
+        from app.studio.naming import apply_confirmed_pitch_title
+        from app.state import state_manager
+        from app.trends.store import remember_episode_topic
+
+        _update(key, job_id, message="Agent 1 writing 5-clip script…")
+        ep = state_manager.episodes.get(episode_id)
+        if not ep:
+            raise RuntimeError(f"Episode not found: {episode_id}")
+
+        script_key = (
+            (concept or {}).get("script_key")
+            or getattr(ep, "script_key", None)
+            or "hoa_violation"
+        )
+        ep.script_key = script_key
+        orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}' (background)...")
+
+        script_data = scriptwriter_agent.generate_script(
+            concept or ep.selected_concept or {},
+            episode_id=ep.id,
+            user_id=user_id,
+        )
+        _update(key, job_id, message="Validating script QA…")
+        passed, qa_msg = orchestrator.validate_script_qa(script_data)
+        orchestrator.log(ep.id, qa_msg)
+        if not passed:
+            raise RuntimeError(qa_msg)
+
+        ep.script = script_data
+        if script_data.get("qa_ratings"):
+            checklists = dict(ep.qa_checklists or {})
+            checklists["script_ratings"] = script_data["qa_ratings"]
+            ep.qa_checklists = checklists
+        ep.merch_punchline = (
+            script_data.get("merch_punchline_trigger")
+            or (concept or {}).get("merch_punchline")
+            or (concept or {}).get("proposed_merch_hook")
+            or (concept or {}).get("suggested_merch")
+            or ep.merch_punchline
+        )
+        ep.status = "WAITING_GATEWAY_2"
+        ep.current_gateway = 2
+        set_production_status(ep, "scripting")
+        ep.studio_ui_stage = 2
+        ep.studio_ui_scene = 1
+        label = (
+            episode_name
+            or str((concept or {}).get("episode_name") or (concept or {}).get("headline") or "").strip()
+            or ep.title
+        )
+        apply_confirmed_pitch_title(ep, label)
+        remember_episode_topic(ep.id, title=ep.title, label=label or ep.title)
+        try:
+            state_manager.set_active(ep.id)
+        except Exception:
+            pass
+        state_manager.save_episode(ep.id)
+        state_manager.save()
+
+        toast = f"Script ready · {ep.title}"
+        _update(
+            key,
+            job_id,
+            status="done",
+            running=False,
+            message=toast,
+            error="",
+            episode_id=ep.id,
+            episode_title=ep.title,
+            finished_at=time.time(),
+        )
+        logger.info("Script job %s done · ep=%s", job_id, ep.id)
+    except Exception as exc:
+        logger.exception("Script job %s failed: %s", job_id, exc)
+        try:
+            from app.agents.agent_m_orchestrator import orchestrator
+            from app.state import state_manager
+
+            ep = state_manager.episodes.get(episode_id)
+            if ep:
+                orchestrator.log(ep.id, f"Script generation failed: {exc}")
+                state_manager.save_episode(ep.id)
+        except Exception:
+            pass
+        _update(
+            key,
+            job_id,
+            status="error",
+            running=False,
+            message="",
+            error=str(exc),
+            finished_at=time.time(),
+        )

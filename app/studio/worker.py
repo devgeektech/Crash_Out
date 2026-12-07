@@ -28,6 +28,7 @@ _stop = threading.Event()
 _notifications: List[Dict[str, Any]] = []
 _executor: Optional[ThreadPoolExecutor] = None
 _inflight: Set[str] = set()  # job ids currently running
+_merge_inflight: Set[str] = set()  # episode ids with async master merge running
 
 
 def _episode_lock(ep_id: str) -> threading.RLock:
@@ -83,16 +84,40 @@ def _episode_owns_merged_url(ep, url: Optional[str]) -> bool:
 
 
 def _local_merged_master(ep):
-    """Return on-disk master path for this episode, or None."""
+    """Return on-disk playable master path for this episode, or None."""
+    import os
+
+    from app.media.merger import media_file_looks_valid
     from app.paths import find_existing, merged_file_candidates
 
-    return find_existing(
+    path = find_existing(
         merged_file_candidates(
             ep.id,
             folder_name=getattr(ep, "output_folder", None),
             title=getattr(ep, "title", None),
         )
     )
+    if not path:
+        return None
+    if media_file_looks_valid(path):
+        return path
+    # Truncated "Conversion failed" / interrupted faststart leaves a broken MP4 that
+    # still looks present to the UI — delete and force a fresh stitch.
+    logger.warning(
+        "Corrupt/incomplete master ignored · ep=%s · path=%s",
+        getattr(ep, "id", "?"),
+        path,
+    )
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    ep.scenes_merged = False
+    if ep.merged_video_url:
+        ep.merged_video_url = None
+    if ep.video_url and "merged" in str(ep.video_url):
+        ep.video_url = None
+    return None
 
 
 def _clear_stale_foreign_merge(ep) -> bool:
@@ -124,6 +149,41 @@ def _clear_stale_foreign_merge(ep) -> bool:
     if ep.video_url == url:
         ep.video_url = None
     return True
+
+
+def ensure_master_merged_async(ep) -> None:
+    """
+    Non-blocking: if all scene clips exist and the master is missing/stale,
+    run FFmpeg merge on a daemon thread so HTMX polls stay snappy.
+    """
+    if ep is None:
+        return
+    ep_id = str(getattr(ep, "id", "") or "")
+    if not ep_id:
+        return
+    with _lock:
+        if ep_id in _merge_inflight:
+            return
+        _merge_inflight.add(ep_id)
+
+    def _run() -> None:
+        from app.state import state_manager
+
+        try:
+            with _episode_lock(ep_id):
+                cur = state_manager.episodes.get(ep_id)
+                if not cur:
+                    return
+                try:
+                    _maybe_merge_when_ready(cur)
+                    state_manager.save_episode(ep_id)
+                except Exception:
+                    logger.exception("Async master merge failed · ep=%s", ep_id)
+        finally:
+            with _lock:
+                _merge_inflight.discard(ep_id)
+
+    threading.Thread(target=_run, daemon=True, name=f"master-merge-{ep_id[:12]}").start()
 
 
 def _maybe_merge_when_ready(ep) -> None:
@@ -188,9 +248,32 @@ def _maybe_merge_when_ready(ep) -> None:
     _clear_stale_foreign_merge(ep)
     local_master = _local_merged_master(ep)
     if local_master and ep.scenes_merged and _episode_owns_merged_url(ep, ep.merged_video_url):
-        set_production_status(ep, "review")
-        state_manager.save_episode(ep.id)
-        return
+        # Re-stitch when any scene clip is newer than the master (post-regen safety net).
+        try:
+            master_mtime = os.path.getmtime(local_master)
+            newer_clip = False
+            for sid in needed:
+                clip = find_existing(
+                    scene_file_candidates(
+                        ep.id, sid, folder_name=folder, title=title
+                    )
+                )
+                if clip and os.path.isfile(clip) and os.path.getmtime(clip) > master_mtime + 0.5:
+                    newer_clip = True
+                    break
+            if not newer_clip:
+                set_production_status(ep, "review")
+                state_manager.save_episode(ep.id)
+                return
+            ep.scenes_merged = False
+            orchestrator.log(
+                ep.id,
+                "Scene clip newer than master · re-stitching FFmpeg merge",
+            )
+        except OSError:
+            set_production_status(ep, "review")
+            state_manager.save_episode(ep.id)
+            return
 
     orchestrator.log(ep.id, f"All {len(needed)} clips ready · starting FFmpeg master merge")
     try:
@@ -354,7 +437,9 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                 task_id = meta.get("vidu_task_id") or (
                     res.job_id if res.job_id and not str(res.job_id).startswith("failed_") else None
                 )
-                resumable = bool(meta.get("resumable")) and bool(task_id)
+                transient_net = bool(meta.get("transient_network"))
+                # Resume existing Vidu task when we have an id; otherwise re-create on SSL blips.
+                resumable = bool(meta.get("resumable")) and (bool(task_id) or transient_net)
                 resume_attempts = 0
                 for j in ep.generation_jobs or []:
                     if j.get("id") == job_id:
@@ -367,19 +452,32 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                         break
 
                 if resumable and resume_attempts < MAX_AUTO_RESUME_ATTEMPTS:
-                    # Do not mark failed — re-queue to finish poll/download for the same Vidu task.
+                    # Do not mark failed — re-queue to finish poll/download for the same Vidu task
+                    # (or recreate when SSL died before task_id was issued).
                     for j in ep.generation_jobs or []:
                         if j.get("id") == job_id:
                             j["status"] = "waiting"
-                            j["error"] = f"Auto-resume ({resume_attempts + 1}/{MAX_AUTO_RESUME_ATTEMPTS}): {err}"
+                            j["error"] = (
+                                f"Auto-resume ({resume_attempts + 1}/{MAX_AUTO_RESUME_ATTEMPTS}): {err}"
+                            )
                             j["resume_attempts"] = resume_attempts + 1
                             j["resume_after"] = time.time() + AUTO_RESUME_DELAY_SEC
                             j["updated_at"] = time.time()
+                            if transient_net and not task_id:
+                                j.pop("resume_task_id", None)
                             break
                     state_manager.save_episode(ep_id)
+                    logger.error(
+                        "Scene %s Vidu interrupt · ep=%s · task=%s · transient=%s · %s",
+                        scene_id,
+                        ep_id,
+                        task_id,
+                        transient_net,
+                        err,
+                    )
                     orchestrator.log(
                         ep_id,
-                        f"Scene {scene_id} interrupted · auto-resume task={task_id} "
+                        f"Scene {scene_id} interrupted · auto-resume task={task_id or 'new'} "
                         f"attempt={resume_attempts + 1}/{MAX_AUTO_RESUME_ATTEMPTS}: {err}",
                     )
                     _push_notify(
@@ -391,6 +489,14 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
 
                 update_job(ep, job_id, status="failed", error=err)
                 state_manager.save_episode(ep_id)
+                logger.error(
+                    "Scene %s Vidu failed · ep=%s · task=%s · %s",
+                    scene_id,
+                    ep_id,
+                    task_id,
+                    err,
+                    exc_info=False,
+                )
                 orchestrator.log(ep_id, f"Scene {scene_id} failed: {err}")
                 _push_notify(ep_id, f"Scene {scene_id} failed: {err}", kind="error")
                 return
@@ -504,14 +610,26 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
             )
             _maybe_merge_when_ready(ep)
     except Exception as exc:
-        logger.exception("Background scene job failed")
+        from app.engines.vidu_engine import format_vidu_network_error, is_transient_vidu_network_error
+
+        err = (
+            format_vidu_network_error(exc, where=f"Scene {scene_id}")
+            if is_transient_vidu_network_error(exc)
+            else str(exc)
+        )
+        logger.exception(
+            "Background scene job failed · ep=%s · scene=%s · error=%s",
+            ep_id,
+            scene_id,
+            err,
+        )
         with _episode_lock(ep_id):
             ep = state_manager.episodes.get(ep_id)
             if ep:
-                update_job(ep, job_id, status="failed", error=str(exc))
+                update_job(ep, job_id, status="failed", error=err)
                 state_manager.save_episode(ep_id)
-        orchestrator.log(ep_id, f"Scene {scene_id} failed: {exc}")
-        _push_notify(ep_id, f"Scene {scene_id} failed: {exc}", kind="error")
+        orchestrator.log(ep_id, f"Scene {scene_id} failed: {err}")
+        _push_notify(ep_id, f"Scene {scene_id} failed: {err}", kind="error")
 
 
 def _job_finished(job_id: str, fut) -> None:
@@ -640,6 +758,11 @@ _RESUMABLE_MARKERS = (
     "network",
     "reconnecting",
     "resumablevidu",
+    "ssleoferror",
+    "unexpected_eof",
+    "ssl/tls",
+    "tls connection",
+    "api.vidu.com",
 )
 
 
@@ -689,6 +812,100 @@ def _prior_vidu_task_id(ep, scene_id: int, *, exclude_job_id: Optional[str] = No
         if jid.isdigit() and len(jid) >= 10:
             return jid
     return None
+
+
+def existing_scene_clip_path(ep, scene_id: int) -> Optional[str]:
+    """Return a playable on-disk scene MP4 owned by this episode, else None."""
+    import os
+
+    from app.paths import find_existing, media_belongs_to_episode, scene_file_candidates
+
+    sid = int(scene_id)
+    folder = getattr(ep, "output_folder", None)
+    title = getattr(ep, "title", None)
+    path = find_existing(
+        scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
+    )
+    if (
+        path
+        and os.path.isfile(path)
+        and os.path.getsize(path) > 1000
+        and media_belongs_to_episode(path, episode_id=ep.id, folder_name=folder)
+    ):
+        return path
+    for v in ep.scene_videos or []:
+        try:
+            if int(v.get("scene_id") or 0) != sid:
+                continue
+        except (TypeError, ValueError):
+            continue
+        lp = v.get("local_path") or ""
+        if (
+            lp
+            and os.path.isfile(lp)
+            and os.path.getsize(lp) > 1000
+            and media_belongs_to_episode(lp, episode_id=ep.id, folder_name=folder)
+        ):
+            return lp
+        break
+    return None
+
+
+def enqueue_missing_scene_clips(ep) -> Dict[str, Any]:
+    """
+    Queue Vidu jobs only for script scenes that do not already have a local clip.
+
+    Used by Generate Video / Generate all. Per-scene regenerate still calls
+    enqueue_background() directly and will re-render even if a clip exists.
+    """
+    from app.agents.agent_m_orchestrator import orchestrator
+
+    scenes = (ep.script or {}).get("scenes") or []
+    queued: List[Dict[str, Any]] = []
+    skipped: List[int] = []
+    errors: List[Dict[str, Any]] = []
+
+    for sc in scenes:
+        try:
+            sid = int(sc.get("scene_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if sid <= 0:
+            continue
+        existing = existing_scene_clip_path(ep, sid)
+        if existing:
+            skipped.append(sid)
+            orchestrator.log(
+                ep.id,
+                f"Skipped Scene {sid} · clip already on disk",
+            )
+            continue
+        try:
+            job = enqueue_background(ep, sid)
+            queued.append({"scene_id": sid, "job_id": job.get("id")})
+            orchestrator.log(
+                ep.id,
+                f"Queued Scene {sid} · job={job.get('id')}",
+            )
+        except ValueError as exc:
+            errors.append({"scene_id": sid, "error": str(exc)})
+            orchestrator.log(ep.id, f"Scene {sid} not queued: {exc}")
+
+    if queued:
+        from app.studio.generation import set_production_status
+
+        set_production_status(ep, "generating")
+    elif skipped and not errors:
+        # All clips already present — try stitching the master without new renders.
+        _maybe_merge_when_ready(ep)
+
+    return {
+        "queued": queued,
+        "skipped": skipped,
+        "errors": errors,
+        "queued_count": len(queued),
+        "skipped_count": len(skipped),
+    }
 
 
 def enqueue_background(ep, scene_id: int) -> Dict[str, Any]:

@@ -7,6 +7,186 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-07 — Scene 3 missing after caption replace (I Know Your Build)
+
+- EP #17 scene 3 rendered, then kinetic-caption replace left only `scene_3.mp4.pre_captions.bak` (final MP4 gone) so the UI showed “not rendered”.
+- Restored the clip from the backup, re-burned captions, reattached `scene_videos`, and merged the master.
+- Caption replace now restores the original on failure; `_attach_local_renders` auto-recovers `.pre_captions.bak` orphans.
+
+Files: `app/media/captions.py`, `app/ui.py`
+
+### 2026-12-07 — Full cast presence + scriptwriter token budget
+
+- Every roster character must stay present across the episode (visible ≥4/5 scenes; each speaks ≥1). Named one-off extras banned; anonymous crowd/public only as unnamed background.
+- Agent 1 OpenAI instruction prompt capped at ~2300–2400 **tokens** (system+user); per-scene Vidu prompts stay ≤1980 target / 2000 hard **characters**.
+- Compact roster + lean user pitch message; QA rejects missing cast / unknown character ids.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/core/personas.py`, `app/core/prompts.py`, `app/config.py`, `app/core/__init__.py`
+
+### 2026-12-07 — Vidu SSL EOF: retries + full error logging
+
+- `SSLEOFError` / `UNEXPECTED_EOF_WHILE_READING` on `POST /ent/v2/reference2video` is a transient TLS drop to api.vidu.com (network/VPN/proxy/AV), not a bad prompt.
+- Create/credits calls now retry with backoff; friendly error text for UI; full traceback + classified reason in `outputs/logs/app.log` and orchestrator logs.
+- Worker auto-requeues SSL create blips (no task_id yet). Clip card shows “Vidu connection error” with a longer detail line.
+
+Files: `app/engines/vidu_engine.py`, `app/studio/worker.py`, `app/ui.py`, `app/templates/partials/scene_video_card.html`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-07 — Fewer props, lip-sync, Chloe eye lock, +10% dialogue pace
+
+- Complicated handheld/juggling props were overlaying badly in transitions; Chloe eyes still doubling to four; mouths sometimes static on lines.
+- Scriptwriter + Vidu prompt locks now: 0–1 fixed background prop (no juggling/stacking), mandatory lip-sync language, Chloe exactly-two-eyes face lock, dialogue ~10% faster (`rapid brisk` pace + character voice speeds ~1.25x).
+- Stored-prompt energizer rewrites older clips on regenerate without a full rewrite.
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Master merge: atomic write + corrupt-master recovery
+
+- After all scene clips finished, FFmpeg `filter_complex` hit `Conversion failed!` (often mid-`+faststart` / interrupted reload), leaving a truncated `merged_60s.mp4` that the UI treated as ready but would not play.
+- Merger now normalizes streams, writes to a `.partial.mp4` then atomically replaces, validates decode integrity, and falls back to a re-encode concat demuxer.
+- Worker / Studio ignore corrupt masters (delete + re-stitch). Successful merge sets `production_status=review`.
+- Rebuilt EP #68 *Your Junk Has a Bidder* master (~55s, playable).
+
+Files: `app/media/merger.py`, `app/studio/worker.py`, `app/ui.py`, `app/main.py`, `app/media/__init__.py`
+
+### 2026-12-07 — Gate 3 no longer publishes; Junk episode restored to Studio
+
+- Bug: **Approve video** (Gateway 3) called `mark_episode_final`, so mid-render shows (e.g. EP #68 *Your Junk Has a Bidder* with only scene 1) jumped to Episode Management with a broken record page.
+- Gate 3 now stays in Studio → Publishing (Gate 4, `production_status=review`). Only Gate 5 marks published / Episode Management.
+- Approve video is disabled until all clips + master are ready; server rejects early approve.
+- Incomplete “published” records auto-redirect back to Studio Animation.
+- Restored `ep_1796646792` to `generating` / Gateway 3 and re-queued scenes 2–5 (scene 1 kept).
+
+Files: `app/ui.py`, `app/main.py`, `app/templates/partials/stages/stage_3.html`, `app/templates/episode_record.html`
+
+### 2026-12-07 — Script generation is a background task
+
+- Approve Pitch / Gate 1 no longer blocks the HTTP request on OpenAI scriptwriting.
+- Added `app/studio/script_job.py` (daemon thread + per-user status) and `/ui/queue/script/status`.
+- UI keeps the busy bar + “Generating Script…” toast, polls until done/error, then opens Scriptwriter (stage 2). Survives page switches like Mockup search.
+
+Files: `app/studio/script_job.py`, `app/ui.py`, `app/static/js/ui.js`
+
+### 2026-12-07 — Engaging Vidu clips (energy, screens, staging)
+
+- Clips felt turn-based, slow, and full of bright blank glowing phone/TV panels; props sometimes covered faces.
+- Scriptwriter + prompt builder now push: snappy energetic delivery, continuous overlapping motion (listeners react while others speak), matte charcoal / soft dim screens (no bright blank glow), props clear of faces/torsos, brisk camera moves.
+- Stored prompts are rewritten on regenerate via `_energize_stored_prompt` / `prepare_api_prompt` so existing episodes pick up the locks without a full rewrite first.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`
+
+### 2026-12-07 — Full episode auto-loads after clips finish
+
+- Animation stage showed individual clips via per-card HTMX polls, but the **Full episode** block stayed “Pending” until a manual refresh.
+- Extracted `master_video_panel.html` with 3s polling (plus `clipReady` nudges) while clips/merge are pending; stops when the master MP4 is playable.
+- Poll kicks `ensure_master_merged_async` (non-blocking FFmpeg) and fires a one-shot `masterReady` toast.
+
+Files: `app/templates/partials/master_video_panel.html`, `app/templates/partials/stages/stage_3.html`, `app/ui.py`, `app/studio/worker.py`, `app/static/js/ui.js`
+
+### 2026-12-07 — Trend Research US-only topics
+
+- Board was ranking India culture hits (e.g. Mumbai Police / Anupamaa Gen Z dialogue) because “Gen Z” matched youth feeds despite `gl=US`.
+- Added `is_us_relevant_trend()` (non-US geo/outlet reject, keep US-framed foreign mentions), applied at scrape collect + fit scoring + Trend Research board quality.
+- Tightened Layer B Google News youth queries toward US and away from India/Bollywood.
+
+Files: `app/trends/filter.py`, `app/trends/sources.py`, `app/trends/sources_b.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Searching top loading bar actually visible
+
+- Root cause: `#busy` had `.is-busy` during Mockup **Searching...**, but `transform: translateX(%)` is relative to the fill width — so the gradient spent most of each cycle off the right edge (looked missing).
+- Switched the sweep to animate `left` % of the full-width bar, bumped height/track contrast, and kept the JS hold via `.is-busy` / `.is-searching`.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-07 — Searching keeps top loading bar visible
+
+- Mockup **Searching...** could leave `#busy` blank after HTMX cleared `htmx-request` on POST complete; bar fill also spent most of its animation off-screen.
+- `syncTopBusyBar` now also keys off `#research-mockup-btn.is-searching`, re-asserts after mockup `htmx:afterRequest`, and the bar is taller / higher z-index with an on-screen slide.
+
+Files: `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-07 — 4-up clip review keeps native timer (no overlay)
+
+- Removed the custom `.video-chrome-time` overlay (it doubled Chrome’s native timer when the window was wide).
+- Clip grid is fixed **4 columns** with `minmax(300px)` cards + horizontal scroll on shrink, so Chrome keeps `0:00 / 0:11` after play/pause.
+- Full-episode player min width bumped to 300px for the same reason.
+
+Files: `app/templates/partials/scene_video_card.html`, `app/templates/partials/stages/stage_3.html`, `app/templates/episode_record.html`, `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-07 — Clip regen remasters final episode
+
+- Validated: after a full merge, regenerating one scene did **not** always rebuild `merged_60s.mp4` because `scenes_merged` stayed True and auto-merge early-returned.
+- `archive_clip_before_regen` now invalidates the master (`scenes_merged` / merge URL cleared).
+- Auto-merge also re-stitches when any scene clip is newer than the master file.
+
+Files: `app/studio/generation.py`, `app/studio/worker.py`
+
+### 2026-12-07 — Generate Video skips existing scene clips
+
+- **Generate Video** (Gateway 2 approve) and **Generate all** only queue scenes that do not already have an on-disk clip for this episode.
+- Per-scene regenerate still forces a new Vidu job.
+- If every scene clip already exists, no jobs are queued and master merge is attempted.
+
+Files: `app/studio/worker.py`, `app/ui.py`
+
+### 2026-12-07 — Fix 11s Vidu clips landing as ~10s locally
+
+- Root cause: Vidu task `duration=11` / credits=99 delivered a full **11.04s** CDN MP4, but the local scene file was only **10.08s** (truncated progressive download / post-process without a hard duration check).
+- Vidu download now verifies `Content-Length`, probes duration vs requested seconds (retry if &lt;95%), and rejects remux output that falls short.
+- Caption burn-in refuses to replace the clip if duration shrinks &gt;5% (same guard as browser remux).
+- `probe_media_duration_sec` falls back to `ffmpeg -i` when ffprobe is missing (Windows/imageio-ffmpeg).
+- Restored `ep_1796640004` scene_1 from the live Vidu creation URL.
+
+Files: `app/engines/vidu_engine.py`, `app/media/captions.py`
+
+### 2026-12-07 — Episode .txt SCRIPT = Vidu prompts only
+
+- SCRIPT section no longer dumps structured camera/action/dialogue fields (duplicate of the composed prompt).
+- Each scene archives only the complete Vidu prompt under `===== SCENE N =====`, rebuilt from structured fields when stored text is missing/truncated.
+
+Files: `app/studio/episode_text_archive.py`
+
+### 2026-12-07 — UI Vidu prompt rebuilds from structured script
+
+- Debug `.txt` archives complete structured scene fields; the Vidu textarea was showing a separate cached `vidu_prompt` that could be mid-truncated (`…`) and reordered by `format_vidu_prompt`.
+- Script scene load now rebuilds from dialogue/set_lock via `build_scene_prompt(prefer_source=False)`; API prep rebuilds when cache contains `…` or is over budget. Guardrails/simplicity-lock no longer ellipsis-chop.
+
+Files: `app/ui.py`, `app/core/prompts.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Scene prompts: no truncation, fit under 1980
+
+- Removed mid-string truncation from scene prompt build (`set_lock`, camera, gesture, dialogue stay complete).
+- Compact layout targets `SCENE_PROMPT_TARGET_CHARS=1980` (Vidu hard cap still 2000); over-budget handling only omits whole optional sections.
+
+Files: `app/core/prompts.py`
+
+### 2026-12-07 — Structure Agent 1 system prompt (no content change)
+
+- Reformatted `build_scriptwriter_system_prompt` for clearer sections: header/body splits, consistent bullet spacing, expanded scene 2–5 JSON examples to match scene 1 layout.
+- Wording unchanged; merch anticipation user-prompt line untouched.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Revert Agent 1 pitch-fidelity prompt expansion
+
+- Reverted the CAST SAFETY OVERRIDE / PITCH EXECUTION / PITCH FIDELITY SELF-CHECK / FINAL VALIDATION system-prompt expansion.
+- Restored the prior flexible 5-scene EPISODE GOALS prompt (merch key-word anticipation user-prompt line kept).
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Keep per-turn Camera/Cut + Gesture in Vidu prompts
+
+- Budget shrink used to call `strip_turn_staging` before trimming Set lock, so Dialogue Review Camera/Cut and Gesture never made it into the prompt passed to Vidu.
+- Shrink now prefers Set lock / scene Action first, then shortens turn budgets; only drops per-turn camera/gesture as a last resort. Rebuild from structured dialogue still emits `[camera]` + `(voice, gesture)`.
+
+Files: `app/core/prompts.py`
+
+### 2026-12-07 — Agent 1 flexible scene frame + merch anticipation
+
+- Replaced fixed Scene 3 Crack / Scene 4 Reversal structure with EPISODE GOALS + flexible CRACK/REVERSAL order in Scenes 3–4; added plant/payoff, callback, big-visual, and audience-relevance rules.
+- User prompt MERCH HOOK now requires early key-word mentions to build anticipation without revealing the full punchline before Scene 5.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
 ### 2026-12-07 — OpenAI embeddings back when available (heuristic fallback)
 
 - Trend Research board rebuild uses OpenAI embeddings again when `OPENAI_API_KEY` is set and the embed circuit is closed; otherwise heuristic Story Match.

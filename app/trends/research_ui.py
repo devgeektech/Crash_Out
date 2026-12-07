@@ -1130,6 +1130,37 @@ def _card_display_score(card: Dict[str, Any]) -> int:
     )
 
 
+def _card_is_us_relevant(card: Dict[str, Any]) -> bool:
+    """Trend Research board is US-trending only — drop India/foreign-only culture hits."""
+    try:
+        from app.trends.filter import is_us_relevant_trend
+    except Exception:
+        return True
+    title = str(card.get("title") or "")
+    snippet = str(card.get("summary") or card.get("snippet") or "")
+    outlets: List[str] = []
+    for key in ("mainstream_outlet_names", "outlet_names"):
+        for name in card.get(key) or []:
+            outlets.append(str(name))
+    for chip in card.get("social_proof") or []:
+        outlets.append(str(chip.get("name") or ""))
+    topic = card.get("topic") or {}
+    for m in topic.get("members") or []:
+        outlets.append(str(m.get("outlet") or ""))
+        if not snippet:
+            snippet = str(m.get("snippet") or "")
+    return bool(
+        is_us_relevant_trend(
+            {
+                "title": title,
+                "snippet": snippet,
+                "outlet": " ".join(outlets),
+                "source": str(card.get("bucket") or card.get("source") or ""),
+            }
+        )
+    )
+
+
 def trending_board_quality(card: Dict[str, Any]) -> float:
     """
     Selection gate for clean topics. Primary rank key is joint/display score;
@@ -1137,6 +1168,8 @@ def trending_board_quality(card: Dict[str, Any]) -> float:
     """
     title = str(card.get("title") or "")
     if not _clean_trending_title(title):
+        return -1000.0
+    if not _card_is_us_relevant(card):
         return -1000.0
     if _card_is_gaming_only_noise(card):
         return -500.0
@@ -2389,6 +2422,24 @@ def build_research_context(
     viral_cards: List[Dict[str, Any]] = list(base.get("viral_cards") or [])
     board = dict(base.get("board") or {})
     day = str(base.get("day") or today_run_date())
+
+    # US-only gate even on stale in-memory boards (e.g. India Gen Z culture hits).
+    viral_cards = [c for c in viral_cards if _card_is_us_relevant(c)]
+    cards = [c for c in cards if _card_is_us_relevant(c)]
+    if len(viral_cards) < MAX_VIRAL_LIST:
+        have = {str(c.get("id")) for c in viral_cards}
+        extras = sorted(
+            (c for c in cards if str(c.get("id") or "") not in have),
+            key=trending_board_quality,
+            reverse=True,
+        )
+        for c in extras:
+            if len(viral_cards) >= MAX_VIRAL_LIST:
+                break
+            if trending_board_quality(c) <= -100:
+                continue
+            viral_cards.append(c)
+            have.add(str(c.get("id") or ""))
 
     # Keep any already-selected topics visible even if they fell outside Top 10.
     if selected_set:

@@ -7,7 +7,7 @@ One combined .txt per generation, named after the episode title:
   ...
 
 Each file flows:
-  APPROVED PITCH → PROMPT → SCRIPT
+  APPROVED PITCH → PROMPT → SCRIPT (complete Vidu prompts per scene only)
 """
 from __future__ import annotations
 
@@ -16,6 +16,31 @@ import os
 from typing import Any, Dict, List, Optional
 
 from app.paths import TEMP_EPISODES_DIR, build_episode_folder_name, sanitize_episode_folder_name
+
+
+def _scene_vidu_prompt(sc: Dict[str, Any]) -> str:
+    """
+    Return the complete prompt we send / would send to Vidu for this scene.
+    Prefer stored source/vidu prompt when complete; otherwise rebuild from structured fields.
+    """
+    stored = str(sc.get("source_prompt") or sc.get("vidu_prompt") or "").strip()
+    has_dialogue = any(
+        str((d or {}).get("text") or "").strip() for d in (sc.get("dialogue") or [])
+    )
+    # Rebuild when missing, mid-truncated, or Dialogue absent from a structured scene.
+    needs_rebuild = has_dialogue and (
+        not stored
+        or "…" in stored
+        or ("dialogue:" not in stored.lower())
+    )
+    if needs_rebuild:
+        try:
+            from app.core.prompts import build_scene_prompt
+
+            return build_scene_prompt(sc, prefer_source=False).strip()
+        except Exception:
+            return stored
+    return stored
 
 
 _LEGACY_SPLIT_FILES = (
@@ -178,6 +203,10 @@ def _fmt_pitch(pitch: Dict[str, Any]) -> str:
 
 
 def _fmt_script(script: Dict[str, Any]) -> str:
+    """
+    Archive the complete per-scene Vidu prompts only (same text sent to Vidu / shown
+    in the Scriptwriter textarea). Structured field dumps are omitted as duplicates.
+    """
     lines: List[str] = [
         f"Episode ID: {script.get('episode_id') or ''}",
         f"Title: {script.get('episode_title') or ''}",
@@ -189,31 +218,17 @@ def _fmt_script(script: Dict[str, Any]) -> str:
         "",
     ]
     for sc in script.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
         sid = sc.get("scene_id")
-        lines.append(f"--- Scene {sid}: {sc.get('title') or ''} ---")
-        lines.append(f"Time: {sc.get('time_range') or ''} ({sc.get('duration_sec')}s)")
-        lines.append(f"Location: {sc.get('location') or ''}")
-        lines.append(f"Camera: {sc.get('camera_cue') or ''}")
-        lines.append(f"Action: {sc.get('scene_action') or ''}")
-        lines.append(f"SFX: {sc.get('sfx') or ''}")
-        lines.append("Dialogue:")
-        for d in sc.get("dialogue") or []:
-            who = str(d.get("character") or "?").upper()
-            text = str(d.get("text") or "").strip()
-            vtag = str(d.get("voice_tag") or d.get("emotion") or "").strip()
-            action = str(d.get("action") or "").strip()
-            cam = str(d.get("camera_cue") or "").strip()
-            sfx = str(d.get("sfx") or "").strip()
-            if cam:
-                lines.append(f"  [{cam}]")
-            line = f"  {who}: \"{text}\""
-            if vtag:
-                line += f"  ({vtag})"
-            lines.append(line)
-            if action:
-                lines.append(f"    action: {action}")
-            if sfx:
-                lines.append(f"    sfx: {sfx}")
+        title = sc.get("title") or f"Scene {sid}"
+        dur = sc.get("duration_sec")
+        time_range = sc.get("time_range") or ""
+        timing = f"{time_range} ({dur}s)" if dur is not None else (time_range or "")
+        vidu_prompt = _scene_vidu_prompt(sc)
+        lines.append(f"===== SCENE {sid}: {title} — {timing} — {len(vidu_prompt)} chars =====")
+        lines.append(vidu_prompt or "(no Vidu prompt)")
+        lines.append(f"===== END SCENE {sid} =====")
         lines.append("")
     return "\n".join(lines)
 

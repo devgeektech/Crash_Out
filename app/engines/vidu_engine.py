@@ -17,6 +17,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from requests.exceptions import RequestException, SSLError
 
 from app.config import config
 from app.engines.base import BaseVideoEngine, VideoJobResult
@@ -45,11 +46,128 @@ os.makedirs(CHAR_DIR, exist_ok=True)
 
 POLL_INTERVAL_SEC = 5
 DOWNLOAD_RETRIES = 5
+CREATE_NETWORK_RETRIES = 5
 Q4_MODEL = "viduq4-preview"
 MAX_REFERENCE_IMAGES = 7  # stay well under Q4's 15 + keep request body small
 # Vidu docs: each reference audio 3–12s, mp3, ≤50MB; POST body ≤20MB.
 # Encoding MUST be data:video/mp3;base64,... (not audio/mpeg).
 _MAX_SOUND_BYTES = 4 * 1024 * 1024  # keep request lean (~4MB per sample)
+
+_TRANSIENT_NET_MARKERS = (
+    "ssleoferror",
+    "unexpected_eof_while_reading",
+    "eof occurred in violation of protocol",
+    "ssl:",
+    "sslerror",
+    "max retries exceeded",
+    "connectionreset",
+    "connection aborted",
+    "connectionreseterror",
+    "remotdisconnected",
+    "remote end closed",
+    "timed out",
+    "timeout",
+    "temporarily unavailable",
+    "name resolution",
+    "failed to establish a new connection",
+)
+
+
+def is_transient_vidu_network_error(exc: BaseException | str) -> bool:
+    """True for TLS/connect blips that are safe to retry (no Vidu task created yet)."""
+    text = str(exc or "").lower()
+    if not text:
+        return False
+    if any(m in text for m in _TRANSIENT_NET_MARKERS):
+        return True
+    return isinstance(
+        exc,
+        (
+            SSLError,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ),
+    )
+
+
+def format_vidu_network_error(exc: BaseException, *, where: str = "Vidu API") -> str:
+    """
+    Short, actionable message for UI/jobs while keeping the raw exception in logs.
+    """
+    raw = str(exc).strip() or exc.__class__.__name__
+    lower = raw.lower()
+    if "unexpected_eof_while_reading" in lower or "ssleoferror" in lower:
+        reason = (
+            "TLS connection to api.vidu.com dropped mid-handshake "
+            "(SSLEOFError / UNEXPECTED_EOF_WHILE_READING). "
+            "Usually transient network, VPN, proxy, or antivirus HTTPS inspection."
+        )
+    elif "max retries exceeded" in lower:
+        reason = (
+            "Could not reach api.vidu.com after multiple connection attempts "
+            "(Max retries exceeded)."
+        )
+    elif "timed out" in lower or "timeout" in lower:
+        reason = "Timed out talking to api.vidu.com."
+    elif isinstance(exc, SSLError) or "ssl" in lower:
+        reason = "SSL/TLS error talking to api.vidu.com."
+    else:
+        reason = f"Network error talking to api.vidu.com ({exc.__class__.__name__})."
+    # Keep a compact raw snippet for support/debug (full text is in app.log).
+    snippet = raw.replace("\n", " ")
+    if len(snippet) > 220:
+        snippet = snippet[:217] + "..."
+    return f"{where}: {reason} Detail: {snippet}"
+
+
+def _request_with_retries(
+    method: str,
+    url: str,
+    *,
+    retries: int = CREATE_NETWORK_RETRIES,
+    timeout: float | Tuple[float, float] = 120,
+    label: str = "Vidu request",
+    **kwargs: Any,
+) -> requests.Response:
+    """
+    Retry transient SSL/connection failures. Does not retry HTTP 4xx/5xx bodies —
+    those are returned so callers can raise domain-specific errors.
+    """
+    last_exc: Optional[BaseException] = None
+    attempts = max(1, int(retries))
+    for attempt in range(1, attempts + 1):
+        try:
+            logger.info(
+                "%s · %s %s · attempt=%d/%d",
+                label,
+                method.upper(),
+                url,
+                attempt,
+                attempts,
+            )
+            resp = requests.request(method, url, timeout=timeout, **kwargs)
+            return resp
+        except RequestException as exc:
+            last_exc = exc
+            transient = is_transient_vidu_network_error(exc)
+            logger.warning(
+                "%s network failure · attempt=%d/%d · transient=%s · type=%s · error=%s",
+                label,
+                attempt,
+                attempts,
+                transient,
+                exc.__class__.__name__,
+                exc,
+                exc_info=True,
+            )
+            if not transient or attempt >= attempts:
+                break
+            sleep_for = min(30.0, 1.5 * (2 ** (attempt - 1)))
+            logger.info("%s retrying in %.1fs …", label, sleep_for)
+            time.sleep(sleep_for)
+    assert last_exc is not None
+    raise last_exc
 
 
 class ResumableViduError(RuntimeError):
@@ -360,15 +478,43 @@ class ViduEngine(BaseVideoEngine):
             len(sounds or []),
             len(prompt),
         )
-        resp = requests.post(endpoint, headers=headers, json=payload, timeout=120)
+        try:
+            resp = _request_with_retries(
+                "POST",
+                endpoint,
+                headers=headers,
+                json=payload,
+                timeout=120,
+                retries=CREATE_NETWORK_RETRIES,
+                label="Vidu create reference2video",
+            )
+        except RequestException as exc:
+            friendly = format_vidu_network_error(
+                exc, where="Vidu create /ent/v2/reference2video"
+            )
+            logger.error(
+                "Vidu create aborted after retries · %s · raw=%r",
+                friendly,
+                exc,
+                exc_info=True,
+            )
+            raise RuntimeError(friendly) from exc
+
         if resp.status_code not in (200, 201):
+            body = (resp.text or "")[:800]
+            logger.error(
+                "Vidu create HTTP %s · body=%s",
+                resp.status_code,
+                body,
+            )
             raise RuntimeError(
-                f"Vidu {mode} create failed HTTP {resp.status_code}: {resp.text[:500]}"
+                f"Vidu {mode} create failed HTTP {resp.status_code}: {body[:500]}"
             )
 
         data = resp.json()
         task_id = data.get("task_id") or data.get("id")
         if not task_id:
+            logger.error("Vidu create response missing task_id · payload=%s", data)
             raise RuntimeError(f"Vidu create response missing task_id: {data}")
         logger.info("Vidu task created · task_id=%s", task_id)
         data["_mode"] = mode
@@ -420,11 +566,13 @@ class ViduEngine(BaseVideoEngine):
                 # Keep waiting until the overall deadline — this is what lost Scene 3 before.
                 sleep_for = min(45, POLL_INTERVAL_SEC * max(1, min(network_failures, 6)))
                 logger.warning(
-                    "Vidu poll network error · task_id=%s · streak=%d · retry_in=%ss · %s",
+                    "Vidu poll network error · task_id=%s · streak=%d · retry_in=%ss · type=%s · %s",
                     task_id,
                     network_failures,
                     sleep_for,
-                    exc,
+                    exc.__class__.__name__,
+                    format_vidu_network_error(exc, where="Vidu poll"),
+                    exc_info=True,
                 )
                 time.sleep(sleep_for)
                 continue
@@ -491,7 +639,13 @@ class ViduEngine(BaseVideoEngine):
             task_id=task_id,
         )
 
-    def _download_video(self, remote_url: str, output_filename: str) -> str:
+    def _download_video(
+        self,
+        remote_url: str,
+        output_filename: str,
+        *,
+        expected_duration_sec: Optional[int] = None,
+    ) -> str:
         # Supports nested episode paths like "ep_123/scene_1.mp4".
         rel = output_filename.replace("\\", "/").lstrip("/")
         local_path = os.path.join(OUTPUT_DIR, rel.replace("/", os.sep))
@@ -499,27 +653,73 @@ class ViduEngine(BaseVideoEngine):
         if parent:
             os.makedirs(parent, exist_ok=True)
 
+        from app.media.browser_mp4 import ensure_browser_playable
+        from app.media.captions import probe_media_duration_sec
+
         last_err: Optional[Exception] = None
+        min_ok_dur = (
+            float(expected_duration_sec) * 0.95 if expected_duration_sec else None
+        )
         for attempt in range(1, DOWNLOAD_RETRIES + 1):
             try:
                 with requests.get(remote_url, stream=True, timeout=180) as resp:
                     resp.raise_for_status()
+                    expected_bytes = resp.headers.get("Content-Length")
+                    written = 0
                     with open(local_path, "wb") as fh:
                         for chunk in resp.iter_content(chunk_size=1024 * 256):
                             if chunk:
                                 fh.write(chunk)
-                if os.path.getsize(local_path) < 10000:
+                                written += len(chunk)
+                if written < 10000:
                     raise RuntimeError(f"Downloaded Vidu video looks empty: {local_path}")
-                try:
-                    from app.media.browser_mp4 import ensure_browser_playable
+                if expected_bytes:
+                    try:
+                        want = int(expected_bytes)
+                    except (TypeError, ValueError):
+                        want = 0
+                    # Allow tiny header/chunk variance; flag clear shortfalls.
+                    if want > 0 and written < int(want * 0.98):
+                        raise RuntimeError(
+                            f"Incomplete Vidu download ({written}/{want} bytes)"
+                        )
 
+                raw_dur = probe_media_duration_sec(local_path)
+                if min_ok_dur and raw_dur > 0 and raw_dur < min_ok_dur:
+                    raise RuntimeError(
+                        f"Downloaded clip too short ({raw_dur:.2f}s < "
+                        f"{expected_duration_sec}s requested)"
+                    )
+
+                try:
                     remux = ensure_browser_playable(local_path, replace=True)
                     if not remux.get("success"):
                         logger.warning(
                             "Vidu browser remux skipped · %s", remux.get("error")
                         )
+                    else:
+                        remux_dur = remux.get("duration_sec")
+                        if (
+                            min_ok_dur
+                            and remux_dur
+                            and float(remux_dur) < min_ok_dur
+                        ):
+                            raise RuntimeError(
+                                f"Browser remux shortened clip to {float(remux_dur):.2f}s "
+                                f"(expected ~{expected_duration_sec}s)"
+                            )
+                except RuntimeError:
+                    raise
                 except Exception as remux_exc:
                     logger.warning("Vidu browser remux skipped · %s", remux_exc)
+
+                final_dur = probe_media_duration_sec(local_path)
+                logger.info(
+                    "Vidu download ok · bytes=%d · duration=%.2fs · expected=%ss",
+                    written,
+                    final_dur or raw_dur or 0.0,
+                    expected_duration_sec if expected_duration_sec is not None else "?",
+                )
                 return local_path
             except Exception as exc:
                 last_err = exc
@@ -626,7 +826,11 @@ class ViduEngine(BaseVideoEngine):
             remote_url = creations[0]["url"]
             logger.info("Vidu downloading · scene=%s · task_id=%s", scene_id, task_id)
             try:
-                local_path = self._download_video(remote_url, rel_output)
+                local_path = self._download_video(
+                    remote_url,
+                    rel_output,
+                    expected_duration_sec=duration,
+                )
             except Exception as dl_exc:
                 raise ResumableViduError(
                     f"Vidu download interrupted for task {task_id}: {dl_exc}",
@@ -711,14 +915,21 @@ class ViduEngine(BaseVideoEngine):
                 },
             )
         except Exception as exc:
+            transient = is_transient_vidu_network_error(exc)
+            err_text = (
+                format_vidu_network_error(exc, where=f"Vidu scene {scene_id}")
+                if transient
+                else str(exc)
+            )
             logger.exception(
-                "Vidu scene failed · scene=%s · task_id=%s · error=%s",
+                "Vidu scene failed · scene=%s · task_id=%s · transient_network=%s · error=%s",
                 scene_id,
                 task_id,
-                exc,
+                transient,
+                err_text,
             )
             # Only mid-flight failures are resumable — never permanent Vidu rejects.
-            err_l = str(exc).lower()
+            err_l = err_text.lower()
             hard_fail = any(
                 token in err_l
                 for token in (
@@ -729,18 +940,20 @@ class ViduEngine(BaseVideoEngine):
                     "content audit",
                 )
             )
-            resumable = bool(task_id) and not hard_fail
+            # SSL/create blips have no task_id yet — still mark retryable so worker re-queues.
+            resumable = (bool(task_id) or transient) and not hard_fail
             return VideoJobResult(
                 engine=self.name,
                 job_id=str(task_id) if task_id else f"failed_{int(time.time())}",
                 status="failed",
                 latency_sec=round(time.time() - start, 2),
-                error=str(exc),
+                error=err_text,
                 metadata={
                     "model": self.reference_model,
                     "native_audio": True,
                     "duration_sec": duration,
                     "resolution": self.resolution,
+                    "transient_network": transient,
                     "reference_image_count": len(images),
                     "reference_sound_count": len(sounds),
                     "prompt_chars": len(prompt),
@@ -789,11 +1002,14 @@ class ViduEngine(BaseVideoEngine):
                 "error": "VIDU_API_KEY is missing.",
             }
         try:
-            res = requests.get(
+            res = _request_with_retries(
+                "GET",
                 f"{self.base_url}/ent/v2/credits",
                 headers=self._get_headers(),
                 params={"show_detail": "true" if show_detail else "false"},
-                timeout=4,
+                timeout=8,
+                retries=3,
+                label="Vidu credits",
             )
             if res.status_code in (401, 403):
                 return {

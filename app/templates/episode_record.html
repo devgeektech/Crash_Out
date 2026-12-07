@@ -9,7 +9,7 @@
             <p class="muted">Published record</p>
         </div>
         <div class="page-head-actions">
-            {% if master_video.has_video and master_video.playable_url %}
+            {% if master_video is defined and master_video.has_video and master_video.playable_url %}
             <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
             {% endif %}
         </div>
@@ -230,11 +230,11 @@
 
             <div class="master-merged-wrapper">
                 <div class="master-merged-player-box">
-                    {% if master_video.has_video and master_video.playable_url %}
-                    <div class="scene-video-frame">
+                    {% if master_video is defined and master_video.has_video and master_video.playable_url %}
+                    <div class="scene-video-frame master-video-frame">
                         <video
                             id="main-video-player"
-                            class="scene-video"
+                            class="scene-video master-video"
                             controls
                             playsinline
                             preload="metadata"
@@ -248,14 +248,14 @@
                 <div class="master-controls-pane">
                     <div class="master-title-row">
                         <div class="master-title">Full episode</div>
-                        {% if master_video.merged or ep.scenes_merged %}
+                        {% if master_video is defined and (master_video.merged or ep.scenes_merged) %}
                         <span class="badge badge-ok">Ready</span>
                         {% else %}
                         <span class="badge badge-warn">Missing</span>
                         {% endif %}
                     </div>
                     <div class="master-actions">
-                        {% if master_video.has_video and master_video.playable_url %}
+                        {% if master_video is defined and master_video.has_video and master_video.playable_url %}
                         <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
                         {% else %}
                         <span class="btn btn-ghost disabled">Download MP4</span>

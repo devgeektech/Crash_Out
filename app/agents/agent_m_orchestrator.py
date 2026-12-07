@@ -126,7 +126,16 @@ class AgentMOrchestrator:
         self.name = "Agent M (Master Orchestrator & QA)"
 
     def log(self, episode_id: str, message: str):
+        import logging
+
         state_manager.log_qa(episode_id, f"[{self.name}] {message}")
+        # Always mirror into app.log so Vidu SSL/network failures are searchable.
+        logging.getLogger("app.agents.orchestrator").info(
+            "[%s] ep=%s · %s",
+            self.name,
+            episode_id,
+            message,
+        )
         try:
             log_system_incident(
                 event_type="AGENT_M_LOG",
@@ -181,19 +190,31 @@ class AgentMOrchestrator:
         from app.studio.characters import list_characters
         registered = {c["id"].lower() for c in list_characters()} if list_characters() else set()
         valid_characters = registered or {"gary", "linda", "chris", "chloe"}
+        speakers_seen: set[str] = set()
         for idx, line in enumerate(lines):
             char = line.get("character", "").lower()
             if char not in valid_characters:
-                return False, f"Script QA Failed: Unknown character '{char}' at line {idx+1}. Valid roster: {sorted(valid_characters)}"
+                return False, (
+                    f"Script QA Failed: Unknown/extra character '{char}' at line {idx+1}. "
+                    f"Only roster IDs allowed (no named one-offs): {sorted(valid_characters)}"
+                )
             if not line.get("text"):
                 return False, f"Script QA Failed: Empty dialogue text at line {idx+1}."
+            speakers_seen.add(char)
+
+        missing_speakers = sorted(valid_characters - speakers_seen)
+        if missing_speakers:
+            return False, (
+                f"Script QA Failed: Cast members never speak: {missing_speakers}. "
+                "Every roster character must deliver ≥1 line across the episode."
+            )
 
         for sc in scenes:
             chars = int(sc.get("vidu_prompt_chars") or len(sc.get("vidu_prompt") or ""))
             if sc.get("vidu_prompt") and chars > 2000:
                 return False, (
                     f"Script QA Failed: Scene {sc.get('scene_id')} prompt is {chars} chars "
-                    f"(Vidu limit 2000)."
+                    f"(Vidu limit 2000; target ≤1980)."
                 )
             speakers = {
                 str(d.get("character") or "").lower().strip()
@@ -205,10 +226,31 @@ class AgentMOrchestrator:
                     f"Script QA Failed: Scene {sc.get('scene_id')} has {len(speakers)} speakers "
                     f"(Vidu max {MAX_VIDU_SOUNDS} voice refs per clip)."
                 )
+            present = {
+                str(x).lower().strip()
+                for x in (sc.get("characters") or [])
+                if str(x).strip()
+            }
+            # Prefer explicit characters[]; fall back to action text mentioning names/ids.
+            action_l = str(sc.get("scene_action") or "").lower()
+            for cid in valid_characters:
+                name = cid
+                try:
+                    from app.core.personas import CHARACTERS
+
+                    name = str((CHARACTERS.get(cid) or {}).get("name") or cid).lower()
+                except Exception:
+                    pass
+                if cid in present or cid in action_l or name in action_l or cid in speakers:
+                    continue
+                return False, (
+                    f"Script QA Failed: Scene {sc.get('scene_id')} is missing cast member "
+                    f"'{cid}' on screen. Keep the full roster present (silent OK)."
+                )
 
         return True, (
             f"Script QA Passed: {SCENE_COUNT} scenes, {len(lines)} lines, {est_duration}s, "
-            f"prompt budget OK, merch trigger verified."
+            f"full cast present, prompt budget OK, merch trigger verified."
         )
 
     def validate_video_qa(self, video_path: str) -> Tuple[bool, str]:

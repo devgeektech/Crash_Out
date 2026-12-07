@@ -767,13 +767,14 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
         ep.video_url = ep.merged_video_url
         ep.scenes_merged = True
         ep.video_qa_passed = True
-        set_production_status(ep, "generating")
+        set_production_status(ep, "review")
         orchestrator.log(
             ep.id,
             f"FFmpeg concat success: {merged_rel} ({merge_res.get('file_size_kb')} KB)",
         )
     else:
         orchestrator.log(ep.id, f"FFmpeg merge failed: {merge_res.get('error')}")
+        ep.scenes_merged = False
         if ep.scene_videos:
             ep.video_url = ep.scene_videos[0].get("video_url")
 
@@ -914,6 +915,15 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     if not ep:
         raise HTTPException(status_code=404, detail="No active episode")
 
+    from app.studio.generation import set_production_status
+    from app.ui import _video_ready_for_review
+
+    if not _video_ready_for_review(ep):
+        raise HTTPException(
+            status_code=400,
+            detail="Finish generating all scene clips before approving video.",
+        )
+
     orchestrator.approve_gateway(ep.id, 3, payload)
     orchestrator.log(ep.id, "Agent 4 preparing social metadata and merch mockup...")
     deploy_result = publisher_agent.prepare_deployment(
@@ -925,9 +935,8 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     ep.social_posts = deploy_result.get("social", {})
     ep.merch_listing = deploy_result.get("merch", {})
     ep.merch_mockup_url = deploy_result.get("mockup_url")
-    from app.studio.generation import mark_episode_final
-
-    mark_episode_final(ep)
+    # Gate 3 stays in Studio; Episode Management is Gate 5 only.
+    set_production_status(ep, "review")
     state_manager.save()
     return ep.dict()
 
