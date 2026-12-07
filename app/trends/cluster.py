@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -20,6 +21,17 @@ logger = logging.getLogger(__name__)
 
 SIMILARITY_THRESHOLD = 0.58
 JACCARD_THRESHOLD = 0.25
+
+# After a transport/DNS failure, skip OpenAI embeddings for a while so Trend Research
+# and other UI paths stay on local heuristic data without spamming warnings.
+_EMBED_CIRCUIT_OPEN_UNTIL = 0.0
+_EMBED_CIRCUIT_COOLDOWN_SEC = 300.0
+_EMBED_CIRCUIT_LOGGED = False
+
+
+def embeddings_available() -> bool:
+    """False while the OpenAI embedding circuit is open (offline / DNS / timeout)."""
+    return time.time() >= _EMBED_CIRCUIT_OPEN_UNTIL
 
 
 def _text_of(item: Dict[str, Any]) -> str:
@@ -53,11 +65,15 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def embed_texts(texts: List[str]) -> Optional[List[List[float]]]:
+    global _EMBED_CIRCUIT_OPEN_UNTIL, _EMBED_CIRCUIT_LOGGED
+
     api_key = (config.openai_api_key or "").strip()
     if not api_key or not texts:
         return None
+    if not embeddings_available():
+        return None
     model = (getattr(config, "openai_embed_model", None) or "text-embedding-3-small").strip()
-    
+
     # Batch embeddings in chunks of 100 to avoid request payload limits
     batch_size = 100
     all_embeddings: List[List[float]] = []
@@ -71,10 +87,10 @@ def embed_texts(texts: List[str]) -> Optional[List[List[float]]]:
                     "Content-Type": "application/json",
                 },
                 json={"model": model, "input": chunk},
-                timeout=60,
+                timeout=12,
             )
             if resp.status_code != 200:
-                logger.warning("Embedding API %s: %s", resp.status_code, resp.text[:180])
+                logger.debug("Embedding API %s: %s", resp.status_code, resp.text[:180])
                 return None
             body = resp.json() or {}
             try:
@@ -86,9 +102,17 @@ def embed_texts(texts: List[str]) -> Optional[List[List[float]]]:
             data = body.get("data") or []
             data = sorted(data, key=lambda row: int(row.get("index") or 0))
             all_embeddings.extend([list(row.get("embedding") or []) for row in data])
+        _EMBED_CIRCUIT_LOGGED = False
         return all_embeddings
     except Exception as exc:
-        logger.warning("Embedding request failed: %s", exc)
+        _EMBED_CIRCUIT_OPEN_UNTIL = time.time() + _EMBED_CIRCUIT_COOLDOWN_SEC
+        if not _EMBED_CIRCUIT_LOGGED:
+            logger.info(
+                "Embeddings unavailable — using local heuristic match for %ss (%s)",
+                int(_EMBED_CIRCUIT_COOLDOWN_SEC),
+                exc,
+            )
+            _EMBED_CIRCUIT_LOGGED = True
         return None
 
 

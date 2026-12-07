@@ -45,6 +45,7 @@
                 hx-post="/ui/queue/mockup?research=today"
                 hx-target="#research-mockup-btn"
                 hx-swap="outerHTML"
+                hx-indicator="#busy"
                 hx-disabled-elt="this"
                 data-mockup-btn="1"
                 {% if mockup_searching %}disabled{% endif %}

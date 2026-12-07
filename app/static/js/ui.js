@@ -850,6 +850,17 @@
         }
     });
 
+    // —— Top busy bar (HTMX + long-running Mockup / deferred research) ——
+    window.__mockupBusy = false;
+
+    function syncTopBusyBar() {
+        const bar = document.getElementById("busy");
+        if (!bar) return;
+        const deferred = !!document.querySelector("#research-root[data-research-deferred='1']");
+        const hold = !!window.__mockupBusy || deferred;
+        bar.classList.toggle("is-busy", hold);
+    }
+
     // —— Mockup background search (survives page switches) ——
     window.__mockupPollTimer = window.__mockupPollTimer || null;
     window.__mockupFinishing = false;
@@ -861,6 +872,8 @@
         btn.textContent = searching ? "Searching..." : "Mockup";
         if (searching) btn.setAttribute("disabled", "disabled");
         else btn.removeAttribute("disabled");
+        window.__mockupBusy = !!searching;
+        syncTopBusyBar();
     }
 
     async function fetchMockupStatus(ack = false) {
@@ -892,17 +905,23 @@
                 window.showInAppToast(job?.message || "Trends refreshed", "ok", 5000);
             }
             await fetchMockupStatus(true);
+            setMockupButtonSearching(false);
+            // reset_signal=1 forces the Trend Signal detail card onto the new #1 topic.
+            const stageUrl = "/ui/stage/0?research=today&reset_signal=1";
             const push = epId
                 ? `/studio?stage=0&research=today&episode=${encodeURIComponent(epId)}`
                 : "/studio?stage=0&research=today";
             try { history.pushState({}, "", push); } catch (_) {}
             if (window.htmx) {
-                window.htmx.ajax("GET", "/ui/stage/0?research=today", {
+                window.htmx.ajax("GET", stageUrl, {
                     target: "#workspace",
                     swap: "outerHTML",
+                    indicator: "#busy",
                 });
             } else {
-                window.location.href = push;
+                window.location.href = push.includes("?")
+                    ? `${push}&reset_signal=1`
+                    : `${push}?reset_signal=1`;
             }
         } finally {
             window.__mockupFinishing = false;
@@ -937,6 +956,14 @@
         }, 1500);
     };
 
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const elt = evt.detail && evt.detail.elt;
+        if (elt && elt.id === "research-mockup-btn") {
+            window.__mockupBusy = true;
+            syncTopBusyBar();
+        }
+    });
+
     document.body.addEventListener("mockupSearchStarted", (evt) => {
         window.startMockupSearchPolling(evt.detail || {});
     });
@@ -955,14 +982,20 @@
                 setMockupButtonSearching(false);
             }
         } catch (_) {}
+        syncTopBusyBar();
     }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", resumeMockupSearchIfNeeded);
+        document.addEventListener("DOMContentLoaded", () => {
+            syncTopBusyBar();
+            resumeMockupSearchIfNeeded();
+        });
     } else {
+        syncTopBusyBar();
         resumeMockupSearchIfNeeded();
     }
     document.body.addEventListener("htmx:afterSwap", (evt) => {
+        syncTopBusyBar();
         const target = evt.detail && evt.detail.target;
         if (!target) return;
         if (target.id === "workspace" || (target.querySelector && target.querySelector("#research-mockup-btn"))) {

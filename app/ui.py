@@ -1378,14 +1378,26 @@ def _pitch_btn_mode_for_selection(selected_ids: list, user_id: Optional[int] = N
     return "view"
 
 
+def _research_reset_requested(request: Request) -> bool:
+    return str(request.query_params.get("reset_signal") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "mockup",
+    }
+
+
 def _research_context_for_request(request: Request) -> Dict[str, Any]:
     from app.auth.middleware import current_user_id
     from app.trends.research_ui import (
         build_research_context,
+        consume_research_focus_reset,
+        focus_research_on_top_signal,
         get_active_signal_id,
         get_research_filter,
         get_research_query,
         get_selected_signal_ids,
+        mark_research_focus_reset,
         remember_research_prefs,
     )
 
@@ -1398,10 +1410,21 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
             query=qp_q if qp_q is not None else None,
         )
     user_id = current_user_id(request)
-    # Persist user picks across refresh; never auto-select — only ids the user toggled.
-    selected = get_selected_signal_ids(request.session, user_id=user_id)
-    active = get_active_signal_id(request.session)
+    if _research_reset_requested(request):
+        # Survives deferred board polls after Mockup (board may still be warming).
+        mark_research_focus_reset(request.session)
+    reset_signal = consume_research_focus_reset(request.session)
     filter_bucket = get_research_filter(request.session, qp_filter or "all")
+    if reset_signal:
+        # Mockup just rebuilt the board — drop the previous Trend Signal focus so
+        # the detail card follows the new #1 viral topic.
+        focus_research_on_top_signal(request.session, user_id=user_id, top_signal_id=None)
+        selected = []
+        active = None
+    else:
+        # Persist user picks across refresh; never auto-select — only ids the user toggled.
+        selected = get_selected_signal_ids(request.session, user_id=user_id)
+        active = get_active_signal_id(request.session)
     # Selection UI only on All signals; keep stored picks so refresh/All tab restore them.
     display_selected = selected if str(filter_bucket or "all").lower() == "all" else []
     ctx = build_research_context(
@@ -1411,6 +1434,22 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
         query=get_research_query(request.session, qp_q or ""),
         user_id=user_id,
     )
+    if reset_signal:
+        top = (ctx.get("signals") or [None])[0] or ctx.get("active_signal") or {}
+        top_id = str(top.get("id") or "").strip()
+        if top_id:
+            focus_research_on_top_signal(
+                request.session, user_id=user_id, top_signal_id=top_id
+            )
+            # Rebuild once so list selection flags + Create Pitch match the new #1.
+            display_selected = [top_id] if str(filter_bucket or "all").lower() == "all" else []
+            ctx = build_research_context(
+                selected_ids=display_selected,
+                active_id=top_id,
+                filter_bucket=filter_bucket,
+                query=get_research_query(request.session, qp_q or ""),
+                user_id=user_id,
+            )
     mode = _pitch_btn_mode_for_selection(display_selected, user_id=user_id)
     ctx["pitch_btn_mode"] = mode
     ctx["has_pitch_for_selection"] = mode == "view"
@@ -1480,7 +1519,16 @@ def build_context(
         "deferred": False,
     }
     if int(stage) == 0 and agent0_tab == "research" and research_view != "history":
-        from app.trends.research_ui import board_cache_ready, _refresh_board_cache_background
+        from app.trends.research_ui import (
+            board_cache_ready,
+            mark_research_focus_reset,
+            _refresh_board_cache_background,
+        )
+
+        # Mockup completion may race the board warm — stash focus reset so the
+        # deferred research poll still opens the new #1 Trend Signal card.
+        if _research_reset_requested(request):
+            mark_research_focus_reset(request.session)
 
         if board_cache_ready():
             research = _research_context_for_request(request)
@@ -2621,10 +2669,41 @@ def _render_agent0_workspace(request: Request, *, stage: int = 0, toast: Optiona
 
 def _render_research_panel(request: Request, *, toast: Optional[str] = None, toast_kind: str = "info") -> HTMLResponse:
     """Fast path: only the Today's research panel (no full studio workspace rebuild)."""
-    from app.trends.research_ui import remember_research_prefs
+    from app.trends.research_ui import (
+        board_cache_ready,
+        get_research_filter,
+        get_research_query,
+        remember_research_prefs,
+        _refresh_board_cache_background,
+    )
 
     remember_research_prefs(request.session, view="today")
-    research = _research_context_for_request(request)
+    # Never block this HTMX poll on an 8–20s board rebuild — keep the deferred shell
+    # and let the background warmer finish, then swap in the real panel.
+    if not board_cache_ready():
+        _refresh_board_cache_background()
+        research = {
+            "signals": [],
+            "selected_count": 0,
+            "can_create_pitches": False,
+            "max_selected": 1,
+            "pitch_btn_mode": "disabled",
+            "selected_signal_id": "",
+            "has_pitch_for_selection": False,
+            "total_count": 0,
+            "filter_bucket": get_research_filter(request.session, "all"),
+            "query": get_research_query(request.session, ""),
+            "active_signal": None,
+            "character_count": 0,
+            "mainstream_count": 0,
+            "social_count": 0,
+            "deferred": True,
+            "day_label": "Loading…",
+            "board_policy_label": "Preparing today's viral topics",
+        }
+    else:
+        research = _research_context_for_request(request)
+        research["deferred"] = False
     response = templates.TemplateResponse(
         request,
         "partials/stages/stage_0_research.html",
@@ -3215,6 +3294,7 @@ def _mockup_button_html(*, searching: bool) -> str:
         f'hx-post="/ui/queue/mockup?research=today" '
         f'hx-target="#research-mockup-btn" '
         f'hx-swap="outerHTML" '
+        f'hx-indicator="#busy" '
         f'hx-disabled-elt="this" '
         f'data-mockup-btn="1" '
         f'title="Scrape Mainstream (A) + Social Proof (B) in the background and refresh today\'s signals">'

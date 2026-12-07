@@ -129,6 +129,14 @@ async def _lifespan(_app: FastAPI):
     start_worker()
     start_agent0_scheduler()
 
+    # Warm Trend Research board off the request path so cold /studio paints fast.
+    try:
+        from app.trends.research_ui import _refresh_board_cache_background
+
+        _refresh_board_cache_background()
+    except Exception:
+        pass
+
     # Background Temporal connect (+ optional embedded worker).
     # Under uvicorn --reload the worker is skipped so Windows does not hang.
     temporal_boot = asyncio.create_task(start_temporal_runtime(), name="temporal-boot")

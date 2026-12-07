@@ -7,6 +7,53 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-07 — Full character bios in scriptwriter prompt / episode .txt
+
+- Removed 140/100/48-char ellipsis truncation on cast description, mannerisms, and voice in `build_scriptwriter_system_prompt`.
+- Roster now keeps complete persona text (plus trigger when present) so PROMPT sections in episode archives show the full cast, not cut-off lines.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Mockup completion refreshes Trend Signal detail to #1
+
+- After Mockup finishes, workspace reload passes `reset_signal=1` and a session flag so the right-hand Trend Signal card follows the new top viral topic (list #01), including when the board is still deferred/warming.
+- Also single-selects that #1 so Create Pitch stays in sync.
+
+Files: `app/static/js/ui.js`, `app/ui.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Heuristic Story Match is primary for Trend Research
+
+- Confirmed heuristic matches embedding soft-attach on ~87/91 B topics; embeddings only add ~4 often-noisy attaches.
+- Research board build forces heuristic; boosted multi-word proper-name entity overlap (e.g. “Jensen Huang”) so paraphrase A↔B attach works without OpenAI.
+
+Files: `app/trends/research_ui.py`, `app/trends/cluster.py`
+
+### 2026-12-07 — Trend Research offline from OpenAI embeddings
+
+- Page render no longer on-demand embeds for Story Match / outlet bars; uses local raw feed + heuristic match so DNS/OpenAI outages don't empty or delay the board.
+- `embed_texts` opens a 5‑minute circuit after transport failures (one info log, not WARNING spam).
+
+Files: `app/trends/cluster.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Mockup busy bar + faster Trend Research cold load
+
+- Mockup kickoff returns instantly, so HTMX `#busy` never stayed visible; hold `.busy-bar.is-busy` for the whole Searching… poll, and while deferred research is loading.
+- Cold board rebuild was ~8s (OpenAI embeddings on every topic). Research board cache now uses heuristic Story Match only (~0.65s), warms on app startup, and never blocks `/ui/agent0/research` — deferred shell polls until ready.
+- Board cache no longer wiped on raw TTL refresh; presence grouping pre-tokenizes titles.
+
+Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/stages/stage_0.html`, `app/templates/partials/stages/stage_0_research.html`, `app/ui.py`, `app/trends/research_ui.py`, `app/main.py`
+
+### 2026-12-04 — Dedupe unused APPROVED PITCH archive aliases
+
+- `_fmt_pitch` now emits Agent-1 canonical fields only and skips alias keys whose values duplicate headline / youth take / crash-out angle / merch.
+- Regenerated `temp/episodes/ep_1796385805_Skate Into the Algorithm/Skate Into the Algorithm.txt` APPROVED PITCH section without title/premise/synopsis/conflict/comedy/storyline/merch duplicates.
+
+Files: `app/studio/episode_text_archive.py`, sample archive under `temp/episodes/`
+
+### 2026-12-04 — Live pull master → `f1dd6cb`
+
+- EC2 `/var/www/Crash_Out` reset to `origin/master` `f1dd6cb`; `crashout.service` active, `/login` 200.
+
 ### 2026-12-04 — Merch punchline/title wraps fully
 
 - Scriptwriter merch title uses a wrapping autosize textarea (no 28rem clip) so long punchlines stay fully visible beside the badge.

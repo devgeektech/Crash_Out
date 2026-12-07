@@ -174,7 +174,8 @@ a {
     background: transparent;
 }
 
-.busy-bar.htmx-request {
+.busy-bar.htmx-request,
+.busy-bar.is-busy {
     opacity: 1;
 }
 

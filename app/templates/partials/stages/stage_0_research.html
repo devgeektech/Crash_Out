@@ -6,10 +6,11 @@
     data-research-root
     {% if R.deferred %}
     hx-get="/ui/agent0/research?research=today&filter={{ R.filter_bucket or 'all' }}&partial=1"
-    hx-trigger="load"
+    hx-trigger="load delay:500ms"
     hx-swap="outerHTML"
     hx-indicator="#busy"
     aria-busy="true"
+    data-research-deferred="1"
     {% endif %}
 >
     {% if R.deferred %}

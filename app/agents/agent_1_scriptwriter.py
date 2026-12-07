@@ -47,11 +47,9 @@ def _fmt_mmss(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
-def _truncate_roster_field(text: str, limit: int) -> str:
-    cleaned = " ".join((text or "").split()).strip()
-    if len(cleaned) <= limit:
-        return cleaned
-    return cleaned[: max(0, limit - 1)].rstrip() + "…"
+def _clean_roster_field(text: str) -> str:
+    """Collapse whitespace only — keep full persona text in the scriptwriter prompt."""
+    return " ".join((text or "").split()).strip()
 
 
 def _clamp_score(value: Any) -> float:
@@ -121,11 +119,17 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
     for c in chars:
         cid = str(c.get("id") or "").lower().strip()
         cname = str(c.get("name") or cid.capitalize()).strip()
-        role = str(c.get("role") or "").strip()
-        archetype = str(c.get("archetype") or "").strip()
-        desc = str(c.get("description") or "").strip()
-        mannerisms = str(c.get("personality") or "").strip()
-        voice_tone = str((c.get("voice") or {}).get("tone") or "").strip()
+        role = _clean_roster_field(c.get("role") or "")
+        archetype = _clean_roster_field(c.get("archetype") or "")
+        # Library uses description/personality; seed personas also expose psychological_profile/mannerisms.
+        desc = _clean_roster_field(
+            c.get("description") or c.get("psychological_profile") or ""
+        )
+        mannerisms = _clean_roster_field(
+            c.get("personality") or c.get("mannerisms") or ""
+        )
+        voice_tone = _clean_roster_field((c.get("voice") or {}).get("tone") or "")
+        trigger = _clean_roster_field(c.get("trigger") or "")
 
         detail_parts = []
         if archetype:
@@ -133,13 +137,29 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
         if role:
             detail_parts.append(f"Role: {role}")
         if desc:
-            detail_parts.append(_truncate_roster_field(desc, 140))
+            detail_parts.append(desc)
         if mannerisms:
-            detail_parts.append(f"Mannerisms: {_truncate_roster_field(mannerisms, 100)}")
+            detail_parts.append(f"Mannerisms: {mannerisms}")
         if voice_tone:
-            detail_parts.append(f"Voice: {_truncate_roster_field(voice_tone, 48)}")
+            detail_parts.append(f"Voice: {voice_tone}")
+        if trigger:
+            detail_parts.append(f"Trigger: {trigger}")
 
-        summary = ". ".join(detail_parts) if detail_parts else "Suburban character in CRASH OUT universe."
+        if detail_parts:
+            # Join with ". " but avoid "end.. Next" when a field already ends with punctuation.
+            pieces: List[str] = []
+            for part in detail_parts:
+                if not pieces:
+                    pieces.append(part)
+                elif pieces[-1][-1:] in ".!?":
+                    pieces.append(f" {part}")
+                else:
+                    pieces.append(f". {part}")
+            summary = "".join(pieces)
+            if summary[-1:] not in ".!?":
+                summary += "."
+        else:
+            summary = "Suburban character in CRASH OUT universe."
         roster_lines.append(f'- {cname.upper()} [character_id: "{cid}"]: {summary}')
         valid_ids.append(cid)
         display_names.append(cname)
@@ -148,7 +168,7 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
     valid_ids_formatted = ", ".join(f'"{cid}"' for cid in valid_ids)
     names_formatted = ", ".join(display_names)
 
-    # Keep the static instruction body near ~2000 tokens; roster is appended separately.
+    # Full cast bios stay in the prompt (and the episode .txt archive) — do not ellipsis-trim.
     prompt = f"""You write CRASH OUT scripts: satirical stylized 2D/3D cartoon sitcom (cel-shaded only; never photoreal/live-action). Output JSON only.
 
 SAFETY / VIDU AUDIT (override pitch/roster): Never write ages, "adult", NSFW, real living public figures/parties/artists, real brand names/logos, graphic violence, or audit-trip words (sexy, nude, kill, dead, shoot, attack, blood, drugs, consent, manhood). Prefer embarrassment/HOA/phone satire. Soften ego jokes ("pride" not "manhood"). Gary rants = "grievance-rally cadence".

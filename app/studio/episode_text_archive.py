@@ -84,45 +84,96 @@ def _cleanup_legacy_split_files(ep: Any) -> None:
                 pass
 
 
-def _fmt_pitch(pitch: Dict[str, Any]) -> str:
-    lines: List[str] = []
-    fields = [
-        ("id", "ID"),
-        ("headline", "Headline"),
-        ("title", "Title"),
-        ("episode_name", "Episode name"),
-        ("rank", "Rank"),
-        ("consensus_score", "Consensus score"),
-        ("sensitivity_flag", "Sensitivity"),
-        ("run_date", "Run date"),
-        ("tone", "Tone"),
-        ("cultural_hook", "Cultural hook"),
-        ("youth_sentiment_summary", "Youth take"),
-        ("crash_out_angle", "Crash-out angle"),
-        ("premise", "Premise"),
-        ("synopsis", "Synopsis"),
-        ("conflict", "Conflict"),
-        ("comedy_angle", "Comedy angle"),
-        ("possible_storyline", "Possible storyline"),
-        ("character_involvement", "Character involvement"),
-        ("episode_potential", "Episode potential"),
-        ("proposed_merch_hook", "Proposed merch hook"),
-        ("suggested_merch", "Suggested merch"),
-        ("merch_punchline", "Merch punchline"),
-        ("characters_involved", "Characters involved"),
-        ("source_trends", "Source trends"),
-        ("sources", "Sources"),
-        ("score_breakdown", "Score breakdown"),
-    ]
-    for key, label in fields:
-        val = pitch.get(key)
+def _pitch_norm(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, (dict, list)):
+        return json.dumps(val, sort_keys=True, ensure_ascii=False)
+    return " ".join(str(val).split()).strip().lower()
+
+
+def _pitch_first(*vals: Any) -> Any:
+    for val in vals:
         if val is None or val == "" or val == [] or val == {}:
             continue
+        return val
+    return None
+
+
+def _fmt_pitch(pitch: Dict[str, Any]) -> str:
+    """
+    Format approved-pitch fields used by Agent 1 / archive readers.
+    Drop unused aliases (title/episode_name, premise/synopsis/conflict, etc.)
+    when they only duplicate the canonical value.
+    """
+    lines: List[str] = []
+    seen_norms: set = set()
+
+    def _emit(label: str, val: Any) -> None:
+        if val is None or val == "" or val == [] or val == {}:
+            return
+        norm = _pitch_norm(val)
+        if norm and norm in seen_norms:
+            return
+        if norm:
+            seen_norms.add(norm)
         if isinstance(val, (dict, list)):
             lines.append(f"{label}:")
             lines.append(json.dumps(val, indent=2, ensure_ascii=False))
         else:
             lines.append(f"{label}: {val}")
+
+    # Metadata (always unique keys)
+    for key, label in (
+        ("id", "ID"),
+        ("rank", "Rank"),
+        ("consensus_score", "Consensus score"),
+        ("sensitivity_flag", "Sensitivity"),
+        ("run_date", "Run date"),
+        ("tone", "Tone"),
+    ):
+        _emit(label, pitch.get(key))
+
+    # Canonical story fields Agent 1 reads (aliases collapsed when identical).
+    _emit("Headline", _pitch_first(pitch.get("headline"), pitch.get("title"), pitch.get("episode_name")))
+    _emit(
+        "Youth take",
+        _pitch_first(pitch.get("youth_sentiment_summary"), pitch.get("cultural_hook")),
+    )
+    _emit(
+        "Crash-out angle",
+        _pitch_first(pitch.get("crash_out_angle"), pitch.get("premise"), pitch.get("conflict")),
+    )
+    _emit(
+        "Comedy angle",
+        _pitch_first(pitch.get("comedy_angle"), pitch.get("cultural_hook"), pitch.get("youth_sentiment_summary")),
+    )
+    _emit(
+        "Storyline",
+        _pitch_first(
+            pitch.get("possible_storyline"),
+            pitch.get("synopsis"),
+            pitch.get("premise"),
+            pitch.get("crash_out_angle"),
+            pitch.get("conflict"),
+        ),
+    )
+    _emit("Character involvement", pitch.get("character_involvement"))
+    _emit("Episode potential", pitch.get("episode_potential"))
+    _emit(
+        "Merch hook",
+        _pitch_first(
+            pitch.get("proposed_merch_hook"),
+            pitch.get("suggested_merch"),
+            pitch.get("merch_punchline"),
+            pitch.get("headline"),
+            pitch.get("title"),
+        ),
+    )
+    _emit("Characters involved", pitch.get("characters_involved"))
+    _emit("Sources", _pitch_first(pitch.get("sources"), pitch.get("source_trends")))
+    _emit("Score breakdown", pitch.get("score_breakdown"))
+
     return "\n".join(lines) if lines else "(empty pitch)"
 
 

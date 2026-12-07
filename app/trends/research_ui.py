@@ -10,14 +10,30 @@ import logging
 import math
 import re
 import time
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from app.trends.cluster import cosine, embed_texts, jaccard
 from app.trends.schema import normalize_pitch_run, pitches_to_concepts, today_run_date
 from app.trends.store import load_latest_pitch_run, load_raw_items, save_pitch_run
 
 logger = logging.getLogger(__name__)
+
+# When True, board rebuild skips OpenAI embeddings (heuristic Story Match only).
+# Keeps cold Trend Research loads interactive; ingest/detail can still embed.
+_FAST_BOARD_BUILD = False
+
+
+@contextmanager
+def _fast_board_build() -> Iterator[None]:
+    global _FAST_BOARD_BUILD
+    prev = _FAST_BOARD_BUILD
+    _FAST_BOARD_BUILD = True
+    try:
+        yield
+    finally:
+        _FAST_BOARD_BUILD = prev
 
 MAX_SELECTED_SIGNALS = 1
 MAX_VIRAL_LIST = 10  # Trend Research list: top viral across media + youth social
@@ -50,6 +66,7 @@ SESSION_ACTIVE_KEY = "agent0_active_signal_id"
 SESSION_VIEW_KEY = "agent0_research_view"
 SESSION_FILTER_KEY = "agent0_research_filter"
 SESSION_QUERY_KEY = "agent0_research_query"
+SESSION_RESET_FOCUS_KEY = "agent0_reset_focus_pending"
 
 # Per-user selection store so selection survives flaky cookie sessions (JWT auth).
 _SELECTED_BY_USER: Dict[str, List[str]] = {}
@@ -228,13 +245,8 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
     if not a_topics or not b_only:
         return topics
 
-    # Batch-embed all reps once so pairwise Story Match can use cosine.
-    reps = [
-        (t.get("representative") or {})
-        for t in (a_topics + b_only)
-        if isinstance(t.get("representative"), dict) or t.get("representative")
-    ]
-    ensure_item_embeddings([r for r in reps if isinstance(r, dict)])
+    # Use already-attached embeddings when present; never block UI on a live OpenAI call.
+    # Heuristic Story Match covers offline / DNS failures.
 
     # Mutate member lists on A topics in place via id map.
     a_by_id = {str(t.get("id")): dict(t) for t in a_topics}
@@ -254,7 +266,12 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
                 attach = total >= _EMBED_ATTACH_THRESHOLD
             else:
                 ent = float(factors.get("entity") or 0)
-                attach = total >= 42 or (ent >= 35 and total >= 34)
+                # Lexical attach: overall score, entity overlap, or strong shared proper name.
+                attach = (
+                    total >= 42
+                    or (ent >= 35 and total >= 34)
+                    or (ent >= 55 and total >= 28)
+                )
             if attach and total > best_score:
                 best_score = total
                 best_id = str(a_topic.get("id"))
@@ -304,10 +321,25 @@ def group_items_by_presence(items: Sequence[Dict[str, Any]]) -> List[Dict[str, A
         if ri != rj:
             parents[rj] = ri
 
-    titles = [str(it.get("title") or "") for it in rows]
-    for i in range(len(rows)):
-        for j in range(i + 1, len(rows)):
-            if jaccard(titles[i], titles[j]) >= PRESENCE_JACCARD:
+    # Pre-tokenize once — O(n²) string jaccard was re-tokenizing every pair (~4s on cold board).
+    token_sets = [
+        {t for t in re.findall(r"[a-z0-9]+", str(it.get("title") or "").lower()) if len(t) > 2}
+        for it in rows
+    ]
+    n = len(rows)
+    for i in range(n):
+        ti = token_sets[i]
+        if not ti:
+            continue
+        for j in range(i + 1, n):
+            tj = token_sets[j]
+            if not tj:
+                continue
+            inter = len(ti & tj)
+            if inter <= 0:
+                continue
+            union_n = len(ti | tj)
+            if union_n and (inter / union_n) >= PRESENCE_JACCARD:
                 union(i, j)
 
     groups: Dict[int, List[Dict[str, Any]]] = {}
@@ -432,6 +464,16 @@ def ensure_item_embeddings(items: Sequence[Dict[str, Any]]) -> bool:
     Batch-embed title+snippet for items missing vectors.
     Returns True when every non-empty item has an embedding (or was empty).
     """
+    if _FAST_BOARD_BUILD:
+        # Research board cache must stay request-cheap; heuristic match is enough for Top-10.
+        return False
+    try:
+        from app.trends.cluster import embeddings_available
+
+        if not embeddings_available():
+            return False
+    except Exception:
+        pass
     pending: List[Tuple[Dict[str, Any], str]] = []
     for it in items:
         if not isinstance(it, dict):
@@ -458,14 +500,10 @@ def _embedding_match_score(
     other: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Cosine Story Match (0–100). None when embeddings are unavailable."""
+    # Never fetch embeddings on the request path — Trend Research must render from
+    # local raw feed + heuristic match when OpenAI/DNS is down.
     a_vec = _embedding_from_item(anchor)
     b_vec = _embedding_from_item(other)
-    if a_vec is None or b_vec is None:
-        # Try a small on-demand batch for this pair.
-        if not ensure_item_embeddings([anchor, other]):
-            return None
-        a_vec = _embedding_from_item(anchor)
-        b_vec = _embedding_from_item(other)
     if a_vec is None or b_vec is None:
         return None
 
@@ -555,7 +593,13 @@ def _entity_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
     if not a_ents and not b_ents:
         # Fall back to significant content tokens when casing is missing (social titles).
         return _overlap_score(_content_tokens(_item_text(anchor)), _content_tokens(_item_text(other)))
-    return _overlap_score(a_ents, b_ents)
+    base = _overlap_score(a_ents, b_ents)
+    # Multi-word proper names ("Jensen Huang", "Brooklyn Bridge") are strong same-story signals
+    # even when the rest of the headline wording diverges — closes the gap vs embeddings.
+    shared_multi = {e for e in (a_ents & b_ents) if " " in e and len(e) >= 7}
+    if shared_multi:
+        base = max(base, min(92.0, 58.0 + 8.0 * min(3, len(shared_multi))))
+    return base
 
 
 def _context_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
@@ -628,9 +672,12 @@ def story_match_confidence(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dic
     """
     Story Match Confidence for one publisher article vs the selected trend.
 
-    Primary: OpenAI embedding cosine (text-embedding-3-small) × 90% + time × 10%.
-    Fallback: lexical S/E/C/T when OPENAI_API_KEY is missing or embed fails.
+    Primary (Trend Research): lexical heuristic S/E/C/T — same board quality without
+    an OpenAI round-trip. Optional: if both items already carry embeddings (from a
+    prior offline job), cosine can refine the score; we never fetch embeddings here.
     """
+    if _FAST_BOARD_BUILD:
+        return _heuristic_story_match(anchor, other)
     embedded = _embedding_match_score(anchor, other)
     if embedded is not None:
         return embedded
@@ -645,12 +692,9 @@ def _accumulate_platform_matches(
     Per-publisher Story Match Confidence bars.
 
     1) Anchor topic is fetched first (representative).
-    2) Batch-embed members, then score each hit vs the anchor (cosine / heuristic).
+    2) Score each hit vs the anchor with existing embeddings or lexical heuristic.
     3) Repeat hits on the same outlet keep the stronger match (not brand bias).
     """
-    # One OpenAI batch for this topic's members before pairwise scoring.
-    ensure_item_embeddings([rep, *list(members or [])])
-
     by_platform: Dict[str, Dict[str, Any]] = {}
     for it in members:
         name = str(it.get("outlet") or it.get("source") or "").strip()
@@ -1407,13 +1451,7 @@ def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
     _RAW_CACHE["key"] = key
     _RAW_CACHE["bundle"] = bundle
     _RAW_CACHE["built_at"] = now
-    # New raw feed invalidates scored board.
-    _BOARD_CACHE["key"] = ""
-    _BOARD_CACHE["cards"] = None
-    _BOARD_CACHE["viral_cards"] = None
-    _BOARD_CACHE["board"] = None
-    _BOARD_CACHE["items"] = None
-    _BOARD_CACHE["built_at"] = 0.0
+    # Do not wipe the scored board on raw TTL refresh — ingest calls clear_raw_feed_cache().
     return dict(bundle)
 
 
@@ -1459,8 +1497,7 @@ def _refresh_board_cache_background(run_date: Optional[str] = None) -> None:
 
 def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -> Dict[str, Any]:
     """Selection-neutral presence board (topics → scored cards → top viral)."""
-    bundle = _cached_raw_bundle(run_date)
-    day = str(bundle.get("run_date") or today_run_date())
+    day = (run_date or today_run_date()).strip()
     now = time.time()
     age = now - float(_BOARD_CACHE.get("built_at") or 0)
     have_board = (
@@ -1487,15 +1524,20 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
             "board": dict(_BOARD_CACHE["board"] or {}),
         }
 
+    # Only load/parse raw feed when we actually need to rebuild the board.
+    bundle = _cached_raw_bundle(day)
+    day = str(bundle.get("run_date") or day)
     items = _research_feed_items(bundle.get("items") or [])
-    topics = group_items_by_presence(items)
-    cards = [
-        build_signal_card(topic, index=i, selected_ids=[], active_id=None)
-        for i, topic in enumerate(topics)
-    ]
+    with _fast_board_build():
+        topics = group_items_by_presence(items)
+        cards = [
+            build_signal_card(topic, index=i, selected_ids=[], active_id=None)
+            for i, topic in enumerate(topics)
+        ]
     cards.sort(key=trending_board_quality, reverse=True)
     board = select_top_viral_cards(cards, limit=MAX_VIRAL_LIST, min_joint=MIN_JOINT_BOARD_SCORE)
     viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])
+    built_at = time.time()
 
     _BOARD_CACHE["key"] = day
     _BOARD_CACHE["items"] = list(items)
@@ -1503,7 +1545,7 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
     _BOARD_CACHE["viral_cards"] = _clone_board_cards(viral_cards)
     _BOARD_CACHE["board"] = dict(board)
     _BOARD_CACHE["day"] = day
-    _BOARD_CACHE["built_at"] = now
+    _BOARD_CACHE["built_at"] = built_at
 
     return {
         "day": day,
@@ -2401,7 +2443,9 @@ def build_research_context(
     elif viral_cards:
         active = viral_cards[0]
 
-    detail = build_signal_detail(active) if active else None
+    # Detail bars/confidence must not dial OpenAI on page render.
+    with _fast_board_build():
+        detail = build_signal_detail(active) if active else None
     if detail:
         for card in viral_cards:
             card["active"] = card["id"] == detail["id"]
@@ -2595,12 +2639,66 @@ def set_active_signal(session: Any, signal_id: str) -> str:
     return sid
 
 
+def clear_active_signal(session: Any) -> None:
+    try:
+        session.pop(SESSION_ACTIVE_KEY, None)
+    except Exception:
+        try:
+            session[SESSION_ACTIVE_KEY] = ""
+        except Exception:
+            pass
+
+
 def get_active_signal_id(session: Any) -> Optional[str]:
     try:
         value = session.get(SESSION_ACTIVE_KEY)
     except Exception:
         return None
     return str(value) if value else None
+
+
+def mark_research_focus_reset(session: Any) -> None:
+    """Remember that the next research board paint should focus today's #1 topic."""
+    try:
+        session[SESSION_RESET_FOCUS_KEY] = "1"
+    except Exception:
+        pass
+    clear_active_signal(session)
+
+
+def consume_research_focus_reset(session: Any) -> bool:
+    """True once if a Mockup/ingest asked to refocus the Trend Signal card."""
+    try:
+        pending = str(session.get(SESSION_RESET_FOCUS_KEY) or "").strip() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if pending:
+            session.pop(SESSION_RESET_FOCUS_KEY, None)
+        return pending
+    except Exception:
+        return False
+
+
+def focus_research_on_top_signal(
+    session: Any,
+    *,
+    user_id: Optional[int] = None,
+    top_signal_id: Optional[str] = None,
+) -> Optional[str]:
+    """
+    After Mockup / fresh ingest: point the Trend Signal detail card at today's #1
+    and single-select it so list + detail + Create Pitch stay in sync.
+    """
+    clear_active_signal(session)
+    sid = str(top_signal_id or "").strip()
+    if sid:
+        set_active_signal(session, sid)
+        set_selected_signal_ids(session, [sid], user_id=user_id)
+    else:
+        set_selected_signal_ids(session, [], user_id=user_id)
+    return sid or None
 
 
 def remember_research_prefs(
