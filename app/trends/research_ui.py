@@ -20,8 +20,8 @@ from app.trends.store import load_latest_pitch_run, load_raw_items, save_pitch_r
 
 logger = logging.getLogger(__name__)
 
-# When True, board rebuild skips OpenAI embeddings (heuristic Story Match only).
-# Keeps cold Trend Research loads interactive; ingest/detail can still embed.
+# When True, skip live OpenAI embedding fetches (use cached vectors + heuristic).
+# Used on request-path detail renders so Studio stays snappy; board rebuild may embed.
 _FAST_BOARD_BUILD = False
 
 
@@ -34,6 +34,19 @@ def _fast_board_build() -> Iterator[None]:
         yield
     finally:
         _FAST_BOARD_BUILD = prev
+
+
+def _openai_embeddings_enabled() -> bool:
+    """True when an API key is configured and the embed circuit is closed."""
+    try:
+        from app.config import config
+        from app.trends.cluster import embeddings_available
+
+        if not (config.openai_api_key or "").strip():
+            return False
+        return bool(embeddings_available())
+    except Exception:
+        return False
 
 MAX_SELECTED_SIGNALS = 1
 MAX_VIRAL_LIST = 10  # Trend Research list: top viral across media + youth social
@@ -245,8 +258,14 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
     if not a_topics or not b_only:
         return topics
 
-    # Use already-attached embeddings when present; never block UI on a live OpenAI call.
-    # Heuristic Story Match covers offline / DNS failures.
+    # Prefer OpenAI embeddings when available; heuristic Story Match covers offline/DNS.
+    if _openai_embeddings_enabled() and not _FAST_BOARD_BUILD:
+        reps = [
+            (t.get("representative") or {})
+            for t in (a_topics + b_only)
+            if isinstance(t.get("representative"), dict) or t.get("representative")
+        ]
+        ensure_item_embeddings([r for r in reps if isinstance(r, dict)])
 
     # Mutate member lists on A topics in place via id map.
     a_by_id = {str(t.get("id")): dict(t) for t in a_topics}
@@ -465,15 +484,10 @@ def ensure_item_embeddings(items: Sequence[Dict[str, Any]]) -> bool:
     Returns True when every non-empty item has an embedding (or was empty).
     """
     if _FAST_BOARD_BUILD:
-        # Research board cache must stay request-cheap; heuristic match is enough for Top-10.
+        # Request-path renders: reuse cached vectors / heuristic only.
         return False
-    try:
-        from app.trends.cluster import embeddings_available
-
-        if not embeddings_available():
-            return False
-    except Exception:
-        pass
+    if not _openai_embeddings_enabled():
+        return False
     pending: List[Tuple[Dict[str, Any], str]] = []
     for it in items:
         if not isinstance(it, dict):
@@ -500,10 +514,16 @@ def _embedding_match_score(
     other: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Cosine Story Match (0–100). None when embeddings are unavailable."""
-    # Never fetch embeddings on the request path — Trend Research must render from
-    # local raw feed + heuristic match when OpenAI/DNS is down.
     a_vec = _embedding_from_item(anchor)
     b_vec = _embedding_from_item(other)
+    if a_vec is None or b_vec is None:
+        # Live fetch only when OpenAI is up and we're not on a request-fast path.
+        if _FAST_BOARD_BUILD or not _openai_embeddings_enabled():
+            return None
+        if not ensure_item_embeddings([anchor, other]):
+            return None
+        a_vec = _embedding_from_item(anchor)
+        b_vec = _embedding_from_item(other)
     if a_vec is None or b_vec is None:
         return None
 
@@ -672,12 +692,9 @@ def story_match_confidence(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dic
     """
     Story Match Confidence for one publisher article vs the selected trend.
 
-    Primary (Trend Research): lexical heuristic S/E/C/T — same board quality without
-    an OpenAI round-trip. Optional: if both items already carry embeddings (from a
-    prior offline job), cosine can refine the score; we never fetch embeddings here.
+    Primary: OpenAI embedding cosine when available (and not on a request-fast path).
+    Fallback: lexical S/E/C/T heuristic when the key/circuit is down or vectors missing.
     """
-    if _FAST_BOARD_BUILD:
-        return _heuristic_story_match(anchor, other)
     embedded = _embedding_match_score(anchor, other)
     if embedded is not None:
         return embedded
@@ -692,9 +709,11 @@ def _accumulate_platform_matches(
     Per-publisher Story Match Confidence bars.
 
     1) Anchor topic is fetched first (representative).
-    2) Score each hit vs the anchor with existing embeddings or lexical heuristic.
+    2) Prefer OpenAI embeddings when available; otherwise lexical heuristic.
     3) Repeat hits on the same outlet keep the stronger match (not brand bias).
     """
+    if not _FAST_BOARD_BUILD and _openai_embeddings_enabled():
+        ensure_item_embeddings([rep, *list(members or [])])
     by_platform: Dict[str, Dict[str, Any]] = {}
     for it in members:
         name = str(it.get("outlet") or it.get("source") or "").strip()
@@ -1528,12 +1547,15 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
     bundle = _cached_raw_bundle(day)
     day = str(bundle.get("run_date") or day)
     items = _research_feed_items(bundle.get("items") or [])
-    with _fast_board_build():
-        topics = group_items_by_presence(items)
-        cards = [
-            build_signal_card(topic, index=i, selected_ids=[], active_id=None)
-            for i, topic in enumerate(topics)
-        ]
+    # Board rebuild runs off the critical request path (deferred/background).
+    # Use OpenAI embeddings when available; circuit/heuristic covers outages.
+    if _openai_embeddings_enabled():
+        ensure_item_embeddings(items)
+    topics = group_items_by_presence(items)
+    cards = [
+        build_signal_card(topic, index=i, selected_ids=[], active_id=None)
+        for i, topic in enumerate(topics)
+    ]
     cards.sort(key=trending_board_quality, reverse=True)
     board = select_top_viral_cards(cards, limit=MAX_VIRAL_LIST, min_joint=MIN_JOINT_BOARD_SCORE)
     viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])

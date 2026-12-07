@@ -7,6 +7,13 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-07 — OpenAI embeddings back when available (heuristic fallback)
+
+- Trend Research board rebuild uses OpenAI embeddings again when `OPENAI_API_KEY` is set and the embed circuit is closed; otherwise heuristic Story Match.
+- Request-path detail/list paints stay on `_fast_board_build` (cached vectors / heuristic only) so Studio remains snappy; deferred/background warm does the live embed work.
+
+Files: `app/trends/research_ui.py`
+
 ### 2026-12-07 — Full character bios in scriptwriter prompt / episode .txt
 
 - Removed 140/100/48-char ellipsis truncation on cast description, mannerisms, and voice in `build_scriptwriter_system_prompt`.
