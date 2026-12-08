@@ -226,31 +226,37 @@ class AgentMOrchestrator:
                     f"Script QA Failed: Scene {sc.get('scene_id')} has {len(speakers)} speakers "
                     f"(Vidu max {MAX_VIDU_SOUNDS} voice refs per clip)."
                 )
-            present = {
-                str(x).lower().strip()
-                for x in (sc.get("characters") or [])
-                if str(x).strip()
-            }
-            # Prefer explicit characters[]; fall back to action text mentioning names/ids.
+
+        # Cast presence is episode-scoped (not per scene): everyone must appear
+        # somewhere across the script — speak, characters[], or scene_action.
+        present_across_script: set[str] = set(speakers_seen)
+        try:
+            from app.core.personas import CHARACTERS as _CHARACTERS
+        except Exception:
+            _CHARACTERS = {}
+        for sc in scenes:
+            for x in (sc.get("characters") or []):
+                cid = str(x).lower().strip()
+                if cid:
+                    present_across_script.add(cid)
             action_l = str(sc.get("scene_action") or "").lower()
             for cid in valid_characters:
-                name = cid
-                try:
-                    from app.core.personas import CHARACTERS
-
-                    name = str((CHARACTERS.get(cid) or {}).get("name") or cid).lower()
-                except Exception:
-                    pass
-                if cid in present or cid in action_l or name in action_l or cid in speakers:
+                if cid in present_across_script:
                     continue
-                return False, (
-                    f"Script QA Failed: Scene {sc.get('scene_id')} is missing cast member "
-                    f"'{cid}' on screen. Keep the full roster present (silent OK)."
-                )
+                name = str((_CHARACTERS.get(cid) or {}).get("name") or cid).lower()
+                if cid in action_l or name in action_l:
+                    present_across_script.add(cid)
+        missing_present = sorted(valid_characters - present_across_script)
+        if missing_present:
+            return False, (
+                f"Script QA Failed: Cast members never appear in the script: {missing_present}. "
+                "Every roster character must show up at least once across the episode "
+                "(not required in every scene)."
+            )
 
         return True, (
             f"Script QA Passed: {SCENE_COUNT} scenes, {len(lines)} lines, {est_duration}s, "
-            f"full cast present, prompt budget OK, merch trigger verified."
+            f"full cast across script, prompt budget OK, merch trigger verified."
         )
 
     def validate_video_qa(self, video_path: str) -> Tuple[bool, str]:

@@ -7,6 +7,20 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Script QA cast check is episode-scoped
+
+- Removed per-scene “full roster on screen” Script QA failures (e.g. Scene 1 missing Chloe).
+- Cast presence is validated across the complete script: every roster id must speak ≥1 and appear somewhere in the episode; not required in every scene. Per-scene voice cap (≤3) unchanged.
+
+Files: `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-08 — Fix Trend Research deferred poll hang
+
+- Root cause: board cache keyed itself to the fallback raw feed date (`2026-12-07`) while `board_cache_ready()` checked calendar today (`2026-12-08`), so the deferred HTMX shell never left “Loading…” and kept polling `/ui/agent0/research`.
+- Cache lookup key now stays the requested calendar day; feed `run_date` is stored separately for labels. Stale warmer lock auto-recovers after 120s and logs failures.
+
+Files: `app/trends/research_ui.py`
+
 ### 2026-12-08 — Scriptwriter: EPISODE GOALS + flexible frame + merch anticipation
 
 - Replaced Agent 1 system prompt with the full craft draft: EPISODE GOALS (audience relevance / humor that builds / climax / merch punchline), flexible Crack+Reversal in Scenes 3–4, plant/payoff / callback / big-visual story rules, expanded self-check.
