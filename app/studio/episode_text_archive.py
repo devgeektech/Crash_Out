@@ -333,10 +333,10 @@ def _reconstruct_prompts(ep: Any, concept: Optional[Dict[str, Any]] = None) -> D
         f"CINEMATIC DIRECTING CUES & 2000-CHAR BUDGET: Keep scene_action under 260 chars, "
         f"scene camera_cue under 140, scene sfx under 100, and per-line cues short. "
         f"For EVERY dialogue turn, specify 'camera_cue', 'action', 'voice_tag', and 'sfx'.\n"
-        f"MERCH HOOK: Show the key word on screen by Scene 2 and say it by Scene 3. "
-        f"Deliver the exact hook '{merch_hook}' inside a joke line in Scene 5 "
-        f"(Scene 4 only if Scene 5 ends on a purely visual punchline). "
-        f"It needs an in-story basis, never a bare slogan read."
+        f"MERCH HOOK: Plant the hook idea in Scenes 1-4; someone must say the key word "
+        f"aloud by Scene 3; deliver the exact hook '{merch_hook}' as the Scene 5 joke twist "
+        f"(no colon/label/definition; not a bare slogan). "
+        f"The early key-word mention must build anticipation without revealing the complete merch punchline before Scene 5."
     )
     return {
         "system_prompt": system,

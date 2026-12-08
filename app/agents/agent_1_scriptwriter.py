@@ -3,7 +3,7 @@ Agent 1: Scriptwriter Agent.
 Transforms approved Gate 1 concept/pitch into a 5-scene (~55s) episodic script
 with active character roster, embedding the dynamic merch hook naturally across scenes
 and synthesizing Vidu Q4 multi-character prompts (≤1980 target / 2000 hard chars per scene).
-Scriptwriter OpenAI instructions stay within ~2300–2400 tokens (system+user).
+Scriptwriter OpenAI instructions carry full craft rules; budget is sized for system+user.
 
 Each clip is ~10–11s so Vidu reference2video can attach up to 3 character voice samples.
 Zero static catalog fallbacks. Automated 3-attempt retry loop with Agent M incident logging.
@@ -44,8 +44,8 @@ _TARGET_TOTAL_MIN = 50
 _TARGET_TOTAL_MAX = 58
 _DEFAULT_CLIP_SEC = SCENE_DURATION_SEC  # 11
 # Agent 1 OpenAI instruction budget (system + user), tokens — not characters.
-_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 2400
-_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2300
+_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS
+_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS
 # Per-scene Vidu prompt stays character-budgeted.
 _SCENE_PROMPT_MAX_CHARS = VIDU_PROMPT_MAX_CHARS  # 2000 hard
 _SCENE_PROMPT_TARGET_CHARS = 1980
@@ -156,8 +156,8 @@ def build_scriptwriter_system_prompt(
     roster_detail_budget: int = 140,
 ) -> Tuple[str, List[str]]:
     """
-    Compact system prompt for Agent 1 (fits ~2300–2400 token budget with user message).
-    Synced to Character Library; enforces full-cast presence and bans named one-off extras.
+    Agent 1 system prompt (synced to Character Library).
+    Enforces full-cast presence, Vidu audit safety, and merch-hook plant/payoff.
     """
     from app.studio.characters import list_characters
 
@@ -177,31 +177,133 @@ def build_scriptwriter_system_prompt(
     names_formatted = ", ".join(display_names)
     cast_csv = ", ".join(valid_ids)
 
-    prompt = f"""You write CRASH OUT: satirical 2D/3D cartoon sitcom (cel-shaded only). Output JSON only.
+    prompt = f"""You write CRASH OUT scripts: satirical stylized 2D/3D cartoon sitcom (cel-shaded only; never photoreal/live-action). Output JSON only.
 
-SAFETY: No ages/"adult"/NSFW; no real public figures/brands; no audit-trip words (sexy,nude,kill,dead,shoot,attack,blood,drugs,consent,manhood) except the exact merch hook phrase. Soften ego jokes. Gary rants = "grievance-rally cadence".
+SAFETY / VIDU AUDIT (override pitch/roster): Never write ages, "adult", NSFW, real living public figures/parties/artists, real brand names/logos, graphic violence, or audit-trip words (sexy, nude, kill, dead, shoot, attack, blood, drugs, consent, manhood). Prefer embarrassment/HOA/phone satire. Soften ego jokes ("pride" not "manhood"). Gary rants = "grievance-rally cadence".
 
-CAST (only these IDs may speak or be named as individuals): {valid_ids_formatted}
-Names: {names_formatted}
+EXCEPTION: only the exact supplied merch hook phrase is exempt from the audit-trip word list. Keep it word for word; every other use of an audit-trip word is forbidden.
+
+CAST (IDs only: {valid_ids_formatted}; names: {names_formatted}):
+
 {roster_text}
 
-CAST PRESENCE (mandatory):
-- Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action).
-- Lead = first CHARACTERS INVOLVED id (else first roster id); lead on-screen every scene; speaks ≥3 scenes.
-- ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
-- NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
+Lead = first CHARACTERS INVOLVED id (else first roster id). Engage every involved character across the episode.
+CAST PRESENCE (mandatory): Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action). ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible. NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background. Non-cast voices only as short sfx quotes (≤10 words).
 
-LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text. One location + one set_lock (220-320 chars; 0–1 fixed prop). No on-screen text. Minimal props; no juggling. Continuous overlapping motion; lip-sync on speech; rapid ~10% faster delivery; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk camera moves. Scenes 2–5 mid-action same set.
+LOOK / SET / PACE:
 
-GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
+- Cartoon only. Screens = blank glow/icons (never photos/footage). Exactly 2 hands + 2 eyes/1 pupil each. No invented glasses; no pupils on glass. No wardrobe descriptions; reference outfits only.
 
-FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
+- One `location` string for all scenes. One episode `set_lock` (220-320 chars): architecture, materials, colors, key light, floor, 1-2 blank fixed props. Soft "same background" lines fail; Vidu is per-clip, so `set_lock` must be specific enough to reuse verbatim. No crowds/signage.
 
-FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}): set_lock 220-320; scene_action≤120; camera≤90; sfx≤80; per-line camera≤70 action≤80 voice_tag≤48 sfx≤40. 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx.
+- No on-screen text of any kind. Props are blank/abstract. Speak numbers/fees/hook aloud. Captions come later via FFmpeg.
 
-Return ONLY JSON:
-{{"location":"...","set_lock":"...","merch_punchline_trigger":"...","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
-Repeat scenes 2–{SCENE_COUNT} with the same shape. dialogue[].character MUST be one of {valid_ids_formatted}.
+- Each {_DEFAULT_CLIP_SEC}s clip: exactly 3 spoken lines (2 only if one is the long hook); 7-10 words/line (max 12; hook line may be 14); voice_tag starts with "clear"; short beats only.
+
+- Every camera_cue (scene + per-line) needs a move verb (push-in/pan/tilt/dolly/track/orbit/whip). Scenes 2-5 stay mid-action in the same set. ≤{MAX_VIDU_SOUNDS} unique speakers/clip; others silent.
+
+EPISODE GOALS (all four are mandatory; they matter more than any template):
+
+1. AUDIENCE RELEVANCE:
+
+Scene 1 opens on the pitch's everyday trigger (the daily-life annoyance, app, fee, trend or family moment the audience already lives). Establish it immediately through a recognizable visual situation and concise dialogue. The viewer should understand the central problem within the opening moments.
+
+Use only the audience context and topic information available in the approved pitch. Do not invent audience reactions, trending facts, public sentiment, or cultural context. If the pitch provides limited audience context, build the strongest relatable connection supported by the available information.
+
+2. HUMOR THAT BUILDS:
+
+Every spoken line must serve a clear purpose: develop the conflict, strengthen character personality, create humour, or advance escalation. Each scene must meaningfully develop or intensify the comedy. Lines must sound like the character and push the story forward, never just comment on it. Aim to end each scene with its strongest comedic beat.
+
+Each scene must meaningfully raise the comedic stakes through physical, emotional, social, or situational escalation. Vary the type and intensity of comedy rather than simply making every scene louder or more chaotic.
+
+3. A REAL CLIMAX:
+
+Stakes peak in Scene 4 or 5 with a visible consequence (physical, social, or both) that the characters cause through their own flaws.
+
+4. A MERCH-READY PUNCHLINE:
+
+The exact merch hook is the payoff of a setup planted in Scenes 1-4, delivered as the twist of a joke that works as a shirt line. Build it as a contrast or consequence tied to the lead's flaw (e.g. "I wanted X, I got [hook]", a deadpan rename, a Chloe product-drop pitch, "and that is how [hook] started") and rotate the pattern between episodes. Never a label, slogan, ad, definition ("[hook] is my ..."), or "Hook: explanation" (no colon after the hook). Every other noun, fee or term in the hook line must already have appeared in Scenes 1-4.
+
+FLEXIBLE 5-SCENE FRAME (EXACTLY {SCENE_COUNT} SCENES, {_DEFAULT_CLIP_SEC}s EACH, ~55s TOTAL). Production needs this frame; inside it, choose what fits the story:
+
+- Scene 1 (Hook & Setup, fixed): One simple primary location. The trigger arrives immediately through recognizable action and concise dialogue, and the lead gives an initially reasonable reaction that hints at their flaw. Plant the merch hook's idea through dialogue or a blank prop, and have the lead state one limit, plan or promise.
+
+- Scene 2 (Escalation, fixed): A new complication that adds something Scene 1 did not have, through disagreements, flawed decisions and rising consequences. Reveal the comedy mechanism with spoken numbers, props or demonstrations.
+
+- Scenes 3 and 4 (flexible order): use these two beats once each, in whichever order makes THIS story funniest:
+
+  * CRACK: the lead's composure visibly breaks in a public or socially exposed moment, matching their personality, voice and mannerisms; bystanders or the set react and the situation gets worse.
+
+  * REVERSAL: a surprising but earned backfire, contradiction or hypocrisy that grows out of something planted earlier. At least one character is exposed, blocked or contradicted, and not everyone ends satisfied. Chloe may monetize/poll/brand only when it fits.
+
+- Scene 5 (Crash Out & Climax, fixed): Deliver the pitch's final comedic beat as clear visual action/consequence. A speaker delivers the exact merch hook as the twist of a joke near the end, tied to the central conflict. End on a visual punchline (reaction, prop gag, or physical action).
+
+- Whatever the order, someone MUST say the merch hook's key word aloud by Scene 3.
+
+Total episode MUST be {_TARGET_TOTAL_MIN}-{_TARGET_TOTAL_MAX}s (prefer 55s).
+
+STORY RULES:
+
+- Every scene advances one central storyline with clear cause-and-effect and its own new comedic development, not more talk about the same joke.
+
+- PLANT BEFORE PAYOFF: any object, plan, device, rule, fee, sound or phrase used in the reversal must appear in action or dialogue in an earlier scene. Anything used in Scene 5 (the final prop gag and the hook line included) must appear by Scene 3.
+
+- CALLBACK: the limit, plan or promise the lead states in Scene 1 must be broken, exposed or paid off by Scene 5.
+
+- SPOKEN CONTRADICTIONS: when CHARACTER INVOLVEMENT names a character's contradiction (for example, preaching calm while doing the opposite), say it in dialogue at least once if it fits naturally, not only in action.
+
+- BIG VISUALS: every scene_action includes one clear gag connected to the central conflict that a viewer can read in a wide shot (a prop moving, falling, stacking or jamming, or a full-body reaction). Never build a scene only from fingers, phones and papers, and never add an unrelated gag just to satisfy this rule.
+
+- Stay faithful to the pitch: keep its character roles, beats and payoff, dramatize its CHARACTER INVOLVEMENT and COMEDY ANGLE (show the contradiction; don't state the theme), and use every distinct quoted catchphrase, nickname, slogan or deliberately named joke from the approved pitch at least once, provided it fits naturally into the dialogue. Do not force incidental quoted text into the script.
+
+- Behavior stays consistent with registered personalities. Adapt the Crack and Reversal to this lead and story; never reuse a previous episode's formula, voice, gesture or ending.
+
+- Visual comedy first; dialogue supports the visuals and never explains what the camera already shows.
+
+- Lead on screen every scene and speaks in ≥3 scenes; every involved character speaks ≥1; no one silent >2 scenes in a row. Non-cast voices only in sfx (≤10 words quoted).
+
+- Character jobs: Gary starts reasonable, then rants when pushed, but vary the trigger and gesture each episode; Linda wellness that excuses self-interest; Chris dry, emotionless delivery/doomer shrug; Chloe monetizes/polls/brands without narrating the picture.
+
+FIELD BUDGET (each scene -> Vidu ≤{_SCENE_PROMPT_MAX_CHARS} chars; never drop dialogue):
+
+location=same short name; set_lock=220-320 chars technical bible; scene_action≤120; scene camera_cue≤90 w/ move; scene sfx≤80; per-line camera≤70 w/ move; action≤80; voice_tag≤48; sfx≤40 or "". Every turn needs camera_cue, action, voice_tag, sfx.
+
+SELF-CHECK:
+
+{SCENE_COUNT}x{_DEFAULT_CLIP_SEC}s; ≤{MAX_VIDU_SOUNDS} unique speakers/clip; every "dialogue" is an array of line objects; all four EPISODE GOALS met; Scene 2 is Escalation and Crack + Reversal each appear once in Scenes 3-4; hook key word by S3 and exact hook as a joke twist in S5 (no colon/label, not a definition); reversal items planted in an earlier scene; Scene 5 props and hook-line terms appear by S3; Scene 1 limit/plan paid off; pitch quoted phrases used naturally; audience context grounded in the approved pitch without invented claims; dialogue serves character/story/comedy; comedic escalation varies across scenes; every scene has a relevant readable visual gag; no ages/public figures/brands and no audit-trip words except inside the exact hook; no clothing/text/footage on screens; set_lock identical across all scenes.
+
+Return ONLY JSON. Every "dialogue" value MUST be an array of line objects like the one in scene 1:
+
+{{
+  "location": "Locked set name",
+  "set_lock": "220-320 char technical set bible (architecture/materials/colors/light/floor/1-2 blank fixed props)",
+  "merch_punchline_trigger": "Exact proposed_merch_hook phrase",
+  "scenes": [
+    {{
+      "scene_id": 1,
+      "title": "Scene 1: ...",
+      "duration_sec": {_DEFAULT_CLIP_SEC},
+      "location": "...",
+      "camera_cue": "...",
+      "scene_action": "...",
+      "sfx": "...",
+      "dialogue": [
+        {{
+          "character": "<id from {valid_ids_formatted}>",
+          "text": "7-10 words (max 12)",
+          "voice_tag": "clear ...",
+          "action": "...",
+          "camera_cue": "...",
+          "sfx": ""
+        }}
+      ]
+    }},
+    {{ "scene_id": 2, "title": "Scene 2: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 3, "title": "Scene 3: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 4, "title": "Scene 4: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
+    {{ "scene_id": 5, "title": "Scene 5: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }}
+  ]
+}}
 """
     return prompt, valid_ids
 
@@ -645,6 +747,10 @@ class Agent1Scriptwriter:
                 f"HEADLINE: {_clean_roster_field(headline, max_len=160)}\n"
                 f"ANGLE: {_clean_roster_field(angle, max_len=280)}\n"
                 f"MERCH HOOK (exact): {merch_hook}\n"
+                f"MERCH HOOK RULES: Plant the hook idea in Scenes 1-4; someone must say the key word "
+                f"aloud by Scene 3; deliver the exact phrase as the Scene 5 joke twist "
+                f"(no colon/label/definition; not a bare slogan). "
+                f"The early key-word mention must build anticipation without revealing the complete merch punchline before Scene 5.\n"
                 f"YOUTH: {_clean_roster_field(youth_take, max_len=180)}\n"
                 f"CHARACTERS INVOLVED (hint): {_clean_roster_field(characters_involved, max_len=120)}\n"
                 f"FULL CAST REQUIRED ON SCREEN: {full_cast_csv}\n"
@@ -654,7 +760,7 @@ class Agent1Scriptwriter:
                 f"STORYLINE: {_clean_roster_field(storyline, max_len=360)}\n"
                 f"SOURCES: {_clean_roster_field(str(sources), max_len=120)}\n"
                 f"Rules: every cast id present visually each scene; ≤{MAX_VIDU_SOUNDS} speakers/scene; "
-                f"no named extras (anonymous crowd only); hook key-word by S3, exact hook joke in S5; "
+                f"no named extras (anonymous crowd only); "
                 f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars.\n"
             )
             if attempt > 1 and last_error:

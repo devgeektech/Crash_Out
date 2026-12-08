@@ -7,6 +7,15 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Scriptwriter system prompt + merch anticipation rule
+
+- Replaced Agent 1 system prompt with the full craft draft (safety/audit, cast, look/set/pace, four episode goals, flexible 5-scene frame, story rules, field budget, self-check, JSON shape).
+- User prompt MERCH HOOK instructions now end with: early key-word must build anticipation without revealing the complete punchline before Scene 5.
+- Raised `SCRIPTWRITER_PROMPT_*_TOKENS` (4800 target / 5200 max) so the fuller system prompt (~2950 tokens) fits with the pitch user message.
+- Kept mandatory full-cast presence + ≤3 speakers/clip production constraints inside CAST.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`, `app/studio/episode_text_archive.py`
+
 ### 2026-12-07 — Scene 3 missing after caption replace (I Know Your Build)
 
 - EP #17 scene 3 rendered, then kinetic-caption replace left only `scene_3.mp4.pre_captions.bak` (final MP4 gone) so the UI showed “not rendered”.
