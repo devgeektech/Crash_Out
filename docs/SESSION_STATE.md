@@ -7,6 +7,46 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Vidu prompts encode Library non-visual behavior
+
+- Vidu scene prompts now include a **Cast behavior** line from Character Library craft (tone/style/visible traits) while PNG refs remain visual SoT.
+- Dialogue `voice_tag` / `action` are enriched from Library (`vidu_voice_tag`, gestures) so Gary/Linda/Chris/Chloe perform differently in renders.
+- Agent 1 stamps Library voice_tags onto weak/generic lines before Vidu prompt build.
+
+Files: `app/studio/characters.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Script job status shows episode name
+
+- Background script status text is now `Agent 1 writing script for {Episode name}` (from pitch `episode_name` / headline).
+
+Files: `app/studio/script_job.py`
+
+### 2026-12-08 — Agent 1 user prompt = final pitch card fields
+
+- Scriptwriter user message now mirrors Agent 0 OpenAI pitch-card results (plus HITL edits): `EPISODE NAME`, `MERCH PUNCHLINE`, `EPISODE POTENTIAL`, `CHARACTER INVOLVEMENT`, `POSSIBLE STORYLINE`, `COMEDY ANGLE`, `SOURCES` (mainstream + youth_social), optional consensus/sensitivity.
+- Removed redundant legacy `HEADLINE`/`ANGLE`/`YOUTH` duplicates; canonical keys preferred first.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/episode_text_archive.py`
+
+### 2026-12-08 — Dual SoT: Library PNG (visual) + Library craft (non-visual)
+
+- **Visual SoT**: Character Library reference `*_9x16.png` bound into Vidu (`[@reference_image_n]`) — exact face/clothes; never invent wardrobe.
+- **Non-visual SoT**: Character Library craft fields — psychological profile, inner conflict, behavior/mannerisms, style, tone, pacing, relationships, visible_traits, lexicon, catchphrases, triggers.
+- `personas.CHARACTERS` is bootstrap/fallback only; library values win once set. Overlay no longer overwrites library craft.
+- Characters UI + save API expose the craft fields; Agent 1 roster/gestures and Vidu Action injection read via `craft_profile` / `resolve_visible_gesture`.
+
+Files: `app/studio/characters.py`, `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/templates/characters.html`, `app/ui.py`, `characters/library.seed.json`
+
+### 2026-12-08 — Character bible traits must show on-screen
+
+- Enriched `personas.CHARACTERS` with fuller psychology, lexicon, relations, and **`visible_traits`** / **`VISIBLE_GESTURE_SHORT`** (Gary accordion+watch flash, Linda snack-dust wipe, Chris tech-neck/deadpan, Chloe pause-finger+chest phone).
+- Added **`PERSONA_DIRECTIVES`** (No Real Healing, dialect integrity, visible traits, escalation, wardrobe lock to reference PNGs).
+- Character library now overlays canonical bible fields onto `list_characters` / `get_character` so thin `library.json` still feeds Agent 1.
+- Agent 1 system prompt PERSONA block + gesture map; post-process stamps signature gestures into weak `dialogue.action` / `scene_action`.
+- `build_scene_prompt` injects missing cast gestures into Vidu Action / empty turn staging so traits appear in rendered clips (prop-safe: no tumbler/ring-light juggling).
+
+Files: `app/core/personas.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `characters/library.seed.json`
+
 ### 2026-12-08 — Agent 1 EVAL QUALITY (15 episode parameters)
 
 - Added additive `EVAL QUALITY` + `APPLY WHILE WRITING` craft block covering all 15 Complete Episode Evaluation Parameters (topic relevance → merchandise potential).

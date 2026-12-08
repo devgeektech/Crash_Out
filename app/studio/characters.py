@@ -1,9 +1,16 @@
 """
-Editable character library overlay on top of personas.CHARACTERS.
+Character Library — dual source of truth for Crash Out cast.
+
+VISUAL SoT: the uploaded reference portrait (`*_9x16.png`) sent to Vidu as
+`[@reference_image_n]`. Clothes / face / silhouette come from that image only.
+
+NON-VISUAL SoT: Character Library fields (identity, psychology, inner conflict,
+behavior, style, tone, pacing, relationships, lexicon, visible gesture cues).
+`personas.CHARACTERS` is bootstrap / fallback defaults only — library values win
+once present.
 
 Runtime state:  characters/library.json          (gitignored — UI edits live here)
 Seed defaults:  characters/library.seed.json     (tracked — bootstrap / reset source)
-Images stay as *_9x16.png.
 """
 from __future__ import annotations
 
@@ -12,16 +19,72 @@ import logging
 import os
 import shutil
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from app.paths import CHARACTERS_DIR
-from app.core.personas import CHARACTERS, ensure_cartoon_visual_prompt
+from app.core.personas import (
+    CHARACTERS,
+    VISIBLE_GESTURE_SHORT,
+    ensure_cartoon_visual_prompt,
+)
 
 logger = logging.getLogger("app.studio.characters")
 
 LIBRARY_PATH = os.path.join(CHARACTERS_DIR, "library.json")
 LIBRARY_SEED_PATH = os.path.join(CHARACTERS_DIR, "library.seed.json")
 CHAR_IDS = ("gary", "linda", "chris", "chloe")
+
+# Editable / craft fields stored on each library character (non-visual SoT).
+LIBRARY_CRAFT_KEYS: Sequence[str] = (
+    "description",
+    "psychological_profile",
+    "inner_conflict",
+    "behavior",
+    "personality",
+    "mannerisms",
+    "style",
+    "tone",
+    "pacing",
+    "relationships",
+    "visible_traits",
+    "lexicon",
+    "catchphrases",
+    "trigger",
+    "guru",
+)
+
+
+def _has_text(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (list, tuple, dict)):
+        return bool(value)
+    return bool(str(value).strip())
+
+
+def _relations_to_text(relations: Any) -> str:
+    if isinstance(relations, dict):
+        bits = []
+        for k, v in relations.items():
+            label = str(k).strip().capitalize()
+            text = str(v or "").strip()
+            if label and text:
+                bits.append(f"{label}: {text}")
+        return " | ".join(bits)
+    return str(relations or "").strip()
+
+
+def _lexicon_to_list(value: Any) -> List[str]:
+    if isinstance(value, (list, tuple)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    raw = str(value or "").strip()
+    if not raw:
+        return []
+    return [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
+
+
+def _lexicon_to_store(value: Any) -> List[str]:
+    return _lexicon_to_list(value)
 
 
 def parse_speed_hint(value: Any, default: float = 1.0) -> float:
@@ -49,30 +112,312 @@ def normalize_pitch_hint(value: Any, default: str = "medium") -> str:
     return raw if raw in PITCH_HINTS else default
 
 
-def _seed_entry(char_id: str) -> Dict[str, Any]:
+def _persona_defaults(char_id: str) -> Dict[str, Any]:
+    """Bootstrap defaults from personas.CHARACTERS (used only when library field empty)."""
     base = CHARACTERS.get(char_id) or {}
+    if not base:
+        return {}
     voice = dict(base.get("voice") or {})
+    speed = format_speed_hint(voice.get("speed") or 1.0)
+    relations_text = _relations_to_text(base.get("relations"))
     return {
-        "id": char_id,
         "name": base.get("name") or char_id.title(),
         "age": base.get("age"),
         "role": base.get("role") or "",
         "archetype": base.get("archetype") or "",
         "description": base.get("psychological_profile") or "",
+        "psychological_profile": base.get("psychological_profile") or "",
+        "inner_conflict": base.get("inner_conflict") or "",
+        "behavior": base.get("mannerisms") or "",
         "personality": base.get("mannerisms") or "",
+        "mannerisms": base.get("mannerisms") or "",
+        "style": base.get("style") or base.get("archetype") or "",
+        "tone": voice.get("tone") or "",
+        "pacing": base.get("pacing") or f"Rapid delivery ~{speed}x sitcom pace",
+        "relationships": relations_text,
+        "visible_traits": base.get("visible_traits")
+        or VISIBLE_GESTURE_SHORT.get(char_id)
+        or "",
+        "lexicon": list(base.get("lexicon") or []),
+        "catchphrases": list(base.get("catchphrases") or []),
+        "trigger": base.get("trigger") or "",
+        "guru": base.get("guru") or "",
         "visual_prompt": ensure_cartoon_visual_prompt(
             base.get("visual_prompt") or base.get("visual_short") or ""
         ),
-        "image_file": f"{char_id}_9x16.png",
         "voice": {
             "tone": voice.get("tone") or "",
-            "speed": format_speed_hint(voice.get("speed") or 1.0),
+            "speed": speed,
             "pitch": normalize_pitch_hint(voice.get("pitch") or "medium"),
             "delivery": voice.get("delivery") or voice.get("audio_tag") or "",
             "sample_file": voice.get("sample_file") or "",
         },
+    }
+
+
+def _fill_from_defaults(entry: Dict[str, Any], defaults: Dict[str, Any]) -> Dict[str, Any]:
+    """Library values win; defaults only fill empty craft/identity fields."""
+    out = dict(entry)
+    for key, val in defaults.items():
+        if key == "voice":
+            continue
+        if key == "visual_prompt":
+            # Visual identity is the PNG; prompt is optional helper — keep library if set.
+            if not _has_text(out.get(key)) and _has_text(val):
+                out[key] = val
+            continue
+        if not _has_text(out.get(key)) and _has_text(val):
+            out[key] = val
+    # Alias sync so Agent 1 can read either name.
+    if _has_text(out.get("description")) and not _has_text(out.get("psychological_profile")):
+        out["psychological_profile"] = out["description"]
+    if _has_text(out.get("psychological_profile")) and not _has_text(out.get("description")):
+        out["description"] = out["psychological_profile"]
+    if _has_text(out.get("personality")) and not _has_text(out.get("behavior")):
+        out["behavior"] = out["personality"]
+    if _has_text(out.get("behavior")) and not _has_text(out.get("personality")):
+        out["personality"] = out["behavior"]
+    if _has_text(out.get("behavior")) and not _has_text(out.get("mannerisms")):
+        out["mannerisms"] = out["behavior"]
+    if _has_text(out.get("tone")):
+        voice = dict(out.get("voice") or {})
+        if not _has_text(voice.get("tone")):
+            voice["tone"] = out["tone"]
+            out["voice"] = voice
+    elif _has_text((out.get("voice") or {}).get("tone")):
+        out["tone"] = (out.get("voice") or {}).get("tone")
+    if isinstance(out.get("lexicon"), str):
+        out["lexicon"] = _lexicon_to_list(out["lexicon"])
+    if isinstance(out.get("catchphrases"), str):
+        out["catchphrases"] = [
+            p.strip() for p in str(out["catchphrases"]).split("\n") if p.strip()
+        ]
+    return out
+
+
+def _persona_overlay(char_id: str, entry: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Normalize a library entry for consumers.
+
+    Source of truth:
+    - Visual: reference image file on the entry (never overwritten here).
+    - Non-visual craft: library fields; personas defaults fill gaps only.
+    """
+    defaults = _persona_defaults(char_id)
+    out = _fill_from_defaults(dict(entry), defaults)
+    # Ensure voice block exists / speed+pitch normalized without clobbering library tone.
+    voice = dict(out.get("voice") or {})
+    dvoice = dict(defaults.get("voice") or {})
+    for vk in ("tone", "delivery", "sample_file"):
+        if not _has_text(voice.get(vk)) and _has_text(dvoice.get(vk)):
+            voice[vk] = dvoice[vk]
+    voice["speed"] = format_speed_hint(voice.get("speed") or dvoice.get("speed") or 1.0)
+    voice["pitch"] = normalize_pitch_hint(voice.get("pitch") or dvoice.get("pitch") or "medium")
+    out["voice"] = voice
+    if not _has_text(out.get("tone")):
+        out["tone"] = voice.get("tone") or ""
+    if not _has_text(out.get("pacing")):
+        out["pacing"] = f"Rapid delivery ~{voice['speed']}x sitcom pace"
+    return out
+
+
+def _seed_entry(char_id: str) -> Dict[str, Any]:
+    defaults = _persona_defaults(char_id)
+    entry = {
+        "id": char_id,
+        "name": defaults.get("name") or char_id.title(),
+        "age": defaults.get("age"),
+        "role": defaults.get("role") or "",
+        "archetype": defaults.get("archetype") or "",
+        "description": defaults.get("description") or "",
+        "psychological_profile": defaults.get("psychological_profile") or "",
+        "inner_conflict": defaults.get("inner_conflict") or "",
+        "behavior": defaults.get("behavior") or "",
+        "personality": defaults.get("personality") or "",
+        "mannerisms": defaults.get("mannerisms") or "",
+        "style": defaults.get("style") or "",
+        "tone": defaults.get("tone") or "",
+        "pacing": defaults.get("pacing") or "",
+        "relationships": defaults.get("relationships") or "",
+        "visible_traits": defaults.get("visible_traits") or "",
+        "lexicon": list(defaults.get("lexicon") or []),
+        "catchphrases": list(defaults.get("catchphrases") or []),
+        "trigger": defaults.get("trigger") or "",
+        "guru": defaults.get("guru") or "",
+        "visual_prompt": defaults.get("visual_prompt") or "",
+        "image_file": f"{char_id}_9x16.png",
+        "voice": dict(defaults.get("voice") or {}),
         "updated_at": time.time(),
     }
+    return _persona_overlay(char_id, entry)
+
+
+def resolve_visible_gesture(char_id: str) -> str:
+    """On-screen gesture cue from Character Library (fallback: personas short map)."""
+    cid = (char_id or "").lower().strip()
+    try:
+        entry = get_character(cid)
+    except Exception:
+        entry = CHARACTERS.get(cid) or {}
+    for key in ("visible_traits", "behavior", "mannerisms", "personality"):
+        raw = str(entry.get(key) or "").strip()
+        if not raw:
+            continue
+        # Prefer the compact ON-SCREEN / first clause for Vidu budgets.
+        if raw.upper().startswith("ON-SCREEN:"):
+            raw = raw.split(":", 1)[-1].strip()
+        # Keep prop-safe short form when library has a long bible paragraph.
+        short = VISIBLE_GESTURE_SHORT.get(cid) or ""
+        if short and len(raw) > 110:
+            return short
+        return raw[:110]
+    return str(VISIBLE_GESTURE_SHORT.get(cid) or "").strip()
+
+
+def craft_profile(char_id: str) -> Dict[str, Any]:
+    """Normalized non-visual craft profile for Agent 1 / QA (Library SoT)."""
+    c = get_character(char_id)
+    voice = dict(c.get("voice") or {})
+    return {
+        "id": c.get("id") or char_id,
+        "name": c.get("name") or str(char_id).title(),
+        "role": c.get("role") or "",
+        "archetype": c.get("archetype") or "",
+        "psychological_profile": c.get("psychological_profile") or c.get("description") or "",
+        "inner_conflict": c.get("inner_conflict") or "",
+        "behavior": c.get("behavior") or c.get("personality") or c.get("mannerisms") or "",
+        "style": c.get("style") or c.get("archetype") or "",
+        "tone": c.get("tone") or voice.get("tone") or "",
+        "pacing": c.get("pacing") or f"Rapid ~{format_speed_hint(voice.get('speed') or 1.0)}x",
+        "relationships": c.get("relationships") or _relations_to_text(c.get("relations")),
+        "visible_traits": resolve_visible_gesture(char_id),
+        "lexicon": _lexicon_to_list(c.get("lexicon")),
+        "catchphrases": list(c.get("catchphrases") or [])
+        if isinstance(c.get("catchphrases"), (list, tuple))
+        else [p.strip() for p in str(c.get("catchphrases") or "").split("\n") if p.strip()],
+        "trigger": c.get("trigger") or "",
+        "image_file": c.get("image_file") or f"{char_id}_9x16.png",
+    }
+
+
+def _clip_clause(text: Any, max_len: int) -> str:
+    raw = " ".join(str(text or "").split()).strip()
+    if not raw or max_len <= 0:
+        return ""
+    if len(raw) <= max_len:
+        return raw
+    cut = raw[: max(0, max_len - 1)].rsplit(" ", 1)[0].rstrip(" ,.;:")
+    return (cut or raw[: max_len - 1]).rstrip() + "…"
+
+
+def vidu_behavior_brief(char_id: str, *, max_len: int = 78) -> str:
+    """
+    Compact NON-VISUAL performance cue for Vidu prompts.
+    Looks/clothes stay on the reference PNG; this drives acting, face, gesture, delivery.
+    """
+    cid = (char_id or "").lower().strip()
+    try:
+        craft = craft_profile(cid)
+    except Exception:
+        craft = CHARACTERS.get(cid) or {}
+    gesture = resolve_visible_gesture(cid)
+    tone = _clip_clause(craft.get("tone") or "", 34)
+    style = _clip_clause(craft.get("style") or craft.get("archetype") or "", 36)
+    behavior = _clip_clause(craft.get("behavior") or "", 40)
+    act = _clip_clause(gesture or behavior, 44)
+    bits = [b for b in (tone, style, act) if b]
+    # Dedupe overlapping fragments.
+    out: List[str] = []
+    seen = set()
+    for b in bits:
+        key = b.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(b)
+    return _clip_clause("; ".join(out), max_len)
+
+
+def vidu_voice_tag(char_id: str, *, max_len: int = 48) -> str:
+    """Library tone/pacing compressed into a Vidu dialogue voice_tag."""
+    cid = (char_id or "").lower().strip()
+    try:
+        craft = craft_profile(cid)
+    except Exception:
+        craft = {}
+    tone = str(craft.get("tone") or "").lower()
+    pacing = str(craft.get("pacing") or "").lower()
+    # Character-specific delivery seeds (still overridable by richer library tone).
+    if cid == "chris" or "deadpan" in tone or "monotone" in tone:
+        tag = "rapid brisk deadpan monotone"
+    elif cid == "linda" or "zen" in tone or "breathy" in tone:
+        tag = "rapid brisk breathy faux-zen to shrill"
+    elif cid == "chloe" or "influencer" in tone or "fry" in tone:
+        tag = "rapid brisk sugary fry to PR shark"
+    elif cid == "gary" or "therapist" in tone or "grievance" in tone or "trump" in tone:
+        tag = "rapid brisk therapist to rally panic"
+    else:
+        tag = "rapid brisk energetic"
+    if "shrill" in tone or "panic" in pacing:
+        if "shrill" not in tag:
+            tag = f"{tag}, shrill"
+    return _clip_clause(tag, max_len)
+
+
+def build_cast_behavior_line(cast_ids: Sequence[str], *, max_chars: int = 380) -> str:
+    """
+    One Vidu prompt section: non-visual behavior per cast member.
+    Prefix makes clear refs keep wardrobe; act these traits.
+    Prefers keeping ALL cast ids (shrink text) over dropping a character.
+    """
+    ids = [str(c or "").lower().strip() for c in cast_ids if str(c or "").strip()]
+    if not ids:
+        return ""
+    prefix = "Cast behavior (PNG refs keep face/clothes; act these traits): "
+
+    def _parts(*, mode: str, blen: int) -> List[str]:
+        out: List[str] = []
+        for cid_l in ids:
+            if mode == "gesture":
+                brief = resolve_visible_gesture(cid_l) or VISIBLE_GESTURE_SHORT.get(cid_l) or ""
+                brief = _clip_clause(brief, blen)
+            elif mode == "voice":
+                brief = _clip_clause(vidu_voice_tag(cid_l), blen)
+            else:
+                brief = vidu_behavior_brief(cid_l, max_len=blen)
+            if not brief:
+                continue
+            try:
+                name = str(craft_profile(cid_l).get("name") or cid_l).strip()
+            except Exception:
+                name = cid_l.capitalize()
+            # Short names in tight budgets.
+            if blen <= 28:
+                name = name[:1] if False else name  # keep full first name
+            out.append(f"{name}: {brief}")
+        return out
+
+    # Full briefs → shorter briefs → gesture-only → voice-tag-only (still all cast).
+    attempts = [
+        ("full", 58 if len(ids) >= 4 else 68),
+        ("full", 46),
+        ("full", 36),
+        ("gesture", 40),
+        ("gesture", 28),
+        ("voice", 36),
+        ("voice", 28),
+    ]
+    line = ""
+    parts: List[str] = []
+    for mode, blen in attempts:
+        parts = _parts(mode=mode, blen=blen)
+        line = prefix + " | ".join(parts)
+        if len(line) <= max_chars:
+            return line
+    # Absolute last resort: still try to keep everyone with tiny voice tags.
+    parts = _parts(mode="voice", blen=22)
+    line = prefix + " | ".join(parts)
+    return line if len(line) <= max_chars else line[:max_chars]
 
 
 def _default_library() -> Dict[str, Any]:
@@ -195,7 +540,7 @@ def list_characters() -> List[Dict[str, Any]]:
         if cid in deleted:
             continue
         if cid in chars:
-            out.append(_with_media_urls(dict(chars[cid])))
+            out.append(_with_media_urls(_persona_overlay(cid, dict(chars[cid]))))
             seen.add(cid)
         else:
             out.append(_with_media_urls(_seed_entry(cid)))
@@ -203,7 +548,7 @@ def list_characters() -> List[Dict[str, Any]]:
     # Then any custom personas added later
     for cid, entry in sorted(chars.items()):
         if cid not in seen and cid not in deleted:
-            out.append(_with_media_urls(dict(entry)))
+            out.append(_with_media_urls(_persona_overlay(cid, dict(entry))))
             seen.add(cid)
     return out
 
@@ -215,7 +560,7 @@ def get_character(char_id: str) -> Dict[str, Any]:
     deleted = set(lib.get("deleted_ids") or [])
     if cid not in deleted:
         if cid in chars:
-            return _with_media_urls(dict(chars[cid]))
+            return _with_media_urls(_persona_overlay(cid, dict(chars[cid])))
         if cid in CHAR_IDS:
             return _with_media_urls(_seed_entry(cid))
     # Fallback to first available character
@@ -246,6 +591,16 @@ def create_character(
     archetype: str = "",
     description: str = "",
     personality: str = "",
+    inner_conflict: str = "",
+    behavior: str = "",
+    style: str = "",
+    tone: str = "",
+    pacing: str = "",
+    relationships: str = "",
+    visible_traits: str = "",
+    lexicon: str = "",
+    catchphrases: str = "",
+    trigger: str = "",
     visual_prompt: str = "",
     voice_tone: str = "",
     voice_speed: str = "1.00",
@@ -268,6 +623,8 @@ def create_character(
         cid = f"{slug}_{counter}"
         counter += 1
 
+    behavior_text = (behavior or personality or "").strip()
+    tone_text = (tone or voice_tone or "").strip()
     entry = {
         "id": cid,
         "name": clean_name,
@@ -275,11 +632,25 @@ def create_character(
         "role": role.strip(),
         "archetype": archetype.strip(),
         "description": description.strip(),
-        "personality": personality.strip(),
+        "psychological_profile": description.strip(),
+        "inner_conflict": inner_conflict.strip(),
+        "behavior": behavior_text,
+        "personality": behavior_text,
+        "mannerisms": behavior_text,
+        "style": style.strip() or archetype.strip(),
+        "tone": tone_text,
+        "pacing": pacing.strip(),
+        "relationships": relationships.strip(),
+        "visible_traits": visible_traits.strip(),
+        "lexicon": _lexicon_to_store(lexicon),
+        "catchphrases": [
+            p.strip() for p in str(catchphrases or "").split("\n") if p.strip()
+        ],
+        "trigger": trigger.strip(),
         "visual_prompt": ensure_cartoon_visual_prompt(visual_prompt),
         "image_file": f"{cid}_9x16.png",
         "voice": {
-            "tone": voice_tone.strip(),
+            "tone": tone_text,
             "speed": format_speed_hint(voice_speed),
             "pitch": normalize_pitch_hint(voice_pitch),
             "delivery": voice_delivery.strip(),
@@ -300,22 +671,52 @@ def update_character(char_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
     chars = lib.setdefault("characters", {})
     if cid not in chars and cid not in CHAR_IDS:
         raise ValueError(f"Unknown character: {char_id}")
-    entry = dict(chars.get(cid) or _seed_entry(cid))
     lib = load_library()
     entry = dict(lib["characters"].get(cid) or _seed_entry(cid))
-    for key in (
+    text_keys = (
         "name",
         "role",
         "archetype",
         "description",
+        "psychological_profile",
+        "inner_conflict",
+        "behavior",
         "personality",
+        "mannerisms",
+        "style",
+        "tone",
+        "pacing",
+        "relationships",
+        "visible_traits",
+        "trigger",
+        "guru",
         "visual_prompt",
-    ):
+    )
+    for key in text_keys:
         if key in patch and patch[key] is not None:
             val = str(patch[key])
             if key == "visual_prompt":
                 val = ensure_cartoon_visual_prompt(val)
             entry[key] = val
+    if "lexicon" in patch and patch["lexicon"] is not None:
+        entry["lexicon"] = _lexicon_to_store(patch["lexicon"])
+    if "catchphrases" in patch and patch["catchphrases"] is not None:
+        raw = patch["catchphrases"]
+        if isinstance(raw, (list, tuple)):
+            entry["catchphrases"] = [str(x).strip() for x in raw if str(x).strip()]
+        else:
+            entry["catchphrases"] = [
+                p.strip() for p in str(raw).split("\n") if p.strip()
+            ]
+    # Keep aliases aligned when UI saves one side.
+    if "description" in patch and patch["description"] is not None:
+        entry["psychological_profile"] = str(patch["description"])
+    if "personality" in patch and patch["personality"] is not None and "behavior" not in patch:
+        entry["behavior"] = str(patch["personality"])
+        entry["mannerisms"] = str(patch["personality"])
+    if "behavior" in patch and patch["behavior"] is not None:
+        entry["personality"] = str(patch["behavior"])
+        entry["mannerisms"] = str(patch["behavior"])
     if "voice" in patch and isinstance(patch["voice"], dict):
         voice = dict(entry.get("voice") or {})
         for vk, vv in patch["voice"].items():
@@ -327,6 +728,12 @@ def update_character(char_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
                 voice["pitch"] = normalize_pitch_hint(vv)
             else:
                 voice[str(vk)] = str(vv)
+        entry["voice"] = voice
+        if voice.get("tone"):
+            entry["tone"] = voice["tone"]
+    elif entry.get("tone"):
+        voice = dict(entry.get("voice") or {})
+        voice["tone"] = entry["tone"]
         entry["voice"] = voice
     entry["updated_at"] = time.time()
     lib["characters"][cid] = entry

@@ -22,6 +22,9 @@ import requests
 from app.agents.agent_m_orchestrator import orchestrator
 from app.config import config
 from app.core.personas import (
+    PERSONA_DIRECTIVES,
+    VISIBLE_GESTURE_SHORT,
+    get_visible_gesture_short,
     CHARACTERS,
     MAX_VIDU_SOUNDS,
     SCENE_COUNT,
@@ -29,6 +32,11 @@ from app.core.personas import (
     SCRIPTWRITER_PROMPT_MAX_TOKENS,
     SCRIPTWRITER_PROMPT_TARGET_TOKENS,
     VIDU_PROMPT_MAX_CHARS,
+)
+from app.studio.characters import (
+    craft_profile,
+    resolve_visible_gesture,
+    vidu_voice_tag,
 )
 from app.core.prompts import (
     build_scene_prompt,
@@ -125,9 +133,9 @@ def normalize_script_qa_ratings(
 def _build_roster_lines(
     chars: List[Dict[str, Any]],
     *,
-    detail_budget: int = 140,
+    detail_budget: int = 150,
 ) -> Tuple[List[str], List[str], List[str]]:
-    """Compact one-line roster entries for the token-limited system prompt."""
+    """Compact roster lines from Character Library craft (non-visual SoT)."""
     roster_lines: List[str] = []
     valid_ids: List[str] = []
     display_names: List[str] = []
@@ -135,14 +143,42 @@ def _build_roster_lines(
         cid = str(c.get("id") or "").lower().strip()
         if not cid:
             continue
-        cname = str(c.get("name") or cid.capitalize()).strip()
-        archetype = _clean_roster_field(c.get("archetype") or "", max_len=48)
-        mannerisms = _clean_roster_field(
-            c.get("personality") or c.get("mannerisms") or "",
-            max_len=56,
+        try:
+            craft = craft_profile(cid)
+        except Exception:
+            craft = dict(c)
+        cname = str(craft.get("name") or c.get("name") or cid.capitalize()).strip()
+        archetype = _clean_roster_field(craft.get("archetype") or c.get("archetype") or "", max_len=36)
+        behavior = _clean_roster_field(
+            craft.get("behavior") or c.get("personality") or "",
+            max_len=40,
         )
-        voice_tone = _clean_roster_field((c.get("voice") or {}).get("tone") or "", max_len=40)
-        bits = [b for b in (archetype, mannerisms, f"Voice: {voice_tone}" if voice_tone else "") if b]
+        conflict = _clean_roster_field(craft.get("inner_conflict") or "", max_len=36)
+        tone = _clean_roster_field(
+            craft.get("tone") or (c.get("voice") or {}).get("tone") or "",
+            max_len=28,
+        )
+        pacing = _clean_roster_field(craft.get("pacing") or "", max_len=28)
+        lex = craft.get("lexicon") or c.get("lexicon") or []
+        if isinstance(lex, (list, tuple)):
+            lex_bit = _clean_roster_field(", ".join(str(x) for x in lex[:3]), max_len=28)
+        else:
+            lex_bit = _clean_roster_field(str(lex), max_len=28)
+        bits = [
+            b
+            for b in (
+                archetype,
+                behavior,
+                f"Conflict: {conflict}" if conflict else "",
+                (
+                    f"Tone/pace: {tone}" + (f" / {pacing}" if pacing else "")
+                    if (tone or pacing)
+                    else ""
+                ),
+                f"Say: {lex_bit}" if lex_bit else "",
+            )
+            if b
+        ]
         summary = _clean_roster_field("; ".join(bits) or "CRASH OUT cast", max_len=detail_budget)
         roster_lines.append(f'- {cname} ("{cid}"): {summary}')
         valid_ids.append(cid)
@@ -153,7 +189,7 @@ def _build_roster_lines(
 def build_scriptwriter_system_prompt(
     cast_characters: Optional[List[Dict[str, Any]]] = None,
     *,
-    roster_detail_budget: int = 140,
+    roster_detail_budget: int = 150,
 ) -> Tuple[str, List[str]]:
     """
     Agent 1 system prompt (~2500–2600 tokens target, system-only).
@@ -177,6 +213,13 @@ def build_scriptwriter_system_prompt(
     valid_ids_formatted = ", ".join(f'"{cid}"' for cid in valid_ids)
     names_formatted = ", ".join(display_names)
     cast_csv = ", ".join(valid_ids)
+    persona_rules = "\n".join(f"- {rule}" for rule in PERSONA_DIRECTIVES)
+    gesture_bits: List[str] = []
+    for cid in valid_ids:
+        g = resolve_visible_gesture(cid) or VISIBLE_GESTURE_SHORT.get(cid) or get_visible_gesture_short(cid)
+        if g:
+            gesture_bits.append(f"{cid}={g}")
+    gesture_line = " | ".join(gesture_bits)
 
     prompt = f"""You write CRASH OUT: satirical 2D/3D cartoon sitcom (cel-shaded only). Output JSON only.
 
@@ -186,29 +229,34 @@ CAST (only these IDs may speak or be named as individuals): {valid_ids_formatted
 Names: {names_formatted}
 {roster_text}
 
+PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in action/scene_action; VISUAL SoT = reference PNGs only):
+{persona_rules}
+Library gestures (hands on arms+torso): {gesture_line}.
+dialogue[].action = that speaker's Library gesture/behavior (distinct per character); voice_tag encodes Library tone/pacing (not generic energetic); silent cast still show their beat in scene_action; use Say:/lexicon from roster. Vidu keeps PNG clothes — behavior must still differ by character.
+
 CAST PRESENCE (mandatory):
 - Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action).
 - Lead = first CHARACTERS INVOLVED id (else first roster id); lead on-screen every scene; speaks ≥3 scenes.
 - ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
 - NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
 
-LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text. One location + one set_lock (220-320 chars; 0–1 fixed prop). No on-screen text. Minimal props; no juggling/tumblers. Medium upper-body framing (ban hand-only ECU). Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync on speech; rapid ~10% faster delivery; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk camera moves on faces/torsos. Scenes 2–5 mid-action same set.
+LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text / no new outfits vs refs. One location + one set_lock (220-320 chars; 0–1 fixed bg prop). No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. Medium upper-body framing. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves. Scenes 2–5 mid-action same set.
 
 GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
 
-MERCH: `merch_punchline_trigger` MUST copy the user MERCH HOOK verbatim (hoodie title, usually 2–6 words). Never invent a new slogan, never replace it with a plot summary / punchline description.
+MERCH: `merch_punchline_trigger` MUST copy the user MERCH PUNCHLINE verbatim (hoodie title, usually 2–6 words). Never invent a new slogan, never replace it with a plot summary / punchline description.
 
 FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
 
 EVAL QUALITY (craft the episode to score high on all 15; do NOT print these labels in JSON / Vidu fields / dialogue):
-1. Topic Relevance — Scene 1 must open on the pitch's everyday trigger from current events / youth conversation / suburban pressure in the user pitch. Keep later jokes tethered to that same live topic (sources, youth take, headline). Do not swap in a generic family spat that could belong to any week.
+1. Topic Relevance — Scene 1 must open on the pitch's everyday trigger from current events / youth conversation / suburban pressure in the user pitch. Keep later jokes tethered to that same live topic (SOURCES, POSSIBLE STORYLINE, EPISODE NAME). Do not swap in a generic family spat that could belong to any week.
 2. Target Audience Resonance — Write for Crash Out's audience: Gen Z + millennial suburban status anxiety, meme-fluent sarcasm, parent panic, monetized family drama. Jokes should feel like something they'd send in a group chat — specific frustrations, soft-power flexes, algorithm / HOA / wellness / tech absurdity — never dated stand-up or lecture-y PSA tone.
 3. Generational Connection — Make the comedy engine a real generation clash: Gary/Linda worldview vs Chris/Chloe internet-native logic (or sibling rivalry). Each side should feel subjectively "right" for a beat so the collision is funny. Avoid one generation as pure punchline dummy.
 4. Comedy Potential — Every scene needs a clear gag opportunity (verbal twist, body/face reaction, status flip, or visual sitcom beat). Prefer plantable bits that can top later. Thin talky scenes with no comic angle fail this parameter.
-5. Pitch Fidelity — Stay faithful to approved HEADLINE, ANGLE/STORYLINE, CHARACTER INVOLVEMENT, COMEDY ANGLE, POTENTIAL, and MERCH HOOK. Keep the pitch's key events / roles / intended payoff. Do not invent a parallel plot, rename the conflict, or ignore who the pitch says drives which beat.
+5. Pitch Fidelity — Stay faithful to the approved pitch card: EPISODE NAME, POSSIBLE STORYLINE, CHARACTER INVOLVEMENT, COMEDY ANGLE, EPISODE POTENTIAL, and MERCH PUNCHLINE. Keep the pitch's key events / roles / intended payoff. Do not invent a parallel plot, rename the conflict, or ignore who the pitch says drives which beat.
 6. Story Progression — S1→S5 is cause-and-effect: each scene changes the situation (new pressure, reveal, mistake, or public stakes). No reset-to-zero, no filler reaction-only scenes, no repeating the same argument with new wording.
 7. Character Contribution — Every roster character must meaningfully affect the storyline (raises stakes, reframes the conflict, forces a choice, or delivers a plot-moving reveal) — not only drop an isolated joke then vanish. Silent presence still reacts in scene_action when not speaking.
-8. Character Consistency — Gary: soft therapist → grievance-rally suburban dad panic. Linda: faux-zen wellness / optics control that cracks. Chris: flat techno-doomer / first-principles shrug. Chloe: sugary momager / content monetizer. Motives and reactions must match those identities across all five scenes.
+8. Character Consistency — Gary: soft therapist → grievance-rally suburban dad panic + accordion palms/watch flash. Linda: faux-zen wellness / optics control that cracks + snack-dust wipe. Chris: flat techno-doomer / first-principles shrug at walls + tech-neck. Chloe: sugary momager / content monetizer + pause-finger/phone-at-chest. Motives, lexicon, and ON-SCREEN gestures must match across all five scenes.
 9. Dialogue Quality — Lines must sound spoken aloud: distinctive voice per speaker, brisk rhythm, specific word choice. No interchangeable generic quips that any character could say. Keep within word budgets; prefer sharp concrete images over abstract commentary.
 10. Dialogue-to-Story Progression — Each spoken line should escalate conflict, deepen the joke engine, reveal information, or push toward the climax. Cut "just reacting" filler dialogue that does not change power, stakes, or understanding.
 11. Humour Development — Build jokes across scenes: plant → callback → topper. Let earlier lines set up later twists. Avoid a string of disconnected one-liners that never compound. Scene 3–5 should feel funnier because of what Scenes 1–2 established.
@@ -217,17 +265,16 @@ EVAL QUALITY (craft the episode to score high on all 15; do NOT print these labe
 14. Climax & Punchline Strength — End on a satisfying, memorable comedic payoff. The exact MERCH HOOK lands as the joke twist in Scene 5 (key word by Scene 3; plant in S1–4). The final beat should be the episode's sharpest laugh, not a soft fade-out.
 15. Merchandise Potential — The MERCH HOOK phrase must remain short, distinctive, hoodie-printable, and story-earned. Copy it verbatim into merch_punchline_trigger and into the Scene 5 joke line. Never rewrite it into a long plot summary.
 
-APPLY WHILE WRITING (checklist — still output the same JSON shape; do not invent extra keys):
-- Before Scene 1: restate privately the pitch trigger, generational clash, and exact MERCH HOOK; Scene 1 must prove Topic Relevance + Audience Resonance immediately.
-- Scene 1 (Hook): everyday trigger on-pitch; plant a word/image/claim that pays off later; establish whose worldview starts "winning".
-- Scene 2 (Escalation): raise social/status stakes; another cast member meaningfully redirects the conflict (Character Contribution); top Scene 1's joke rather than repeating it.
-- Scene 3 (Crack or Reversal): speak the merch key-word; deepen Humour Development with a callback; keep Dialogue-to-Story Progression — lines change power or information.
-- Scene 4 (Crack or Reversal, opposite of S3): escalate absurdity/public exposure; prepare the earned consequence; no new unrelated subplot.
-- Scene 5 (Climax + hook): Meaningful Climax + strongest punchline; deliver exact MERCH HOOK as the joke twist; leave a hoodie-ready Merchandise Potential beat.
-- Across all scenes: Pitch Fidelity over novelty; Character Consistency in every voice_tag/action; Escalation curve never flattens; jokes compound (Humour Development) instead of resetting.
-- Self-check before return: would a reviewer score ≥8 on all 15 EVAL parameters? If any would fail, revise that beat inside the same 5-scene / field-budget constraints — do not add scenes, props, or named extras.
-- Common fails to avoid: off-topic Scene 1 (Topic Relevance); parents-only or kids-only comedy with no clash (Generational Connection); characters as joke vending machines (Character Contribution); climax that ignores earlier plants (Meaningful Climax); merch line rewritten as a long plot summary (Merchandise Potential); flat S3–S5 after a strong open (Escalation / Humour Development).
-- Priority if tradeoffs arise: Pitch Fidelity + Character Consistency + Escalation + exact MERCH HOOK landing beat the urge to add clever but off-pitch digressions. Keep Vidu LOOK/PACE and FIELD BUDGET strictly unchanged while optimizing hard for EVAL QUALITY in the finished script.
+APPLY WHILE WRITING (same JSON shape; no extra keys):
+- S1: on-pitch everyday trigger + plant; prove Topic Relevance/Audience Resonance; show each speaker's gesture/lexicon.
+- S2: raise stakes; another cast member redirects (Character Contribution); top S1 joke.
+- S3: merch key-word + callback; lines change power/info.
+- S4: escalate absurdity/exposure; earn the consequence; no new subplot.
+- S5: strongest punchline + exact MERCH HOOK; hoodie-ready Merchandise Potential.
+- Across: Pitch Fidelity; Character Consistency in voice_tag/action gestures; Escalation never flattens; jokes compound.
+- Self-check: would all 15 EVAL score ≥8? If not, revise inside 5-scene/field budgets — no new scenes/props/named extras.
+- Avoid: off-topic S1; one-generation-only comedy; joke-vending cast; unearned climax; rewritten merch summary; flat S3–S5.
+- Tradeoffs: Pitch Fidelity + Character Consistency + Escalation + exact MERCH HOOK beat digressions; keep LOOK/PACE + FIELD BUDGET fixed.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}): set_lock 220-320; scene_action≤120; camera≤90; sfx≤80; per-line camera≤70 action≤80 voice_tag≤48 sfx≤40. 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx.
 
@@ -254,7 +301,7 @@ class Agent1Scriptwriter:
         Target band is ~2500–2600 system-only (user pitch message is separate).
         """
         system_budget = max(900, int(max_tokens))
-        detail_budgets = (140, 100, 72, 48, 32)
+        detail_budgets = (150, 120, 90, 64, 40, 28)
         prompt = ""
         valid_ids: List[str] = []
         for budget in detail_budgets:
@@ -355,6 +402,70 @@ class Agent1Scriptwriter:
                         f"All cast ({', '.join(name_map.get(c, c) for c in roster)}) "
                         "visible with subtle grounded reactions; arms attached, no floating hands."
                     )
+        self._ensure_persona_visible_actions(scenes, roster)
+
+    def _ensure_persona_visible_actions(
+        self,
+        scenes: List[Dict[str, Any]],
+        roster: List[str],
+    ) -> None:
+        """
+        Stamp signature on-screen gestures into empty/weak dialogue.action and scene_action
+        so Vidu frames show bible traits (not generic nodding).
+        """
+        weak = ("nod", "stands", "looks", "react", "listening", "watches", "present")
+        for sc in scenes:
+            present = [
+                str(c).lower().strip()
+                for c in (sc.get("characters") or roster or [])
+                if str(c).strip()
+            ] or list(roster)
+            action = str(sc.get("scene_action") or "").strip()
+            lower = action.lower()
+            missing_gestures: List[str] = []
+            for cid in present:
+                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                if not gesture:
+                    continue
+                # Heuristic: if none of the gesture keywords appear, append a short beat.
+                keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:3]
+                if keys and not any(k in lower for k in keys):
+                    name = (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
+                    missing_gestures.append(f"{name}: {gesture}")
+            if missing_gestures:
+                addon = " " + "; ".join(missing_gestures[:4]) + "."
+                merged = (action.rstrip(".") + "." + addon).strip()
+                sc["scene_action"] = merged[:160] if len(merged) > 160 else merged
+
+            for d in sc.get("dialogue") or []:
+                if not isinstance(d, dict):
+                    continue
+                cid = str(d.get("character") or "").lower().strip()
+                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                if not gesture:
+                    continue
+                act = str(d.get("action") or d.get("vidu_action") or "").strip()
+                act_l = act.lower()
+                keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:2]
+                has_trait = bool(keys) and any(k in act_l for k in keys)
+                weak_only = (not act) or (len(act) < 18 and any(w in act_l for w in weak))
+                if weak_only and not has_trait:
+                    d["action"] = gesture[:80]
+                # Stamp Library tone into weak/generic voice_tags so Vidu delivery differs by cast.
+                vtag = str(d.get("voice_tag") or d.get("emotion") or "").strip()
+                lib_tag = vidu_voice_tag(cid)
+                generic = (
+                    not vtag
+                    or vtag.lower() in {
+                        "rapid brisk energetic",
+                        "rapid brisk energetic, lips sync",
+                        "energetic",
+                        "lips sync",
+                    }
+                )
+                if generic and lib_tag:
+                    d["voice_tag"] = lib_tag
+                    d["emotion"] = lib_tag
 
     def _flatten_scenes(
         self,
@@ -622,32 +733,43 @@ class Agent1Scriptwriter:
         c = concept or {}
         # Prefer real studio episode id — never attribute usage to pitch ids.
         resolved_episode_id = str(episode_id or "").strip() or None
-        headline = str(c.get("headline") or c.get("title") or "Suburban Crash Out").strip()
-        angle = str(c.get("crash_out_angle") or c.get("premise") or c.get("conflict") or "").strip()
+        # Final Agent 0 pitch-card fields (OpenAI result + HITL edits) — canonical keys first.
+        episode_name = str(
+            c.get("episode_name") or c.get("headline") or c.get("title") or "Suburban Crash Out"
+        ).strip()
         merch_hook = str(
-            c.get("proposed_merch_hook")
+            c.get("merch_punchline")
+            or c.get("proposed_merch_hook")
             or c.get("suggested_merch")
-            or c.get("merch_punchline")
+            or episode_name
             or "Capitalism broke my dad"
         ).strip()
-        youth_take = str(c.get("youth_sentiment_summary") or c.get("cultural_hook") or "").strip()
-        character_involvement = str(c.get("character_involvement") or "").strip()
-        comedy_angle = str(c.get("comedy_angle") or c.get("cultural_hook") or youth_take or "").strip()
         episode_potential = str(c.get("episode_potential") or "").strip()
-        storyline = str(
-            c.get("possible_storyline") or c.get("synopsis") or c.get("premise") or angle or ""
+        character_involvement = str(
+            c.get("character_involvement") or c.get("characters_blurb") or ""
         ).strip()
-        characters_involved_raw = c.get("characters_involved") or []
-        if isinstance(characters_involved_raw, str):
-            characters_involved = characters_involved_raw.strip()
-        elif isinstance(characters_involved_raw, (list, tuple)):
-            characters_involved = ", ".join(str(x).strip() for x in characters_involved_raw if str(x).strip())
-        else:
-            characters_involved = ""
-        # Always include the full library cast — pitch list is a hint, not a filter.
-        if not characters_involved:
-            characters_involved = "gary, linda, chris, chloe"
-        sources = c.get("sources") or {}
+        possible_storyline = str(
+            c.get("possible_storyline")
+            or c.get("crash_out_angle")
+            or c.get("premise")
+            or c.get("synopsis")
+            or ""
+        ).strip()
+        comedy_angle = str(
+            c.get("comedy_angle")
+            or c.get("youth_sentiment_summary")
+            or c.get("cultural_hook")
+            or ""
+        ).strip()
+        sources = c.get("sources") if isinstance(c.get("sources"), dict) else {}
+        mainstream = list(sources.get("mainstream") or [])[:6]
+        youth_social = list(sources.get("youth_social") or [])[:6]
+        sources_line = (
+            f"mainstream={', '.join(str(x) for x in mainstream) or '—'}; "
+            f"youth_social={', '.join(str(x) for x in youth_social) or '—'}"
+        )
+        consensus_score = c.get("consensus_score")
+        sensitivity_flag = str(c.get("sensitivity_flag") or "").strip()
         model = (config.openai_model or "gpt-6-luna").strip()
 
         max_tokens = int(
@@ -660,10 +782,8 @@ class Agent1Scriptwriter:
         system_prompt, valid_ids = self._fit_scriptwriter_system_prompt(
             cast_characters, max_tokens=max_tokens, target_tokens=target_tokens
         )
-        # Pitch may name a subset; episode still must use the full roster.
+        # Full Character Library roster always on screen (pitch involvement is story guidance).
         full_cast_csv = ", ".join(valid_ids)
-        if not characters_involved:
-            characters_involved = full_cast_csv
 
         max_retries = 3
         last_error = ""
@@ -671,23 +791,29 @@ class Agent1Scriptwriter:
         for attempt in range(1, max_retries + 1):
             logger.info("Agent 1: Scriptwriter generating script via OpenAI (%s) — attempt %d/%d...", model, attempt, max_retries)
 
-            # Keep user message lean — system prompt already carries craft rules.
+            # User message = final pitch card after Agent 0 OpenAI (+ any HITL edits).
+            meta_bits = []
+            if consensus_score is not None and str(consensus_score).strip() != "":
+                meta_bits.append(f"consensus_score={consensus_score}")
+            if sensitivity_flag:
+                meta_bits.append(f"sensitivity={sensitivity_flag}")
+            meta_line = (" | ".join(meta_bits) + "\n") if meta_bits else ""
             user_prompt = (
-                f"Write {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s CRASH OUT script JSON from this pitch.\n"
-                f"HEADLINE: {_clean_roster_field(headline, max_len=160)}\n"
-                f"ANGLE: {_clean_roster_field(angle, max_len=280)}\n"
-                f"MERCH HOOK (exact — copy into merch_punchline_trigger verbatim): {merch_hook}\n"
-                f"YOUTH: {_clean_roster_field(youth_take, max_len=180)}\n"
-                f"CHARACTERS INVOLVED (hint): {_clean_roster_field(characters_involved, max_len=120)}\n"
+                f"Write {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s CRASH OUT script JSON from this approved pitch card.\n"
+                f"EPISODE NAME: {_clean_roster_field(episode_name, max_len=160)}\n"
+                f"MERCH PUNCHLINE (exact — copy into merch_punchline_trigger verbatim): "
+                f"{_clean_roster_field(merch_hook, max_len=80)}\n"
+                f"EPISODE POTENTIAL: {_clean_roster_field(episode_potential, max_len=220)}\n"
+                f"CHARACTER INVOLVEMENT: {_clean_roster_field(character_involvement, max_len=320)}\n"
+                f"POSSIBLE STORYLINE: {_clean_roster_field(possible_storyline, max_len=420)}\n"
+                f"COMEDY ANGLE: {_clean_roster_field(comedy_angle, max_len=240)}\n"
+                f"SOURCES: {_clean_roster_field(sources_line, max_len=160)}\n"
+                f"{meta_line}"
                 f"FULL CAST REQUIRED ON SCREEN: {full_cast_csv}\n"
-                f"INVOLVEMENT: {_clean_roster_field(character_involvement, max_len=260)}\n"
-                f"COMEDY: {_clean_roster_field(comedy_angle, max_len=200)}\n"
-                f"POTENTIAL: {_clean_roster_field(episode_potential, max_len=160)}\n"
-                f"STORYLINE: {_clean_roster_field(storyline, max_len=360)}\n"
-                f"SOURCES: {_clean_roster_field(str(sources), max_len=120)}\n"
-                f"Rules: every cast id present visually each scene; ≤{MAX_VIDU_SOUNDS} speakers/scene; "
-                f"no named extras (anonymous crowd only); hook key-word by S3, exact hook joke in S5; "
-                f"merch_punchline_trigger MUST equal MERCH HOOK exactly (no rewrite/summary); "
+                f"Rules: stay faithful to the pitch card fields above; every cast id present visually each scene; "
+                f"≤{MAX_VIDU_SOUNDS} speakers/scene; no named extras (anonymous crowd only); "
+                f"merch key-word by S3, exact MERCH PUNCHLINE joke in S5; "
+                f"merch_punchline_trigger MUST equal MERCH PUNCHLINE exactly (no rewrite/summary); "
                 f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars.\n"
             )
             if attempt > 1 and last_error:
@@ -774,7 +900,7 @@ class Agent1Scriptwriter:
                 # Always keep the pitch hoodie hook — models often invent a long plot summary here.
                 meta = {
                     "episode_id": resolved_episode_id or c.get("id") or "ep_generated",
-                    "episode_title": headline,
+                    "episode_title": episode_name,
                     "location": parsed.get("location") or "Suburban Setting",
                     "set_lock": parsed.get("set_lock")
                     or parsed.get("set_bible")
@@ -865,7 +991,7 @@ class Agent1Scriptwriter:
                 "task_name": "OpenAI Script Generation",
                 "error": incident_msg,
                 "episode_id": episode_id or c.get("id"),
-                "episode_title": headline,
+                "episode_title": episode_name,
                 "retry_count": max_retries,
                 "max_retries": 3,
                 "requires_manual_retry": True,

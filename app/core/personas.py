@@ -4,7 +4,7 @@ CRASH OUT character bible + production episode templates.
 Visuals are locked to the official 9:16 reference PNGs used by Vidu Q4 Preview.
 Behavior / relationships follow the CRASH OUT Personas specification.
 """
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Tuple
 
 # Hard limit for per-scene Vidu prompt text (chars — unchanged).
 VIDU_PROMPT_MAX_CHARS = 2000
@@ -57,6 +57,26 @@ def ensure_cartoon_visual_prompt(text: str) -> str:
         return prefix.strip()
     return f"{prefix}{raw}"
 
+# Hard rules for every writer / Vidu staging path (behavior — wardrobe stays on reference PNGs).
+PERSONA_DIRECTIVES: Tuple[str, ...] = (
+    "SoT: VISUAL = Character Library reference PNG bound in Vidu (exact face/clothes — never invent wardrobe). "
+    "NON-VISUAL = Character Library craft (identity, psychology, inner conflict, behavior, style, tone, pacing, relationships).",
+    "No Real Healing: empathy instantly subverts into selfish fixation / parody-guru bit (no real names) / money-status agenda.",
+    "Dialect + behavior follow each roster line from the Character Library (tone/pacing/lexicon/relationships).",
+    "Visible: every dialogue.action + silent cast in scene_action shows that character's Library visible_traits — never generic nods.",
+    "Escalation: suburban decorum → unhinged crash-out by scene end.",
+    "Props: ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban tumbler/ring-light juggling / orphan hands.",
+)
+
+# Short gesture strings injected into Vidu Action / empty dialogue.action (must stay prop-safe).
+VISIBLE_GESTURE_SHORT: Dict[str, str] = {
+    "gary": "soft nod snaps to jaw-clench; accordion palms; wrist watch flashes red",
+    "linda": "forced zen smile cracks; frantic sleeve snack-dust wipe; deer-in-headlights eyes",
+    "chris": "tech-neck hunch; flat deadpan mouth; shrugs at wall not faces; earbuds stay on",
+    "chloe": "pause-finger silences adults; phone at chest matte dim UI; sugary smile flips icy",
+}
+
+
 CHARACTERS: Dict[str, Dict[str, Any]] = {
     "gary": {
         "id": "gary",
@@ -66,10 +86,10 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "role": "Father, suburban breadwinner, corporate middle-management drone",
         "archetype": "The Cracking Gentle Parent / Suburban MAGA Disciple",
         "guru": "Donald J. Trump",
-        # Compact visual locked to reference PNG
+        # Compact visual locked to reference PNG — do not invent fleece/cap/Yeti over the ref.
         "visual_short": (
-            "Gary 44 dad-bod, receding light-brown hair, huge tired eyes with dark bags, "
-            "navy polo tucked into khaki pants, brown belt/shoes, glowing phone + cyan smartwatch, stressed."
+            "Gary 44 pear dad-bod, receding light-brown hair, huge tired eyes with dark bags, blotchy flush when ranting, "
+            "navy polo tucked into khaki pants, brown belt/shoes, phone + cyan stress-watch on wrist, puffed then slumped posture."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
@@ -78,30 +98,44 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "Holds glowing smartphone; cyan-glow smartwatch on wrist."
         ),
         "psychological_profile": (
-            "Wants to be an enlightened gentle parent who broke generational trauma, but under pressure "
-            "shatters into Trumpian grievance politics. Terrified of irrelevance and financial ruin."
+            "Wants to be an enlightened gentle parent who broke generational trauma, but lacks bandwidth — "
+            "under pressure shatters into grandiose grievance-rally politics. Terrified of irrelevance, "
+            "financial ruin, and losing domestic control while grinding Jira/Slack tickets to fund the smart home."
         ),
-        "trigger": "Thermostat off 72F, utility waste, HOA fines, kids challenging his authority, stress-watch alerts.",
+        "inner_conflict": (
+            "Desperate to be the regulated modern dad who broke the trauma cycle, but under stress becomes "
+            "the aggrieved grievance-rally patriarch he claims to reject."
+        ),
+        "style": "Performative gentle-parenting that ruptures into suburban grievance-rally comedy.",
+        "pacing": "Starts soft/slow therapist cadence then snaps to rapid abrasive rally hyperbole (~1.25x).",
+        "trigger": "Thermostat off 72F, open garage, utility waste, HOA fines, kids challenging authority, stress-watch alerts.",
         "mannerisms": (
-            "Starts soft therapist voice, then accordion-hand Trump rally cadence; jaw-clench; stress-watch panic."
+            "Starts airy patronizing therapist voice → rapid abrasive rally cadence; accordion palms "
+            "(facing each other, expand/contract); forced empathy nods → violent jaw-clench; watch beeps red."
+        ),
+        "visible_traits": (
+            "ON-SCREEN: soft therapist nod collapses into jaw-clench; accordion-hand chopping while ranting; "
+            "wrist stress-watch flashes/beeps red; blotchy face flush; puffed 'alpha' posture that slumps."
         ),
         "lexicon": [
-            "Holding space", "Emotional regulation", "Tremendous", "Witch hunt", "Rigged",
-            "Tariffs", "Fake news", "Jira tickets",
+            "Holding space", "Emotional regulation", "Co-regulation", "Setting a boundary",
+            "Tremendous", "Witch hunt", "Rigged", "Tariffs", "Fake news", "Total failure",
+            "Jira tickets", "Sprint retro", "Stakeholder alignment",
         ],
         "voice": {
-            "tone": "Soft therapist voice that spikes into nasal high-volume Trumpian hyperbole.",
+            "tone": "Soft therapist voice that spikes into nasal high-volume grievance-rally hyperbole.",
             "speed": "1.25x",
             "audio_tag": "[Gary, stressed suburban dad]:",
         },
         "catchphrases": [
             "I am holding space for your feelings, but touch that thermostat and I tariff the Wi-Fi!",
             "The HOA fine is a total witch hunt!",
+            "Nobody handles this household better — tremendous deals.",
         ],
         "relations": {
-            "chris": "Power struggle; Gary calls Chris lazy; Chris dismantles him with cold stats.",
-            "chloe": "Gary fears Chloe; she records him and extracts beauty-product funding.",
-            "linda": "Cold-war mutual delusion; therapy jargon instead of honesty.",
+            "chris": "Power struggle; Gary calls Chris lazy/no hustle; Chris dismantles him with cold stats.",
+            "chloe": "Gary fears Chloe; she records tantrums and extracts beauty-product funding.",
+            "linda": "Cold-war mutual delusion; therapy jargon instead of honesty about the stalemate.",
         },
     },
     "linda": {
@@ -113,8 +147,8 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "archetype": "The Secret Junk-Food Goopist / Status-Anxious Wellness Hypocrite",
         "guru": "Gwyneth Paltrow / Goop",
         "visual_short": (
-            "Linda 42 slim, wavy honey-blonde hair, big eyes, forced smile, mauve/pink matching workout set, "
-            "white sneakers, giant light-green Stanley tumbler with straw."
+            "Linda 42 razor-thin upright silhouette, wavy honey-blonde hair, manic wide eyes, forced effortless smile, "
+            "mauve/pink matching athleisure, white sneakers; signature panic = snack-dust sleeve wipe (no juggling tumbler)."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
@@ -123,15 +157,26 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "white sneakers. Holds oversized light-green Stanley tumbler with straw."
         ),
         "psychological_profile": (
-            "Preaches clean living and high vibration while secretly bingeing junk food and wine. "
-            "Self-worth tied to neighborhood optics and Nextdoor reputation."
+            "Preaches clean living, nontoxic purity, and high vibration while secretly bingeing junk food and wine. "
+            "Self-worth tied entirely to neighborhood optics, Nextdoor reputation, and PTA standing."
         ),
-        "trigger": "Public aesthetic breaches, HOA judgment, group-chat screenshots, family looking 'off-brand'.",
+        "inner_conflict": (
+            "Sells herself as pure high-vibration wellness while privately surviving on junk food, wine, and status terror."
+        ),
+        "style": "Faux-serene Goopist social climber whose zen collapses into optics hysteria.",
+        "pacing": "Breathy melodic faux-zen that fractures into shrill rapid panic whispers (~1.15x).",
+        "trigger": "Public aesthetic breaches, mud/driveway mess, uncoordinated kids, HOA judgment, group-chat screenshots.",
         "mannerisms": (
-            "Breathy faux-zen voice → shrill panic whisper; secret carb scarf; frantic hand-wipes for snack dust."
+            "Breathy melodic faux-zen → shrill panic whisper; secret carb scarf with eyes shut affirmations; "
+            "frantic sleeve/hand wipe to erase snack dust before anyone enters."
+        ),
+        "visible_traits": (
+            "ON-SCREEN: taut zen smile trembles then cracks; deer-in-headlights eyes; frantic snack-dust wipe on sleeve; "
+            "white-knuckle posture when optics fail — never stage juggling tumblers."
         ),
         "lexicon": [
-            "Vibrational frequency", "Cellular detox", "Optics", "Nextdoor", "Toxic energy", "Abundance chakra",
+            "Vibrational frequency", "Cellular detox", "Palo Santo", "Grounding", "Micro-dosing",
+            "Optics", "Nextdoor", "PTA", "Property value", "Toxic energy", "Abundance chakra",
         ],
         "voice": {
             "tone": "Breathy faux-zen that fractures into shrill status panic.",
@@ -141,11 +186,12 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "catchphrases": [
             "The optics of this family are below median HOA threshold!",
             "I am cleansed, I am light, I release judgment...",
+            "Your abundance chakra is congested by this neighborhood dispute.",
         ],
         "relations": {
-            "gary": "Hates his loud political bluster; weaponizes wellness critiques.",
-            "chris": "Mortified by his posture and refusal of family photos.",
-            "chloe": "Mutual blackmail over secret binges vs beauty funding.",
+            "gary": "Hates his loud political bluster; weaponizes wellness critiques ('I can smell your cortisol').",
+            "chris": "Mortified by his posture/gloom; tries to 'cure' him with powders.",
+            "chloe": "Mutual blackmail — Chloe holds binge drafts; Linda needs Chloe's social reach.",
         },
     },
     "chris": {
@@ -153,12 +199,12 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "name": "Chris",
         "image_file": "chris.png",
         "age": 15,
-        "role": "Son, high-school sophomore, bedroom nihilist",
+        "role": "Son, high-school sophomore, bedroom quantitative cynic",
         "archetype": "The Techno-Gospel Doomer / First Principles Bro",
         "guru": "Elon Musk / Simulation Theory",
         "visual_short": (
-            "Chris 15, oversized charcoal hoodie with hood up, messy brown hair, half-lidded tired eyes, "
-            "wired white earbuds, hands in kangaroo pocket, black sweatpants, black-and-white sneakers, deadpan."
+            "Chris 15 skinny tech-neck hunch, oversized charcoal hoodie hood up, messy brown fringe over eyes, "
+            "half-lidded deadpan, wired white earbuds always on, hands in kangaroo pocket, baggy black sweatpants, flat mouth."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
@@ -167,13 +213,26 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
             "Completely deadpan."
         ),
         "psychological_profile": (
-            "Anti-work apocalyptic about civilization yet dependent on dad's salary and wifi. "
-            "Masks dread with cold statistical nihilism."
+            "Anti-work and apocalyptic about civilization yet totally dependent on dad's salary, GPU power, and wifi. "
+            "Masks dread of AI/housing/no-future behind detached statistical nihilism and first-principles excuses."
         ),
-        "trigger": "Boomer advice, forced chores, interruptions during crypto/doomscroll.",
-        "mannerisms": "Monotone drawl, no eye contact, indifferent shrug, speaks to walls/floors.",
+        "inner_conflict": (
+            "Black-pilled anti-capitalist doomer who still needs dad's salary, wifi, and compute to exist."
+        ),
+        "style": "Deadpan techno-gospel nihilism; first-principles excuses for avoiding chores/hygiene.",
+        "pacing": "Flat monotone drawl; rapid only when explaining systems/probability (~1.25x, zero warmth).",
+        "trigger": "Boomer life advice, adults using outdated slang, chore lectures, interruptions during crypto/doomscroll.",
+        "mannerisms": (
+            "Monotone low-energy drawl; never makes eye contact; speaks to wall/table; absolute indifferent shrug "
+            "while dismantling adults with cold probability."
+        ),
+        "visible_traits": (
+            "ON-SCREEN: severe tech-neck hunch; fringe over eyes; flat deadpan mouth; earbuds stay on; "
+            "shrugs at wall/floor not faces; phone/tablet at chest only as matte dim UI (never bright glow)."
+        ),
         "lexicon": [
-            "Late-stage capitalism", "NPC behavior", "Black-pilled", "First principles", "Entropy", "Simulation",
+            "Late-stage capitalism", "NPC behavior", "Black-pilled", "Simulation", "Entropy",
+            "First principles", "Compute constraints", "Sub-optimal friction", "Scalability",
         ],
         "voice": {
             "tone": "Flat monotone teen drawl with zero emotional inflection.",
@@ -183,10 +242,11 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "catchphrases": [
             "Statistically speaking, Gary, my chances of owning a house are zero.",
             "Human communication is a bandwidth-constrained legacy protocol.",
+            "Cleaning my room optimizes an asset I will never own.",
         ],
         "relations": {
             "gary": "Techno-nihilism vs MAGA hustle; proves Gary is getting poorer with data.",
-            "linda": "Treats crystals/Goop as superstition; mocks calorie-to-cost ratios.",
+            "linda": "Treats crystals/wellness as superstition; mocks calorie-to-cost ratios.",
             "chloe": "Despises her vanity but trades tech help for cash liquidity.",
         },
     },
@@ -199,8 +259,9 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "archetype": "The Pre-Teen Momager / Digital Monetization Shark",
         "guru": "Kris Jenner / Kardashian Dynasty",
         "visual_short": (
-            "Chloe 11, brown pigtails with orange tips, mischievous smirk, exactly two eyes (never four), "
-            "color-block hoodie (purple/green/teal/pink), black joggers, rainbow charm Crocs; minimal props."
+            "Chloe 11 petite with oversized executive stride, brown pigtails with orange tips (ref lock), "
+            "exactly two eyes (never four), mischievous smirk ↔ icy glare, color-block hoodie, black joggers, "
+            "rainbow charm Crocs; phone at chest when capturing content."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
@@ -213,15 +274,26 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         ),
         "psychological_profile": (
             "Cutthroat 45-year-old talent-manager instincts in an 11-year-old body. Family meltdowns are raw IP "
-            "to package and monetize. Crashes out if algorithm downranks her."
+            "to package and monetize. Crashes into irrational child rage if algorithm downranks her or skincare runs out."
         ),
-        "trigger": "Shadowbans, bad lighting, clipped audio, interrupted livestreams.",
+        "inner_conflict": (
+            "Hollywood momager brain in a middle-schooler body — monetizes family pain, then melts down like a child when the algorithm slips."
+        ),
+        "style": "Pre-teen momager / monetization shark; suffering is only content, retention, and sponsorships.",
+        "pacing": "Rapid vocal-fry influencer cadence flipping mid-line into cold corporate negotiation (~1.25x).",
+        "trigger": "Account strikes, shadowbans, bad lighting, clipped audio, interrupted content capture.",
         "mannerisms": (
-            "Pause-finger to silence parents, occasional simple phone hold (never juggling props), "
-            "flips from sugary influencer to cold PR shark."
+            "Pause-finger silences arguing parents, repositions phone at chest, checks reflection, "
+            "commands them to restart the fight for the mix; flips sugary toddler sweetness → cold PR shark."
+        ),
+        "visible_traits": (
+            "ON-SCREEN: index pause-finger to freeze adults; phone held at chest (matte dim UI, never bright glow, "
+            "never ring-light / juggling); sugary influencer smile snaps to icy glare; exactly TWO eyes only; "
+            "aggressive little-executive stride."
         ),
         "lexicon": [
-            "Cooked", "Major L", "Brand safety", "Retention", "Monetize the breakdown", "Link in bio",
+            "Cooked", "Major L", "Delulu", "Rizzless", "Brand safety", "Retention drop-off",
+            "Content pillar", "Monetize the breakdown", "Sponsored segment", "Link in bio",
         ],
         "voice": {
             "tone": "Sugary influencer vocal fry flipping into corporate PR cadence.",
@@ -231,14 +303,26 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "catchphrases": [
             "Lower your voice, Gary, you're clipping my sponsored reel.",
             "Poll is live — link in bio for the merch drop!",
+            "Normalize not talking until my routine generates engagement.",
         ],
         "relations": {
-            "gary": "Triggers his stress watch for algorithmic content gold.",
-            "linda": "Blackmails with binge drafts for beauty funding.",
-            "chris": "Monetizes his doomer aesthetic while ignoring collapse lectures.",
+            "gary": "Treats him as high-yield content; triggers stress-watch for FYP gold.",
+            "linda": "Mutual assured destruction via binge drafts vs beauty funding.",
+            "chris": "Packages his doomer aesthetic for trends while ignoring collapse lectures.",
         },
     },
 }
+
+
+def get_visible_traits(char_id: str) -> str:
+    cid = (char_id or "").lower().strip()
+    c = CHARACTERS.get(cid) or {}
+    return str(c.get("visible_traits") or VISIBLE_GESTURE_SHORT.get(cid) or c.get("mannerisms") or "").strip()
+
+
+def get_visible_gesture_short(char_id: str) -> str:
+    cid = (char_id or "").lower().strip()
+    return str(VISIBLE_GESTURE_SHORT.get(cid) or get_visible_traits(cid) or "").strip()
 
 
 # Fixed production script from EPISODE SCRIPT: THE HOA VIOLATION (attached PDF).
@@ -463,7 +547,8 @@ def get_vidu_system_style_prefix() -> str:
 def get_vidu_character_persona_prompt(char_id: str, script_text: str = "") -> str:
     c = CHARACTERS.get(char_id.lower(), CHARACTERS["gary"])
     tag = c["voice"]["audio_tag"]
-    base = f"{STYLE_SHORT} {c['visual_short']} Action: {c['mannerisms']}"
+    gesture = get_visible_gesture_short(char_id) or c.get("mannerisms") or ""
+    base = f"{STYLE_SHORT} {c['visual_short']} Action: {gesture}"
     if script_text:
         return f'{base} Native audio: {tag} "{script_text}"'[:VIDU_PROMPT_MAX_CHARS]
     return base[:VIDU_PROMPT_MAX_CHARS]

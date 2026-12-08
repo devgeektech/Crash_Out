@@ -16,7 +16,36 @@ from app.core.personas import (
     STYLE_SHORT,
     VIDU_PROMPT_MAX_CHARS,
     characters_in_scene,
+    get_visible_gesture_short,
 )
+
+
+def _library_gesture(cid: str) -> str:
+    """Prefer Character Library visible traits; fall back to personas short map."""
+    try:
+        from app.studio.characters import resolve_visible_gesture
+
+        return resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+    except Exception:
+        return get_visible_gesture_short(cid)
+
+
+def _library_voice_tag(cid: str) -> str:
+    try:
+        from app.studio.characters import vidu_voice_tag
+
+        return vidu_voice_tag(cid)
+    except Exception:
+        return "rapid brisk energetic"
+
+
+def _library_behavior_line(cast_ids: Sequence[str], *, max_chars: int = 320) -> str:
+    try:
+        from app.studio.characters import build_cast_behavior_line
+
+        return build_cast_behavior_line(cast_ids, max_chars=max_chars)
+    except Exception:
+        return ""
 
 # Preferred build ceiling — leave headroom under the Vidu 2000 hard cap.
 SCENE_PROMPT_TARGET_CHARS = 1980
@@ -251,7 +280,7 @@ def build_reference_bindings(
     if not parts:
         return "", [], {}
     return (
-        "Match cartoon reference images exactly. Same clothes only — no jackets, shrugs, coats, hats, or new outfits: "
+        "VISUAL SoT = cartoon reference images exactly (Character Library PNGs). Same clothes/face only — no jackets, shrugs, coats, hats, or new outfits: "
         + ", ".join(parts)
         + ".",
         ordered,
@@ -1255,9 +1284,40 @@ def build_scene_prompt(
                 if include_action
                 else ""
             )
+            # Empty/weak staging → inject Library gesture so Vidu shows persona behavior.
+            if include_action and not act:
+                act = _simplify_staging(_library_gesture(cid), kind="action")
+            elif include_action and act:
+                # Merge Library gesture keywords if the line action is generic.
+                gesture = _library_gesture(cid)
+                if gesture:
+                    keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:2]
+                    if keys and not any(k in act.lower() for k in keys):
+                        act = _simplify_staging(
+                            f"{act.rstrip('.')}; {gesture}",
+                            kind="action",
+                        )
             vtag = ""
             if include_voice_tag:
                 vtag = _collapse(str(line.get("voice_tag") or line.get("emotion") or ""))
+                lib_tag = _library_voice_tag(cid)
+                # Generic / empty tags → Character Library tone/pacing.
+                generic_tags = (
+                    "rapid brisk energetic",
+                    "rapid brisk energetic, lips sync",
+                    "lips sync",
+                    "energetic",
+                )
+                if (not vtag) or vtag.lower().strip() in generic_tags:
+                    vtag = lib_tag
+                else:
+                    # Ensure character-specific markers from Library remain present.
+                    need = []
+                    for marker in ("deadpan", "monotone", "faux-zen", "shrill", "therapist", "rally", "fry", "pr shark"):
+                        if marker in lib_tag.lower() and marker not in vtag.lower():
+                            need.append(marker)
+                    if need:
+                        vtag = f"{vtag}, {', '.join(need[:2])}"
                 slowish = ("slow" in vtag.lower()) or ("lethargic" in vtag.lower()) or ("drawn out" in vtag.lower())
                 if slowish:
                     vtag = re.sub(
@@ -1275,7 +1335,7 @@ def build_scene_prompt(
                 if vtag and not has_energy:
                     vtag = f"rapid brisk energetic, {vtag}"
                 elif not vtag:
-                    vtag = "rapid brisk energetic, lips sync"
+                    vtag = lib_tag or "rapid brisk energetic, lips sync"
                 # Keep voice_tag compact (scriptwriter budget ~48 chars).
                 if len(vtag) > 48:
                     vtag = vtag[:48].rsplit(",", 1)[0].rstrip()
@@ -1344,12 +1404,20 @@ def build_scene_prompt(
         locks_txt: str,
         pace_txt: str,
         use_compact_style: bool,
+        behavior_max_chars: int = 380,
     ) -> str:
         sections: List[str] = []
         header = style_line if use_compact_style else STYLE_SHORT
         sections.append(f"{header}\nScene: {title}.")
         if bind_line:
             sections.append(bind_line)
+        # Non-visual Character Library traits → acting cues (wardrobe stays on PNG refs).
+        if behavior_max_chars > 0:
+            behavior_line = _library_behavior_line(
+                cast_ids[:4], max_chars=behavior_max_chars
+            )
+            if behavior_line:
+                sections.append(behavior_line)
         sections.append(set_lock_line)
         if locks_txt:
             sections.append(locks_txt)
@@ -1363,6 +1431,22 @@ def build_scene_prompt(
         if action_txt:
             action_clean = _sanitize_screen_action(action_txt)
             action_clean = _ground_anatomy_and_motion(action_clean, kind="action")
+            # Ensure each on-screen cast member's Library gesture appears once in Action.
+            trait_bits: List[str] = []
+            for cid in cast_ids[:4]:
+                gesture = _library_gesture(cid)
+                if not gesture:
+                    continue
+                keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:2]
+                if keys and not any(k in action_clean.lower() for k in keys):
+                    name = (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
+                    trait_bits.append(f"{name} {gesture}")
+            if trait_bits:
+                action_clean = (
+                    action_clean.rstrip(".")
+                    + "; "
+                    + "; ".join(trait_bits[:3])
+                )
             if "react" not in action_clean.lower() and "ground" not in action_clean.lower():
                 action_clean = (
                     action_clean.rstrip(".")
@@ -1415,6 +1499,7 @@ def build_scene_prompt(
     locks_fit = locks_line
     pace_fit = pace_line
     use_compact_style = True
+    behavior_max = 380
 
     dialogue_lines = _build_dialogue_lines(
         include_camera=include_camera,
@@ -1431,17 +1516,21 @@ def build_scene_prompt(
         locks_txt=locks_fit,
         pace_txt=pace_fit,
         use_compact_style=use_compact_style,
+        behavior_max_chars=behavior_max,
     )
 
     # If over target, omit whole optional sections only — never mid-cut strings.
+    # Keep Library voice_tag / cast behavior as long as possible (character differentiation).
     omit_steps = [
         "turn_sfx",
         "scene_sfx",
         "pace",
         "continuity",
         "locks",
-        "voice_tag",
+        "behavior_shrink",
         "scene_action",
+        "behavior_drop",
+        "voice_tag",
     ]
     for step in omit_steps:
         if len(prompt) <= max_chars:
@@ -1456,10 +1545,16 @@ def build_scene_prompt(
             continuity_fit = ""
         elif step == "locks":
             locks_fit = ""
-        elif step == "voice_tag":
-            include_voice_tag = False
+        elif step == "behavior_shrink":
+            # Stay wide enough for all 4 cast gesture/voice briefs.
+            behavior_max = 260
         elif step == "scene_action":
             action_fit = ""
+        elif step == "behavior_drop":
+            # Never fully drop — keep a tight all-cast behavior line.
+            behavior_max = 200
+        elif step == "voice_tag":
+            include_voice_tag = False
 
         dialogue_lines = _build_dialogue_lines(
             include_camera=include_camera,
@@ -1476,9 +1571,10 @@ def build_scene_prompt(
             locks_txt=locks_fit,
             pace_txt=pace_fit,
             use_compact_style=use_compact_style,
+            behavior_max_chars=behavior_max,
         )
 
-    # Absolute last resort: keep set lock + dialogue + master camera; drop gesture only.
+    # Absolute last resort: keep set lock + dialogue + master camera; keep short cast behavior.
     if len(prompt) > max_chars:
         include_action = False
         dialogue_lines = _build_dialogue_lines(
@@ -1496,6 +1592,7 @@ def build_scene_prompt(
             locks_txt="",
             pace_txt="",
             use_compact_style=True,
+            behavior_max_chars=min(behavior_max, 160) if behavior_max else 160,
         )
 
     # Hard Vidu ceiling — still never mid-truncate; raise if somehow impossible.

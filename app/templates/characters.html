@@ -6,7 +6,7 @@
     <div class="page-head">
         <div>
             <h1>Characters Library</h1>
-            <p class="muted">Central Vidu-ready 2D/3D cartoon portraits + voice samples (PNG refs · MP3 3–12s). Never upload photoreal / live-action photos.</p>
+            <p class="muted">Visual SoT = reference PNG sent to Vidu. Non-visual SoT = identity, psychology, behavior, tone/pacing, relationships (edited here). Never upload photoreal / live-action photos.</p>
         </div>
     </div>
 
@@ -73,17 +73,43 @@
         <form method="post" action="/ui/characters/{{ active.id }}/save" class="form-grid">
             <label>Name <input class="input" name="name" value="{{ active.name }}"></label>
             <label>Role <input class="input" name="role" value="{{ active.role }}"></label>
-            <label>Archetype <input class="input" name="archetype" value="{{ active.archetype }}"></label>
-            <label class="full">Description
-                <textarea class="input" name="description" rows="4">{{ active.description }}</textarea>
+            <label class="full">Archetype <input class="input" name="archetype" value="{{ active.archetype }}"></label>
+
+            <label class="full">Psychological profile
+                <textarea class="input" name="description" rows="3" placeholder="Core psychology / worldview">{{ active.description or active.psychological_profile }}</textarea>
             </label>
-            <label class="full">Personality / instructions
-                <textarea class="input" name="personality" rows="3">{{ active.personality }}</textarea>
+            <label class="full">Inner conflict
+                <textarea class="input" name="inner_conflict" rows="2" placeholder="Contradiction that drives the crash-out">{{ active.inner_conflict }}</textarea>
             </label>
-            <label class="full">Visual prompt (2D/3D cartoon only — never photoreal)
-                <textarea class="input" name="visual_prompt" rows="4">{{ active.visual_prompt }}</textarea>
+            <label class="full">Behavior / mannerisms
+                <textarea class="input" name="personality" rows="2" placeholder="Speech + body language ticks">{{ active.behavior or active.personality }}</textarea>
             </label>
-            <label>Tone <input class="input" name="voice_tone" value="{{ active.voice.tone }}"></label>
+            <label class="full">Style
+                <textarea class="input" name="style" rows="2" placeholder="Comedy / acting style">{{ active.style }}</textarea>
+            </label>
+            <label class="full">Relationship dynamics
+                <textarea class="input" name="relationships" rows="2" placeholder="How they clash with Gary / Linda / Chris / Chloe">{{ active.relationships }}</textarea>
+            </label>
+            <label class="full">On-screen visible traits (Vidu action cues)
+                <textarea class="input" name="visible_traits" rows="2" placeholder="Signature gestures that must appear on camera">{{ active.visible_traits }}</textarea>
+            </label>
+            <label class="full">Lexicon / buzzwords (comma-separated)
+                <textarea class="input" name="lexicon" rows="2">{% if active.lexicon is string %}{{ active.lexicon }}{% else %}{{ (active.lexicon or [])|join(', ') }}{% endif %}</textarea>
+            </label>
+            <label class="full">Catchphrases (one per line)
+                <textarea class="input" name="catchphrases" rows="2">{% if active.catchphrases is string %}{{ active.catchphrases }}{% else %}{{ (active.catchphrases or [])|join('\n') }}{% endif %}</textarea>
+            </label>
+            <label class="full">Crash-out trigger
+                <input class="input" name="trigger" value="{{ active.trigger or '' }}">
+            </label>
+
+            <label class="full">Visual prompt helper only (appearance SoT = reference PNG above)
+                <textarea class="input" name="visual_prompt" rows="3">{{ active.visual_prompt }}</textarea>
+            </label>
+            <label>Tone <input class="input" name="voice_tone" value="{{ active.tone or active.voice.tone }}"></label>
+            <label class="full">Pacing
+                <input class="input" name="pacing" value="{{ active.pacing or '' }}" placeholder="e.g. Soft then rapid rally ~1.25x">
+            </label>
             <label>Speed hint
                 <input
                     class="input input-speed"

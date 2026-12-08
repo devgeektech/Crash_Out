@@ -125,20 +125,31 @@ def _run_script_job(
         from app.state import state_manager
         from app.trends.store import remember_episode_topic
 
-        _update(key, job_id, message="Agent 1 writing 5-clip script…")
         ep = state_manager.episodes.get(episode_id)
         if not ep:
             raise RuntimeError(f"Episode not found: {episode_id}")
 
+        concept_payload = concept or ep.selected_concept or {}
+        display_name = (
+            str(episode_name or "").strip()
+            or str(
+                (concept_payload or {}).get("episode_name")
+                or (concept_payload or {}).get("headline")
+                or (concept_payload or {}).get("title")
+                or getattr(ep, "title", "")
+                or "episode"
+            ).strip()
+        )
+        _update(key, job_id, message=f"Agent 1 writing script for {display_name}")
+
         script_key = (
-            (concept or {}).get("script_key")
+            (concept_payload or {}).get("script_key")
             or getattr(ep, "script_key", None)
             or "hoa_violation"
         )
         ep.script_key = script_key
-        orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}' (background)...")
+        orchestrator.log(ep.id, f"Agent 1 writing script for '{display_name}' (background)...")
 
-        concept_payload = concept or ep.selected_concept or {}
         script_data = scriptwriter_agent.generate_script(
             concept_payload,
             episode_id=ep.id,
