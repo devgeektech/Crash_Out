@@ -79,7 +79,7 @@ Every external service (OpenAI, Vidu, AWS S3, Temporal, Postgres) **must have an
 
 ### B. Session Logging
 Whenever code, architecture, or schemas are modified:
-1. Update `docs/SESSION_STATE.md` with a timestamped entry detailing:
+1. Update `docs/SESSION_STATE.md` with a date + timestamped entry detailing:
    - What was added / updated / removed.
    - The rationale and files affected.
 2. Ensure `python run.py` passes import and syntax checks without regression.

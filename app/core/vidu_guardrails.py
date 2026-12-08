@@ -321,11 +321,13 @@ def guardrail_system_instructions() -> str:
         "Never photoreal, live-action, CGI-real humans, stock photos, or realistic reference images.\n"
         "- Phone/TV screens: matte charcoal / soft dim abstract UI shapes only — never bright "
         "blank white/cyan full-panel glows, never photos, camera footage, maps, or realistic images.\n"
-        "- Motion & staging: continuous overlapping action (listeners react while someone speaks); "
-        "minimal props (0–1 fixed background prop — no juggling/stacking); props never cover faces/torsos; "
+        "- Motion & staging: subtle grounded overlapping reactions (listeners react while someone speaks); "
+        "no crouch-spin / twitchy thrash / unnatural limb flailing; "
+        "minimal props (0–1 fixed background prop — no juggling/stacking/tumblers); props never cover faces/torsos; "
         "snappy energetic delivery ~10% faster (no slow lethargic speech); mouths lip-sync spoken words.\n"
-        "- Anatomy: exactly two hands and exactly two eyes per character (one pupil each; "
-        "Chloe never has four eyeballs); no floating/extra limbs; no pupils drawn onto eyeglasses.\n"
+        "- Anatomy: exactly two hands attached to visible arms+torso and exactly two eyes per character "
+        "(one pupil each; Chloe never has four eyeballs); never floating/orphan hands or hand-only "
+        "overlays on mouse/controller/keyboard; prefer medium upper-body framing; no pupils on eyeglasses.\n"
     )
 
 

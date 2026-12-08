@@ -191,16 +191,18 @@ CAST PRESENCE (mandatory):
 - ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
 - NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
 
-LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text. One location + one set_lock (220-320 chars; 0–1 fixed prop). No on-screen text. Minimal props; no juggling. Continuous overlapping motion; lip-sync on speech; rapid ~10% faster delivery; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk camera moves. Scenes 2–5 mid-action same set.
+LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text. One location + one set_lock (220-320 chars; 0–1 fixed prop). No on-screen text. Minimal props; no juggling/tumblers. Medium upper-body framing (ban hand-only ECU). Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync on speech; rapid ~10% faster delivery; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk camera moves on faces/torsos. Scenes 2–5 mid-action same set.
 
 GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
+
+MERCH: `merch_punchline_trigger` MUST copy the user MERCH HOOK verbatim (hoodie title, usually 2–6 words). Never invent a new slogan, never replace it with a plot summary / punchline description.
 
 FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}): set_lock 220-320; scene_action≤120; camera≤90; sfx≤80; per-line camera≤70 action≤80 voice_tag≤48 sfx≤40. 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx.
 
 Return ONLY JSON:
-{{"location":"...","set_lock":"...","merch_punchline_trigger":"...","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
+{{"location":"...","set_lock":"...","merch_punchline_trigger":"<exact MERCH HOOK verbatim>","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
 Repeat scenes 2–{SCENE_COUNT} with the same shape. dialogue[].character MUST be one of {valid_ids_formatted}.
 """
     return prompt, valid_ids
@@ -321,7 +323,7 @@ class Agent1Scriptwriter:
                     # Keep field budget soft; still force cast mention.
                     sc["scene_action"] = (
                         f"All cast ({', '.join(name_map.get(c, c) for c in roster)}) "
-                        "visible and reacting together; continuous overlapping motion."
+                        "visible with subtle grounded reactions; arms attached, no floating hands."
                     )
 
     def _flatten_scenes(
@@ -644,7 +646,7 @@ class Agent1Scriptwriter:
                 f"Write {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s CRASH OUT script JSON from this pitch.\n"
                 f"HEADLINE: {_clean_roster_field(headline, max_len=160)}\n"
                 f"ANGLE: {_clean_roster_field(angle, max_len=280)}\n"
-                f"MERCH HOOK (exact): {merch_hook}\n"
+                f"MERCH HOOK (exact — copy into merch_punchline_trigger verbatim): {merch_hook}\n"
                 f"YOUTH: {_clean_roster_field(youth_take, max_len=180)}\n"
                 f"CHARACTERS INVOLVED (hint): {_clean_roster_field(characters_involved, max_len=120)}\n"
                 f"FULL CAST REQUIRED ON SCREEN: {full_cast_csv}\n"
@@ -655,6 +657,7 @@ class Agent1Scriptwriter:
                 f"SOURCES: {_clean_roster_field(str(sources), max_len=120)}\n"
                 f"Rules: every cast id present visually each scene; ≤{MAX_VIDU_SOUNDS} speakers/scene; "
                 f"no named extras (anonymous crowd only); hook key-word by S3, exact hook joke in S5; "
+                f"merch_punchline_trigger MUST equal MERCH HOOK exactly (no rewrite/summary); "
                 f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars.\n"
             )
             if attempt > 1 and last_error:
@@ -735,6 +738,7 @@ class Agent1Scriptwriter:
                         time.sleep(retry_delay_sec)
                     continue
 
+                # Always keep the pitch hoodie hook — models often invent a long plot summary here.
                 meta = {
                     "episode_id": resolved_episode_id or c.get("id") or "ep_generated",
                     "episode_title": headline,
@@ -743,7 +747,7 @@ class Agent1Scriptwriter:
                     or parsed.get("set_bible")
                     or parsed.get("background_lock")
                     or "",
-                    "merch_punchline_trigger": parsed.get("merch_punchline_trigger") or merch_hook,
+                    "merch_punchline_trigger": merch_hook,
                     "source": f"openai_{model}",
                 }
                 candidate_script = self._flatten_scenes(parsed.get("scenes", []), meta, valid_ids=valid_ids)

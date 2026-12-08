@@ -138,11 +138,13 @@ def _run_script_job(
         ep.script_key = script_key
         orchestrator.log(ep.id, f"Agent 1 loading script package '{script_key}' (background)...")
 
+        concept_payload = concept or ep.selected_concept or {}
         script_data = scriptwriter_agent.generate_script(
-            concept or ep.selected_concept or {},
+            concept_payload,
             episode_id=ep.id,
             user_id=user_id,
         )
+        ep.merch_punchline = orchestrator.prefer_pitch_merch_hook(script_data, concept_payload)
         _update(key, job_id, message="Validating script QA…")
         passed, qa_msg = orchestrator.validate_script_qa(script_data)
         orchestrator.log(ep.id, qa_msg)
@@ -154,13 +156,7 @@ def _run_script_job(
             checklists = dict(ep.qa_checklists or {})
             checklists["script_ratings"] = script_data["qa_ratings"]
             ep.qa_checklists = checklists
-        ep.merch_punchline = (
-            script_data.get("merch_punchline_trigger")
-            or (concept or {}).get("merch_punchline")
-            or (concept or {}).get("proposed_merch_hook")
-            or (concept or {}).get("suggested_merch")
-            or ep.merch_punchline
-        )
+
         ep.status = "WAITING_GATEWAY_2"
         ep.current_gateway = 2
         set_production_status(ep, "scripting")

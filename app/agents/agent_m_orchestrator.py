@@ -5,6 +5,7 @@ and Human-in-the-Loop (HITL) gate enforcement for Vidu Q4 Preview with Native Au
 """
 import time
 import os
+import re
 import uuid
 import logging
 from datetime import datetime
@@ -147,6 +148,35 @@ class AgentMOrchestrator:
 
     # ================= QA & Validation Rules =================
 
+    @staticmethod
+    def prefer_pitch_merch_hook(
+        script_data: Optional[Dict[str, Any]],
+        concept: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """
+        Keep hoodie merch short: prefer the pitch/title hook over LLM plot summaries.
+        Mutates script_data['merch_punchline_trigger'] when a better pitch hook exists.
+        """
+        data = script_data if isinstance(script_data, dict) else {}
+        pitch = concept if isinstance(concept, dict) else {}
+        pitch_hook = (
+            str(pitch.get("proposed_merch_hook") or "").strip()
+            or str(pitch.get("merch_punchline") or "").strip()
+            or str(pitch.get("suggested_merch") or "").strip()
+            or str(pitch.get("episode_name") or pitch.get("headline") or pitch.get("title") or "").strip()
+        )
+        script_hook = str(data.get("merch_punchline_trigger") or "").strip()
+        use_pitch = bool(pitch_hook) and (
+            not script_hook
+            or len(script_hook) > 60
+            or len(re.findall(r"[A-Za-z0-9']+", script_hook)) > 8
+            or script_hook.lower() != pitch_hook.lower()
+        )
+        hook = pitch_hook if use_pitch else (script_hook or pitch_hook)
+        if hook and isinstance(script_data, dict):
+            script_data["merch_punchline_trigger"] = hook
+        return hook
+
     def validate_concept_qa(self, concept: Dict[str, Any]) -> Tuple[bool, str]:
         """Verify episode pitch completeness."""
         required = ["title", "premise", "cultural_hook", "characters_involved"]
@@ -183,9 +213,16 @@ class AgentMOrchestrator:
                 f"Script QA Failed: Duration {est_duration}s out of target 50–60s bounds (~55s)."
             )
 
-        merch_trigger = script_data.get("merch_punchline_trigger")
-        if not merch_trigger or len(merch_trigger.strip()) < 5:
+        merch_trigger = str(script_data.get("merch_punchline_trigger") or "").strip()
+        if not merch_trigger or len(merch_trigger) < 5:
             return False, "Script QA Failed: Missing or invalid 'merch_punchline_trigger'."
+        merch_words = len(re.findall(r"[A-Za-z0-9']+", merch_trigger))
+        if merch_words > 8 or len(merch_trigger) > 60:
+            return False, (
+                "Script QA Failed: merch_punchline_trigger is too long for hoodie print "
+                f"({merch_words} words / {len(merch_trigger)} chars; max 8 words / 60 chars). "
+                "Use the short pitch title hook, not a plot summary."
+            )
 
         from app.studio.characters import list_characters
         registered = {c["id"].lower() for c in list_characters()} if list_characters() else set()
@@ -297,12 +334,13 @@ class AgentMOrchestrator:
         elif gateway_num == 2:
             # Human approves Script & Merch
             script_data = payload.get("script", episode.script)
+            concept = episode.selected_concept or {}
+            episode.merch_punchline = self.prefer_pitch_merch_hook(script_data, concept)
             passed, reason = self.validate_script_qa(script_data)
             if not passed:
                 raise ValueError(reason)
 
             episode.script = script_data
-            episode.merch_punchline = script_data.get("merch_punchline_trigger")
             episode.status = "SCRIPT_APPROVED"
             episode.current_gateway = 3
             self.log(episode_id, f"HITL Gateway 2 Approved: Script and Merch '{episode.merch_punchline}' signed off. Vidu Q4 Preview model video & native audio initialized.")

@@ -34,9 +34,11 @@ STYLE_SHORT = (
     f"{CARTOON_STYLE_LOCK} "
     "CRASH OUT 9:16 sitcom. No on-screen text. Device screens = matte charcoal / soft dim UI shapes "
     "(never bright white/cyan full-panel glow, never photos/footage). "
-    "Exactly two hands and exactly two eyes per character (one pupil per eye — never four eyes/pupils; "
-    "Chloe never grows extra eyeballs). "
-    "Mouths lip-sync every spoken word; minimal props (0–1 fixed background prop, no juggling)."
+    "Exactly two hands attached to visible arms+torso (never floating/orphan hands or hand-only "
+    "mouse/controller overlays) and exactly two eyes per character (one pupil per eye — never four "
+    "eyes/pupils; Chloe never grows extra eyeballs). "
+    "Mouths lip-sync every spoken word; minimal props (0–1 fixed background prop, no juggling); "
+    "medium upper-body framing; grounded natural motion."
 )
 
 

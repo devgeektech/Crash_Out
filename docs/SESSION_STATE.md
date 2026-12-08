@@ -7,6 +7,25 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Floating hand / unnatural motion Vidu lock (EP #17)
+
+- `ep_1796649991` (*I Know Your Build*) showed orphan hand overlays on mouse/tumbler plus twitchy body motion.
+- Cause: hand-only camera inserts (“arc around expanding hands”, “tilt from Chris’s hands”), “floats her hands”, crouch-spin/thrash staging, and “Hands mostly free…” fallbacks that encouraged detached limbs.
+- Prompt pipeline now forces attached arms+torso, bans hand-only mouse/controller overlays, prefers medium upper-body framing, and softens motion to subtle grounded overlapping reactions.
+- Regenerating stored prompts rewrites the bad phrases; rebuilt EP #17 scene prompts in state + `episode.json` (clips still need a Vidu re-render to clear the artifact).
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Merch hook stays short (hoodie title)
+
+- Root cause: Agent 1 often rewrote `merch_punchline_trigger` into a long plot summary (e.g. “Chloe awards Gary…”) instead of the pitch hoodie title (“New to You, Grandpa”).
+- Agent 1 now always stores the pitch MERCH HOOK verbatim; prompts say copy exact, never invent a summary.
+- Agent 0 pitch prompt: episode/merch name must be 2–6 words, ≤48 chars.
+- Orchestrator `prefer_pitch_merch_hook()` + QA max 8 words / 60 chars; applied before script QA in script job / gateway paths.
+- Corrected live episode `ep_1796712878` merch back to **New to You, Grandpa**.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/studio/script_job.py`, `app/main.py`, `app/trends/friction.py`
+
 ### 2026-12-08 — Animation stage heading uses episode name
 
 - Replaced the static “Video Clips” section title on Animation & Rendering with the pitch name only (strips `EP_YYYY-Mon-DD [(N)] -` via `pitch_name_only`).

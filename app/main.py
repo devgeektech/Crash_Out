@@ -408,11 +408,13 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
 
     orchestrator.approve_gateway(ep.id, 1, payload)
     orchestrator.log(ep.id, "Agent 1 generating satirical script & merch punchline...")
+    selected_concept = ep.selected_concept or payload.get("selected_concept") or {}
     script_data = scriptwriter_agent.generate_script(
-        ep.selected_concept,
+        selected_concept,
         episode_id=ep.id,
         user_id=getattr(ep, "user_id", None),
     )
+    ep.merch_punchline = orchestrator.prefer_pitch_merch_hook(script_data, selected_concept)
 
     passed, qa_msg = orchestrator.validate_script_qa(script_data)
     orchestrator.log(ep.id, qa_msg)
@@ -424,7 +426,6 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
         checklists = dict(ep.qa_checklists or {})
         checklists["script_ratings"] = script_data["qa_ratings"]
         ep.qa_checklists = checklists
-    ep.merch_punchline = script_data.get("merch_punchline_trigger")
     ep.status = "WAITING_GATEWAY_2"
     ep.current_gateway = 2
     set_production_status(ep, "scripting")

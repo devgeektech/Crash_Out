@@ -276,11 +276,70 @@ _COMPLICATED_PROP_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+# Vidu often invents a floating orphan hand when camera/action fixates on hands/mouse.
+_HAND_ONLY_CAMERA_RE = re.compile(
+    r"(?i)\b(?:"
+    r"(?:arc|orbit|circle|pan|tilt|push|whip|close[- ]?in|close[- ]?up|ecu|insert)\b[^.…]{0,48}\bhands?\b|"
+    r"\bhands?\b[^.…]{0,36}\b(?:close[- ]?up|insert|ecu|extreme)\b|"
+    r"\bfrom\s+\w+(?:'s)?\s+hands?\b|"
+    r"\baround\s+\w+(?:'s)?\s+(?:expanding\s+)?hands?\b|"
+    r"\bhand(?:s)?\s+on\s+(?:the\s+)?(?:mouse|controller|keyboard|trackpad)\b"
+    r")",
+)
+_FLOATING_LIMB_RE = re.compile(
+    r"(?i)\b(?:"
+    r"float(?:s|ing)?\s+(?:(?:her|his|their|both)\s+)?hands?|"
+    r"disembodied|orphan(?:ed)?\s+hand|floating\s+(?:hand|limb|arm)|"
+    r"hands?\s+accordion|expanding\s+hands?|"
+    r"isolated\s+hand|hand[- ]only"
+    r")\b",
+)
+_UNNATURAL_MOTION_RE = re.compile(
+    r"(?i)\b(?:"
+    r"crouch[- ]?spin|lopsided\s+spin|spin\s+once|following\s+the\s+spin|"
+    r"swivel(?:s|ing)?\s+with\s+a\s+blank|"
+    r"folds?\s+low,?\s+then\s+swivel|twitching\s+shoulders|"
+    r"everyone\s+keeps\s+moving\s+and\s+reacting\s+together"
+    r")\b",
+)
+
+_ANATOMY_MOTION_LOCK = (
+    "Anatomy/motion: every hand stays attached to a visible arm+torso "
+    "(no floating/orphan hands, no hand-only overlays on mouse/controller/keyboard); "
+    "prefer medium upper-body framing; grounded natural sitcom motion — "
+    "subtle overlapping reactions, not twitchy thrashing or spin gags."
+)
+
+
+def _ground_anatomy_and_motion(text: str, *, kind: str = "action") -> str:
+    """Rewrite hand-only framing and thrashy motion that cause Vidu limb overlays."""
+    raw = _collapse(text)
+    if not raw:
+        return ""
+    if kind == "camera" and _HAND_ONLY_CAMERA_RE.search(raw):
+        return "Medium upper-body framing on the speaking character; arms attached; same locked set."
+    if _FLOATING_LIMB_RE.search(raw) or _HAND_ONLY_CAMERA_RE.search(raw):
+        if kind == "camera":
+            return "Medium upper-body framing; full arms visible; no hand-only inserts."
+        return (
+            "Small attached-arm gesture with face clear; no floating hands; "
+            "no isolated hand on mouse/controller."
+        )
+    if kind == "action" and _UNNATURAL_MOTION_RE.search(raw):
+        cleaned = _UNNATURAL_MOTION_RE.sub("subtle grounded reaction", raw)
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.;")
+        if not cleaned:
+            return "Subtle grounded overlapping reactions; arms attached to torsos."
+        if "attached" not in cleaned.lower() and "ground" not in cleaned.lower():
+            cleaned = cleaned.rstrip(".") + "; arms attached; no floating limbs"
+        return cleaned
+    return raw
 
 
 def _simplify_staging(text: str, limit: int = 0, *, kind: str = "action") -> str:
     """
-    Drop clothing changes, busy sets, and complicated prop choreography.
+    Drop clothing changes, busy sets, complicated prop choreography,
+    and hand-only / floating-limb staging that causes Vidu overlays.
     Never truncates — `limit` is ignored (kept for call-site compatibility).
     """
     del limit
@@ -292,14 +351,17 @@ def _simplify_staging(text: str, limit: int = 0, *, kind: str = "action") -> str
     if kind == "action" and _BUSY_SET_RE.search(raw):
         return "They stay in the same plain room and react."
     if kind == "action" and _COMPLICATED_PROP_RE.search(raw):
-        return "Hands mostly free; one simple gesture; faces clear; no prop juggling."
-    return raw
+        return (
+            "Clear faces; one small attached-arm gesture; body reactions carry the gag; "
+            "no prop juggling; no floating hands."
+        )
+    return _ground_anatomy_and_motion(raw, kind=kind)
 
 
 _PACE_FAST_LINE = (
     "Pace: snappy energetic TikTok-sitcom delivery ~10% faster than natural; "
     "rapid brisk enthusiastic speech; tight short beats; mouths lip-sync every spoken word; "
-    "no long pauses; listeners keep reacting."
+    "no long pauses; listeners keep reacting with subtle grounded motion."
 )
 
 
@@ -400,6 +462,76 @@ def _energize_stored_prompt(prompt: str) -> str:
         "at most one simple fixed prop (or none)",
         text,
     )
+    # Kill hand-only inserts / floating limbs on regenerate of stored prompts.
+    text = re.sub(
+        r"(?i)\[Fast arc around \w+(?:'s)? expanding hands\.\]",
+        "[Medium upper-body push on the speaker; arms attached.]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)Brisk tilt from \w+(?:'s)? hands to ([^.]+)\.",
+        r"Brisk tilt from medium upper-body on the player to \1.",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\bfloats? (?:her|his|their) hands?(?:\s+\w+){0,2}\b",
+        "gestures lightly with both hands attached",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\[Quick pan following the spin\.\]",
+        "[Quick pan across medium upper-body framing.]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\bChris's twitching shoulders\b",
+        "Chris's upper body in medium framing",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\b(?:Gary's|his|her|their) hands accordion outward\b",
+        "opens both arms in a small attached flourish",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\bopens? (?:his|her|their) hands in a small flourish\b",
+        "makes a small attached-arm flourish",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\bhands opening wide\b",
+        "arms opening slightly while staying attached",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\bcrouch-spin\b",
+        "awkward seated dodge",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\blopsided spin\b",
+        "awkward seated twist",
+        text,
+    )
+    text = re.sub(
+        r"(?i)everyone keeps moving and reacting together — no freeze-frame turn-taking",
+        "subtle grounded overlapping reactions; every hand attached to arm+torso — no floating limbs",
+        text,
+    )
+    text = re.sub(
+        r"(?i)Hands mostly free with clear faces; body reactions carry the gag;",
+        "Clear faces; attached-arm gestures; body reactions carry the gag;",
+        text,
+    )
+    if not re.search(r"(?i)(?:no floating|orphan hand|attached to (?:a )?visible arm)", text):
+        text = re.sub(
+            r"(?i)(Locks:[^\n]+)",
+            r"\1 " + _ANATOMY_MOTION_LOCK,
+            text,
+            count=1,
+        )
+        if "Locks:" not in text and "Anatomy/motion:" not in text:
+            text = _ANATOMY_MOTION_LOCK + "\n" + text
     return text
 
 
@@ -420,9 +552,10 @@ def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VI
     cartoon_lock = (
         "Style lock: stylized 2D/3D cartoon only. No photoreal/live-action humans. "
         "Screens = matte charcoal / soft dim UI shapes only (never bright blank glow panels, never photos/footage). "
-        "Exactly 2 hands and exactly 2 eyes per character (one pupil each; Chloe never has four eyeballs); "
+        "Exactly 2 hands attached to arms+torso (never floating/orphan hands or hand-only mouse overlays) "
+        "and exactly 2 eyes per character (one pupil each; Chloe never has four eyeballs); "
         "no extra limbs; no pupils drawn on glasses lenses; mouths lip-sync spoken words; "
-        "minimal props (0–1 fixed background prop).\n"
+        "minimal props (0–1 fixed background prop); medium upper-body framing; grounded motion.\n"
     )
     has_set = (
         "simple flat cartoon background" in lower
@@ -453,6 +586,9 @@ def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VI
         "exactly 2 hands" in lower
         or "exactly two hands" in lower
         or "2 hands per character" in lower
+        or "hands attached" in lower
+        or "no floating" in lower
+        or "orphan hand" in lower
     )
 
     def _fit_keep_dialogue(body: str) -> str:
@@ -488,7 +624,8 @@ def apply_simplicity_lock(prompt: str, *, scene_id: int = 1, max_chars: int = VI
         f"{cartoon_lock}"
         "Wardrobe: exact reference outfits only. No jackets, shrugs, coats, or new clothes.\n"
         "Composition: characters clear in foreground; avoid complicated props; nothing covers faces/torsos.\n"
-        "Motion: continuous overlapping action — listeners react while someone speaks; no freeze-frame turn-taking.\n"
+        "Motion: subtle grounded overlapping reactions — listeners react while someone speaks; "
+        "arms attached; no floating hands or spin gags.\n"
         f"{_PACE_FAST_LINE}\n"
         f"{continuity}\n\n"
     )
@@ -1084,7 +1221,8 @@ def build_scene_prompt(
     style_line = (
         "Stylized 2D/3D cel-shaded cartoon only; never photoreal/live-action. "
         "CRASH OUT 9:16. Matte charcoal / soft dim screens (never bright full-panel glow); "
-        "2 hands; exactly 2 eyes/1 pupil each (Chloe never four eyes); "
+        "2 hands attached to arms+torso (no floating/orphan hands); "
+        "exactly 2 eyes/1 pupil each (Chloe never four eyes); "
         "lip-sync every spoken word; minimal props; no on-screen text."
     )
 
@@ -1186,10 +1324,13 @@ def build_scene_prompt(
         else ""
     )
     locks_line = (
-        "Locks: cartoon refs; matte/dim screens (no bright blank glow); 2 hands; "
+        "Locks: cartoon refs; matte/dim screens (no bright blank glow); "
+        "2 hands attached to visible arms+torso (never floating/orphan hands or hand-only "
+        "mouse/controller overlays); "
         f"exactly 2 eyes/1 pupil each;{chloe_eye_bit} mouths lip-sync every spoken word; "
         "no on-screen text; minimal props (0–1 fixed background prop, no juggling/stacking); "
-        "props never cover faces/torsos; overlapping continuous motion (no turn-taking freezes)."
+        "props never cover faces/torsos; medium upper-body framing; "
+        "subtle grounded overlapping reactions (no twitchy thrash or spin gags)."
     )
     pace_line = _PACE_FAST_LINE
 
@@ -1221,20 +1362,27 @@ def build_scene_prompt(
             sections.append("Dialogue:\n" + "\n".join(d_lines))
         if action_txt:
             action_clean = _sanitize_screen_action(action_txt)
-            if "overlap" not in action_clean.lower() and "react" not in action_clean.lower():
+            action_clean = _ground_anatomy_and_motion(action_clean, kind="action")
+            if "react" not in action_clean.lower() and "ground" not in action_clean.lower():
                 action_clean = (
                     action_clean.rstrip(".")
-                    + "; everyone keeps moving and reacting together — no freeze-frame turn-taking."
+                    + "; subtle grounded overlapping reactions; every hand attached to arm+torso."
                 )
             if _COMPLICATED_PROP_RE.search(action_clean):
                 action_clean = (
-                    "Hands mostly free with clear faces; body reactions carry the gag; "
-                    "at most one simple fixed prop — no juggling, stacking, or flying objects."
+                    "Clear faces; attached-arm gestures; body reactions carry the gag; "
+                    "at most one simple fixed prop — no juggling, stacking, floating hands, "
+                    "or tumbler overlays."
                 )
             elif "prop" in action_clean.lower() and "face" not in action_clean.lower():
                 action_clean = (
                     action_clean.rstrip(".")
                     + "; keep any prop clear of faces/torsos; prefer fewer props."
+                )
+            if "floating" not in action_clean.lower() and "attached" not in action_clean.lower():
+                action_clean = (
+                    action_clean.rstrip(".")
+                    + "; no floating/orphan hands."
                 )
             if chloe_in_cast and "two eyes" not in action_clean.lower():
                 action_clean = (
@@ -1244,6 +1392,7 @@ def build_scene_prompt(
             sections.append(f"Action: {action_clean}")
         cam_part = camera_txt or "Brisk push-in, 9:16, same locked set."
         cam_part = re.sub(r"(?i)\bslow\s+(push-?in|pan|dolly|track)\b", r"brisk \1", cam_part)
+        cam_part = _ground_anatomy_and_motion(cam_part, kind="camera")
         if not any(
             v in cam_part.lower()
             for v in ("push", "pan", "tilt", "dolly", "track", "orbit", "whip", "crane", "move")
@@ -1369,7 +1518,7 @@ def estimate_prompt_tokens(text: str) -> int:
     if not raw:
         return 0
     try:
-        import tiktoken
+        import tiktoken  # type: ignore
 
         enc = tiktoken.get_encoding("cl100k_base")
         return len(enc.encode(raw))

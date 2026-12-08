@@ -48,14 +48,15 @@ CRITICAL RULES FOR "possible_storyline" VERSATILITY:
   * IN-TRANSIT & INFRASTRUCTURE: Stalled in a Cybertruck charging queue, TSA security line status clash, Family road-trip EV battery range anxiety, Urgent Care waiting room triage dispute.
   * DOMESTIC BEYOND THE KITCHEN: Cul-de-sac property-line dispute with neighbor's robot lawnmower, Open House walkthrough where Linda pretends to buy, Attic prepper stash crisis, Backyard BBQ smoking out the neighbor's wedding.
 - possible_storyline MUST be 3-5 vivid sentences covering setting, inciting conflict, character collision, and crash-out climax.
-- merch_punchline MUST be identical to episode_name (hoodie-ready episode title).
+- episode_name MUST be a short hoodie-printable punchline: 2–6 words, ≤48 characters. No sentences, no commas-as-clauses, no plot summaries.
+- merch_punchline MUST be identical to episode_name (same short hoodie title).
 
 Return ONLY valid JSON matching this exact structure:
 {
   "pitches": [
     {
       "cluster_id": "...",
-      "episode_name": "punchy episode title that also works as hoodie merch",
+      "episode_name": "2-6 word hoodie punchline (≤48 chars)",
       "merch_punchline": "MUST equal episode_name exactly",
       "episode_potential": "1-2 sentences on why this episode can pop / viral + satire upside",
       "character_involvement": "how Gary, Linda, Chris, and Chloe specifically collide in this episode",
@@ -256,7 +257,8 @@ def score_clusters_with_llm(
             "SELECTED-TOPIC Create Pitch handoff for CRASH OUT.\n"
             f"Return EXACTLY {len(clusters)} pitch object(s) in pitches[] — one per cluster below.\n"
             f"Required cluster_id value(s): {cluster_ids}\n"
-            "Each pitch MUST include: episode_name, merch_punchline (= episode_name), "
+            "Each pitch MUST include: episode_name (2–6 words, ≤48 chars, hoodie-ready), "
+            "merch_punchline (= episode_name exactly), "
             "episode_potential, character_involvement, possible_storyline, comedy_angle.\n"
             "NEVER return {\"pitches\": []}. If unsure, still invent a strong possible_storyline.\n"
             "Use ai_summary / agent_take when provided as editorial context.\n"
