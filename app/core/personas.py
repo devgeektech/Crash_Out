@@ -13,9 +13,9 @@ VIDU_PROMPT_TARGET_CHARS = 1980
 # Optional token aliases for config/env compatibility — scene prompts stay char-budgeted.
 VIDU_PROMPT_MAX_TOKENS = 500
 VIDU_PROMPT_TARGET_TOKENS = 480
-# Agent 1 OpenAI scriptwriter instruction budget (system + user), in tokens — not chars.
-SCRIPTWRITER_PROMPT_MAX_TOKENS = 2400
-SCRIPTWRITER_PROMPT_TARGET_TOKENS = 2300
+# Agent 1 OpenAI scriptwriter SYSTEM prompt budget (tokens) — user pitch message is separate.
+SCRIPTWRITER_PROMPT_MAX_TOKENS = 2600
+SCRIPTWRITER_PROMPT_TARGET_TOKENS = 2500
 # ~10s Vidu clips (API duration 3–16). Five clips → ~55s master after FFmpeg merge.
 # Vidu reference2video allows max 3 audio refs per request — keep ≤3 speakers per clip.
 SCENE_DURATION_SEC = 11

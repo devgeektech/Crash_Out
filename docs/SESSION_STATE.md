@@ -7,6 +7,14 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Agent 1 EVAL QUALITY (15 episode parameters)
+
+- Added additive `EVAL QUALITY` + `APPLY WHILE WRITING` craft block covering all 15 Complete Episode Evaluation Parameters (topic relevance → merchandise potential).
+- Vidu LOOK/PACE, FIELD BUDGET, cast rules, and JSON schema unchanged — evaluation guidance only.
+- System-prompt budget retargeted to **2500–2600 tokens (system-only)**; fitter no longer reserves user headroom against that cap.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`, `app/config.py`
+
 ### 2026-12-08 — Floating hand / unnatural motion Vidu lock (EP #17)
 
 - `ep_1796649991` (*I Know Your Build*) showed orphan hand overlays on mouse/tumbler plus twitchy body motion.

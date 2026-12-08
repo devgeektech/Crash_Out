@@ -43,7 +43,7 @@ class PlatformCredentials(BaseModel):
     vidu_prompt_max_chars: int = int(
         os.getenv("VIDU_PROMPT_MAX_CHARS", str(VIDU_PROMPT_MAX_CHARS))
     )
-    # Agent 1 scriptwriter OpenAI instruction budget (system+user), in tokens.
+    # Agent 1 scriptwriter SYSTEM prompt budget (tokens); user pitch message is separate.
     scriptwriter_prompt_max_tokens: int = int(
         os.getenv("SCRIPTWRITER_PROMPT_MAX_TOKENS", str(SCRIPTWRITER_PROMPT_MAX_TOKENS))
     )

@@ -3,7 +3,7 @@ Agent 1: Scriptwriter Agent.
 Transforms approved Gate 1 concept/pitch into a 5-scene (~55s) episodic script
 with active character roster, embedding the dynamic merch hook naturally across scenes
 and synthesizing Vidu Q4 multi-character prompts (≤1980 target / 2000 hard chars per scene).
-Scriptwriter OpenAI instructions stay within ~2300–2400 tokens (system+user).
+Scriptwriter OpenAI SYSTEM prompt stays within ~2500–2600 tokens (user pitch message separate).
 
 Each clip is ~10–11s so Vidu reference2video can attach up to 3 character voice samples.
 Zero static catalog fallbacks. Automated 3-attempt retry loop with Agent M incident logging.
@@ -43,9 +43,9 @@ logger = logging.getLogger(__name__)
 _TARGET_TOTAL_MIN = 50
 _TARGET_TOTAL_MAX = 58
 _DEFAULT_CLIP_SEC = SCENE_DURATION_SEC  # 11
-# Agent 1 OpenAI instruction budget (system + user), tokens — not characters.
-_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 2400
-_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2300
+# Agent 1 OpenAI SYSTEM prompt budget (tokens); user pitch message is separate.
+_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 2600
+_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2500
 # Per-scene Vidu prompt stays character-budgeted.
 _SCENE_PROMPT_MAX_CHARS = VIDU_PROMPT_MAX_CHARS  # 2000 hard
 _SCENE_PROMPT_TARGET_CHARS = 1980
@@ -156,8 +156,9 @@ def build_scriptwriter_system_prompt(
     roster_detail_budget: int = 140,
 ) -> Tuple[str, List[str]]:
     """
-    Compact system prompt for Agent 1 (fits ~2300–2400 token budget with user message).
+    Agent 1 system prompt (~2500–2600 tokens target, system-only).
     Synced to Character Library; enforces full-cast presence and bans named one-off extras.
+    EVAL QUALITY is additive craft guidance — does not change Vidu JSON / field budgets.
     """
     from app.studio.characters import list_characters
 
@@ -199,6 +200,35 @@ MERCH: `merch_punchline_trigger` MUST copy the user MERCH HOOK verbatim (hoodie 
 
 FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
 
+EVAL QUALITY (craft the episode to score high on all 15; do NOT print these labels in JSON / Vidu fields / dialogue):
+1. Topic Relevance — Scene 1 must open on the pitch's everyday trigger from current events / youth conversation / suburban pressure in the user pitch. Keep later jokes tethered to that same live topic (sources, youth take, headline). Do not swap in a generic family spat that could belong to any week.
+2. Target Audience Resonance — Write for Crash Out's audience: Gen Z + millennial suburban status anxiety, meme-fluent sarcasm, parent panic, monetized family drama. Jokes should feel like something they'd send in a group chat — specific frustrations, soft-power flexes, algorithm / HOA / wellness / tech absurdity — never dated stand-up or lecture-y PSA tone.
+3. Generational Connection — Make the comedy engine a real generation clash: Gary/Linda worldview vs Chris/Chloe internet-native logic (or sibling rivalry). Each side should feel subjectively "right" for a beat so the collision is funny. Avoid one generation as pure punchline dummy.
+4. Comedy Potential — Every scene needs a clear gag opportunity (verbal twist, body/face reaction, status flip, or visual sitcom beat). Prefer plantable bits that can top later. Thin talky scenes with no comic angle fail this parameter.
+5. Pitch Fidelity — Stay faithful to approved HEADLINE, ANGLE/STORYLINE, CHARACTER INVOLVEMENT, COMEDY ANGLE, POTENTIAL, and MERCH HOOK. Keep the pitch's key events / roles / intended payoff. Do not invent a parallel plot, rename the conflict, or ignore who the pitch says drives which beat.
+6. Story Progression — S1→S5 is cause-and-effect: each scene changes the situation (new pressure, reveal, mistake, or public stakes). No reset-to-zero, no filler reaction-only scenes, no repeating the same argument with new wording.
+7. Character Contribution — Every roster character must meaningfully affect the storyline (raises stakes, reframes the conflict, forces a choice, or delivers a plot-moving reveal) — not only drop an isolated joke then vanish. Silent presence still reacts in scene_action when not speaking.
+8. Character Consistency — Gary: soft therapist → grievance-rally suburban dad panic. Linda: faux-zen wellness / optics control that cracks. Chris: flat techno-doomer / first-principles shrug. Chloe: sugary momager / content monetizer. Motives and reactions must match those identities across all five scenes.
+9. Dialogue Quality — Lines must sound spoken aloud: distinctive voice per speaker, brisk rhythm, specific word choice. No interchangeable generic quips that any character could say. Keep within word budgets; prefer sharp concrete images over abstract commentary.
+10. Dialogue-to-Story Progression — Each spoken line should escalate conflict, deepen the joke engine, reveal information, or push toward the climax. Cut "just reacting" filler dialogue that does not change power, stakes, or understanding.
+11. Humour Development — Build jokes across scenes: plant → callback → topper. Let earlier lines set up later twists. Avoid a string of disconnected one-liners that never compound. Scene 3–5 should feel funnier because of what Scenes 1–2 established.
+12. Escalation — Absurdity, social stakes, and character intensity rise scene-to-scene. S1 small trigger → S2 pressure → S3/S4 crack/reversal → S5 peak consequence. Do not peak early then coast; do not stay flat.
+13. Meaningful Climax — The S4/S5 consequence must feel earned by earlier plants (props, claims, polls, petitions, bots, votes, etc. set up before payoff). Random twist endings fail this parameter.
+14. Climax & Punchline Strength — End on a satisfying, memorable comedic payoff. The exact MERCH HOOK lands as the joke twist in Scene 5 (key word by Scene 3; plant in S1–4). The final beat should be the episode's sharpest laugh, not a soft fade-out.
+15. Merchandise Potential — The MERCH HOOK phrase must remain short, distinctive, hoodie-printable, and story-earned. Copy it verbatim into merch_punchline_trigger and into the Scene 5 joke line. Never rewrite it into a long plot summary.
+
+APPLY WHILE WRITING (checklist — still output the same JSON shape; do not invent extra keys):
+- Before Scene 1: restate privately the pitch trigger, generational clash, and exact MERCH HOOK; Scene 1 must prove Topic Relevance + Audience Resonance immediately.
+- Scene 1 (Hook): everyday trigger on-pitch; plant a word/image/claim that pays off later; establish whose worldview starts "winning".
+- Scene 2 (Escalation): raise social/status stakes; another cast member meaningfully redirects the conflict (Character Contribution); top Scene 1's joke rather than repeating it.
+- Scene 3 (Crack or Reversal): speak the merch key-word; deepen Humour Development with a callback; keep Dialogue-to-Story Progression — lines change power or information.
+- Scene 4 (Crack or Reversal, opposite of S3): escalate absurdity/public exposure; prepare the earned consequence; no new unrelated subplot.
+- Scene 5 (Climax + hook): Meaningful Climax + strongest punchline; deliver exact MERCH HOOK as the joke twist; leave a hoodie-ready Merchandise Potential beat.
+- Across all scenes: Pitch Fidelity over novelty; Character Consistency in every voice_tag/action; Escalation curve never flattens; jokes compound (Humour Development) instead of resetting.
+- Self-check before return: would a reviewer score ≥8 on all 15 EVAL parameters? If any would fail, revise that beat inside the same 5-scene / field-budget constraints — do not add scenes, props, or named extras.
+- Common fails to avoid: off-topic Scene 1 (Topic Relevance); parents-only or kids-only comedy with no clash (Generational Connection); characters as joke vending machines (Character Contribution); climax that ignores earlier plants (Meaningful Climax); merch line rewritten as a long plot summary (Merchandise Potential); flat S3–S5 after a strong open (Escalation / Humour Development).
+- Priority if tradeoffs arise: Pitch Fidelity + Character Consistency + Escalation + exact MERCH HOOK landing beat the urge to add clever but off-pitch digressions. Keep Vidu LOOK/PACE and FIELD BUDGET strictly unchanged while optimizing hard for EVAL QUALITY in the finished script.
+
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}): set_lock 220-320; scene_action≤120; camera≤90; sfx≤80; per-line camera≤70 action≤80 voice_tag≤48 sfx≤40. 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx.
 
 Return ONLY JSON:
@@ -220,11 +250,10 @@ class Agent1Scriptwriter:
         target_tokens: int,
     ) -> Tuple[str, List[str]]:
         """
-        Build system prompt and shrink roster detail until system+typical user headroom
-        fits under max_tokens (reserve ~700 tokens for the pitch user message).
+        Build system prompt and shrink roster detail only if SYSTEM tokens exceed max_tokens.
+        Target band is ~2500–2600 system-only (user pitch message is separate).
         """
-        reserve_for_user = 700
-        system_budget = max(900, int(max_tokens) - reserve_for_user)
+        system_budget = max(900, int(max_tokens))
         detail_budgets = (140, 100, 72, 48, 32)
         prompt = ""
         valid_ids: List[str] = []
@@ -234,10 +263,11 @@ class Agent1Scriptwriter:
             )
             toks = _estimate_tokens(prompt)
             if toks <= system_budget:
-                if toks > target_tokens - reserve_for_user:
+                if toks < int(target_tokens) - 200 or toks > int(target_tokens):
                     logger.info(
-                        "Agent 1 system prompt tokens=%d (budget=%d, roster_detail=%d)",
+                        "Agent 1 system prompt tokens=%d (target=%d max=%d, roster_detail=%d)",
                         toks,
+                        target_tokens,
                         system_budget,
                         budget,
                     )
@@ -666,22 +696,25 @@ class Agent1Scriptwriter:
                     f"{_clean_roster_field(last_error, max_len=400)}\n"
                 )
 
-            combined_tokens = _estimate_tokens(system_prompt) + _estimate_tokens(user_prompt)
-            if combined_tokens > max_tokens:
-                # Last-resort shrink of pitch fields already applied; log and continue.
+            system_tokens = _estimate_tokens(system_prompt)
+            user_tokens = _estimate_tokens(user_prompt)
+            combined_tokens = system_tokens + user_tokens
+            if system_tokens > max_tokens:
                 logger.warning(
-                    "Agent 1 prompt still over token budget · tokens=%d max=%d",
-                    combined_tokens,
+                    "Agent 1 SYSTEM prompt over budget · system=%d max=%d (user=%d total=%d)",
+                    system_tokens,
                     max_tokens,
+                    user_tokens,
+                    combined_tokens,
                 )
             else:
                 logger.info(
-                    "Agent 1 prompt tokens · system=%d user=%d total=%d (target≤%d max=%d)",
-                    _estimate_tokens(system_prompt),
-                    _estimate_tokens(user_prompt),
-                    combined_tokens,
+                    "Agent 1 prompt tokens · system=%d (target %d–%d) user=%d total=%d",
+                    system_tokens,
                     target_tokens,
                     max_tokens,
+                    user_tokens,
+                    combined_tokens,
                 )
 
             payload: Dict[str, Any] = {
