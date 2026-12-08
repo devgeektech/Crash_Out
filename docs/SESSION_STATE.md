@@ -7,6 +7,12 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Animation stage heading uses episode name
+
+- Replaced the static “Video Clips” section title on Animation & Rendering with the pitch name only (strips `EP_YYYY-Mon-DD [(N)] -` via `pitch_name_only`).
+
+Files: `app/templates/partials/stages/stage_3.html`, `app/studio/naming.py`, `app/ui.py`
+
 ### 2026-12-08 — Credit-safe clip recovery (no wasted Vidu tokens)
 
 - Missing clips after caption replace / disk race no longer trigger a fresh ~99-credit `reference2video` create by default.

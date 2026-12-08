@@ -274,11 +274,14 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     return count
 
 
+from app.studio.naming import pitch_name_only as _pitch_name_only
+
 templates.env.globals["static_cache_bust"] = _static_cache_bust
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
 templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
+templates.env.globals["pitch_name_only"] = _pitch_name_only
 
 router = APIRouter(tags=["ui"])
 
