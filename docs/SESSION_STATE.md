@@ -7,6 +7,15 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-08 — Credit-safe clip recovery (no wasted Vidu tokens)
+
+- Missing clips after caption replace / disk race no longer trigger a fresh ~99-credit `reference2video` create by default.
+- Order of operations: restore `scene_N.mp4.pre_captions.bak` → resume prior `vidu_task_id` download/poll → only then create a new Vidu task.
+- Worker refuses to mark a job `completed` without a verified on-disk MP4; post-caption loss restores bak or auto-resumes the same task id.
+- Generate Video / per-scene generate / job enqueue prefer resume when the clip is missing; intentional re-render still spends credits when a playable clip already exists.
+
+Files: `app/studio/worker.py`, `app/ui.py`
+
 ### 2026-12-07 — Scene 3 missing after caption replace (I Know Your Build)
 
 - EP #17 scene 3 rendered, then kinetic-caption replace left only `scene_3.mp4.pre_captions.bak` (final MP4 gone) so the UI showed “not rendered”.

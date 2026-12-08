@@ -3912,13 +3912,33 @@ def ui_generate_script_scene_clip(
 
     try:
         # Unlock A2 before queueing so stepper / stage clamp both allow Video.
+        from app.studio.worker import existing_scene_clip_path
+
         _unlock_video_stage(ep)
         state_manager.save_episode(ep.id)
-        job = enqueue_background(ep, scene_id)
-        orchestrator.log(
-            ep.id,
-            f"Queued Scene {scene_id} from Scriptwriter · job={job.get('id')}",
+        has_clip = bool(existing_scene_clip_path(ep, scene_id))
+        job = enqueue_background(
+            ep,
+            scene_id,
+            prefer_resume=not has_clip,
+            force_new_vidu=has_clip,
         )
+        if job.get("recovered_from_backup"):
+            orchestrator.log(
+                ep.id,
+                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+            )
+        elif job.get("resume_task_id") and not has_clip:
+            orchestrator.log(
+                ep.id,
+                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"(no new create credits)",
+            )
+        else:
+            orchestrator.log(
+                ep.id,
+                f"Queued Scene {scene_id} from Scriptwriter · job={job.get('id')}",
+            )
         state_manager.save()
     except ValueError as exc:
         return render(
@@ -4633,7 +4653,7 @@ def ui_generate_all_scenes(request: Request):
 @router.post("/ui/video/generate-scene/{scene_id}", response_class=HTMLResponse)
 def ui_generate_scene(request: Request, scene_id: int):
     """Queue one clip and swap only that card — other players keep playing."""
-    from app.studio.worker import enqueue_background
+    from app.studio.worker import enqueue_background, existing_scene_clip_path
 
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -4641,11 +4661,31 @@ def ui_generate_scene(request: Request, scene_id: int):
     try:
         _unlock_video_stage(ep)
         state_manager.save_episode(ep.id)
-        job = enqueue_background(ep, scene_id)
-        orchestrator.log(
-            ep.id,
-            f"Queued Scene {scene_id} regenerate · job={job.get('id')}",
+        # If the clip is already on disk, this is an intentional paid re-render.
+        # If missing (bak / lost file), resume/recover first — do not burn Vidu credits.
+        has_clip = bool(existing_scene_clip_path(ep, scene_id))
+        job = enqueue_background(
+            ep,
+            scene_id,
+            prefer_resume=not has_clip,
+            force_new_vidu=has_clip,
         )
+        if job.get("recovered_from_backup"):
+            orchestrator.log(
+                ep.id,
+                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+            )
+        elif job.get("resume_task_id") and not has_clip:
+            orchestrator.log(
+                ep.id,
+                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"(no new create credits)",
+            )
+        else:
+            orchestrator.log(
+                ep.id,
+                f"Queued Scene {scene_id} regenerate · job={job.get('id')}",
+            )
         state_manager.save()
     except ValueError as exc:
         return render(
@@ -5506,11 +5546,19 @@ def ui_clip_restore(request: Request, scene_id: int, version: int):
 
 @router.post("/ui/jobs/enqueue/{scene_id}", response_class=HTMLResponse)
 def ui_jobs_enqueue(request: Request, scene_id: int):
+    from app.studio.worker import existing_scene_clip_path
+
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
-        enqueue_background(ep, scene_id)
+        has_clip = bool(existing_scene_clip_path(ep, scene_id))
+        enqueue_background(
+            ep,
+            scene_id,
+            prefer_resume=not has_clip,
+            force_new_vidu=has_clip,
+        )
     except ValueError as exc:
         return render(request, "partials/htmx_workspace.html", viewing_stage=3, error=str(exc))
     return render(
