@@ -7,12 +7,26 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
-### 2026-12-08 — Scriptwriter system prompt + merch anticipation rule
+### 2026-12-08 — Scriptwriter: EPISODE GOALS + flexible frame + merch anticipation
 
-- Replaced Agent 1 system prompt with the full craft draft (safety/audit, cast, look/set/pace, four episode goals, flexible 5-scene frame, story rules, field budget, self-check, JSON shape).
-- User prompt MERCH HOOK instructions now end with: early key-word must build anticipation without revealing the complete punchline before Scene 5.
-- Raised `SCRIPTWRITER_PROMPT_*_TOKENS` (4800 target / 5200 max) so the fuller system prompt (~2950 tokens) fits with the pitch user message.
-- Kept mandatory full-cast presence + ≤3 speakers/clip production constraints inside CAST.
+- Replaced Agent 1 system prompt with the full craft draft: EPISODE GOALS (audience relevance / humor that builds / climax / merch punchline), flexible Crack+Reversal in Scenes 3–4, plant/payoff / callback / big-visual story rules, expanded self-check.
+- User prompt MERCH HOOK instructions end with: early key-word must build anticipation without revealing the complete punchline before Scene 5.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Hard revert: Engaging Vidu clips (+ later edits on those files)
+
+- Restored the four Engaging-session files to pre-change git baseline `b76be49~1` (`24c6823`): `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`.
+- Also restored `app/config.py` + `app/core/__init__.py` to the same baseline so imports stay valid (later token-budget constants removed with those files).
+- Removed: `_energize_stored_prompt`, matte charcoal / soft dim screen locks, overlapping-motion / snappy-energy prompt pushes. Screens return to blank cartoon glow/icons.
+- Side effect: later Dec 7–8 work that only lived on those files (1980 compact layout, fewer props / lip-sync / Chloe eyes, full-cast token budget, today’s full craft system prompt, etc.) is undone with them — it was not separately committed before `b76be49`.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/config.py`, `app/core/__init__.py`
+
+### 2026-12-08 — Scriptwriter system prompt + merch anticipation rule (SUPERSEDED by hard revert above)
+
+- Had replaced Agent 1 system prompt with the full craft draft and raised `SCRIPTWRITER_PROMPT_*_TOKENS`; merch anticipation line on user prompt / episode archive.
+- `agent_1_scriptwriter.py` + `personas.py` portions undone by the hard revert; `episode_text_archive.py` merch anticipation wording may still remain.
 
 Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`, `app/studio/episode_text_archive.py`
 

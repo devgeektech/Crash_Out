@@ -6,17 +6,8 @@ Behavior / relationships follow the CRASH OUT Personas specification.
 """
 from typing import Dict, Any, List
 
-# Hard limit for per-scene Vidu prompt text (chars — unchanged).
+# Hard limit for Vidu prompt text (user/platform constraint for this pipeline).
 VIDU_PROMPT_MAX_CHARS = 2000
-# Soft build target for scene prompts (chars). Leave headroom under the hard cap.
-VIDU_PROMPT_TARGET_CHARS = 1980
-# Optional token aliases for config/env compatibility — scene prompts stay char-budgeted.
-VIDU_PROMPT_MAX_TOKENS = 500
-VIDU_PROMPT_TARGET_TOKENS = 480
-# Agent 1 OpenAI scriptwriter instruction budget (system + user), in tokens — not chars.
-# Sized for the full craft system prompt + lean pitch user message.
-SCRIPTWRITER_PROMPT_MAX_TOKENS = 5200
-SCRIPTWRITER_PROMPT_TARGET_TOKENS = 4800
 # ~10s Vidu clips (API duration 3–16). Five clips → ~55s master after FFmpeg merge.
 # Vidu reference2video allows max 3 audio refs per request — keep ≤3 speakers per clip.
 SCENE_DURATION_SEC = 11
@@ -33,11 +24,8 @@ CARTOON_STYLE_LOCK = (
 
 STYLE_SHORT = (
     f"{CARTOON_STYLE_LOCK} "
-    "CRASH OUT 9:16 sitcom. No on-screen text. Device screens = matte charcoal / soft dim UI shapes "
-    "(never bright white/cyan full-panel glow, never photos/footage). "
-    "Exactly two hands and exactly two eyes per character (one pupil per eye — never four eyes/pupils; "
-    "Chloe never grows extra eyeballs). "
-    "Mouths lip-sync every spoken word; minimal props (0–1 fixed background prop, no juggling)."
+    "CRASH OUT 9:16 sitcom. No on-screen text. Screens = blank cartoon glow/icons only. "
+    "Exactly two hands and two eyes per character (one pupil per eye — never four pupils)."
 )
 
 
@@ -90,7 +78,7 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         ],
         "voice": {
             "tone": "Soft therapist voice that spikes into nasal high-volume Trumpian hyperbole.",
-            "speed": "1.25x",
+            "speed": "1.15x",
             "audio_tag": "[Gary, stressed suburban dad]:",
         },
         "catchphrases": [
@@ -134,7 +122,7 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         ],
         "voice": {
             "tone": "Breathy faux-zen that fractures into shrill status panic.",
-            "speed": "1.15x",
+            "speed": "1.05x",
             "audio_tag": "[Linda, breathy wellness panic]:",
         },
         "catchphrases": [
@@ -176,8 +164,8 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         ],
         "voice": {
             "tone": "Flat monotone teen drawl with zero emotional inflection.",
-            "speed": "1.25x",
-            "audio_tag": "[Chris, brisk deadpan monotone]:",
+            "speed": "0.9x",
+            "audio_tag": "[Chris, deadpan monotone]:",
         },
         "catchphrases": [
             "Statistically speaking, Gary, my chances of owning a house are zero.",
@@ -198,17 +186,15 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "archetype": "The Pre-Teen Momager / Digital Monetization Shark",
         "guru": "Kris Jenner / Kardashian Dynasty",
         "visual_short": (
-            "Chloe 11, brown pigtails with orange tips, mischievous smirk, exactly two eyes (never four), "
-            "color-block hoodie (purple/green/teal/pink), black joggers, rainbow charm Crocs; minimal props."
+            "Chloe 11, brown pigtails with orange tips, mischievous smirk, color-block hoodie "
+            "(purple/green/teal/pink), black joggers, rainbow charm Crocs, phone with glowing ring light."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
             "Chloe, brown middle-part pigtails with orange-pink tips, mischievous smirk. "
-            "STRICT FACE LOCK: exactly TWO eyeballs total — one left, one right — each with a single solid black pupil "
-            "(never three eyes, never four eyes, never double pupils, never mirrored eye pairs). No glasses. "
+            "Exactly two large eyes with one solid black pupil each (never double pupils / four pupils), no glasses. "
             "Color-block zip hoodie (purple/green/teal/pink/red), white tee, black joggers, rainbow Crocs with charms. "
-            "Optional one simple phone at chest height only when needed; screen is matte charcoal with soft dim UI "
-            "(never bright blank glow); keep phone clear of her face and eyes."
+            "Holds smartphone with circular glowing ring light; phone screen is blank cartoon glow only."
         ),
         "psychological_profile": (
             "Cutthroat 45-year-old talent-manager instincts in an 11-year-old body. Family meltdowns are raw IP "
@@ -216,15 +202,14 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         ),
         "trigger": "Shadowbans, bad lighting, clipped audio, interrupted livestreams.",
         "mannerisms": (
-            "Pause-finger to silence parents, occasional simple phone hold (never juggling props), "
-            "flips from sugary influencer to cold PR shark."
+            "Pause-finger to silence parents, repositions ring light, flips from sugary influencer to cold PR shark."
         ),
         "lexicon": [
             "Cooked", "Major L", "Brand safety", "Retention", "Monetize the breakdown", "Link in bio",
         ],
         "voice": {
             "tone": "Sugary influencer vocal fry flipping into corporate PR cadence.",
-            "speed": "1.25x",
+            "speed": "1.15x",
             "audio_tag": "[Chloe, influencer smirk]:",
         },
         "catchphrases": [
