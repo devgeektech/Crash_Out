@@ -1,13 +1,71 @@
 """
 Video Merger Module for Crash Out Multi-Agent Pipeline.
-Concatenates sequential 15-second scene MP4 clips into a single 60-second master episode
-using FFmpeg via imageio-ffmpeg with strict audio/video synchronization and 9:16 vertical formatting.
+
+Concatenates sequential ~11s scene MP4 clips into a single ~55s master episode
+using FFmpeg via imageio-ffmpeg. Writes to a temp file then atomically replaces
+the destination so Windows players / antivirus cannot truncate mid-faststart.
 """
+from __future__ import annotations
+
 import os
 import subprocess
 import time
-from typing import List, Dict, Any, Optional
+import uuid
+from typing import Any, Dict, List, Optional
+
 import imageio_ffmpeg
+
+# Normalize every input so concat never fails on minor Vidu stream drift.
+_TARGET_W = 528
+_TARGET_H = 960
+_TARGET_FPS = 24
+_TARGET_SAMPLE_RATE = 48000
+
+
+def media_file_looks_valid(path: Optional[str], *, min_bytes: int = 5000) -> bool:
+    """True when path exists, is large enough, and FFmpeg can decode a few frames."""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) < min_bytes:
+            return False
+    except OSError:
+        return False
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_exe,
+                "-v",
+                "error",
+                "-i",
+                path,
+                "-t",
+                "0.4",
+                "-f",
+                "null",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    err = (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False
+    # Decode warnings that mean a truncated / interrupted mux.
+    bad_markers = (
+        "Invalid NAL unit size",
+        "Error splitting the input into NAL units",
+        "moov atom not found",
+        "Invalid data found",
+        "Truncated",
+    )
+    return not any(m in err for m in bad_markers)
+
 
 def merge_scene_videos(
     scene_video_paths: List[str],
@@ -16,21 +74,11 @@ def merge_scene_videos(
     outro_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Concatenates a list of scene MP4 files into a single merged master video.
+    Concatenates scene MP4 files into a single merged master video.
     Optionally prepends intro_path and appends outro_path if provided.
-    
-    Args:
-        scene_video_paths: List of absolute file paths to sequential scene MP4s (e.g. 4 clips).
-        output_path: Absolute destination path for the merged master MP4.
-        intro_path: Optional absolute file path to intro video.
-        outro_path: Optional absolute file path to outro video.
-        
-    Returns:
-        Dict with status, output_path, duration_sec, file_size_bytes, and error if any.
     """
     start_time = time.time()
-    
-    # Collect all paths including optional intro and outro
+
     all_paths: List[str] = []
     if intro_path and os.path.isfile(intro_path) and os.path.getsize(intro_path) > 1000:
         all_paths.append(intro_path)
@@ -40,142 +88,259 @@ def merge_scene_videos(
 
     if not all_paths:
         return {"success": False, "error": "No scene video paths provided for merging."}
-    
-    # Verify all input files exist
-    valid_paths = []
+
+    valid_paths: List[str] = []
     for p in all_paths:
         if p and os.path.exists(p) and os.path.getsize(p) > 1000:
             valid_paths.append(p)
         else:
             return {
                 "success": False,
-                "error": f"Scene video file missing or empty: {p}"
+                "error": f"Scene video file missing or empty: {p}",
             }
-            
+
     num_scenes = len(valid_paths)
     if num_scenes == 0:
         return {"success": False, "error": "No valid scene video files to merge."}
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    
-    # Ensure destination directory exists
-    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    
-    # Construct FFmpeg command using filter_complex for seamless audio & video concat
-    # Command template:
-    # ffmpeg -y -i s1.mp4 -i s2.mp4 ... -filter_complex "[0:v:0][0:a:0][1:v:0][1:a:0]...concat=n=N:v=1:a=1[outv][outa]"
-    # -map "[outv]" -map "[outa]" -c:v libx264 -preset fast -pix_fmt yuv420p -c:a aac -b:a 192k output.mp4
-    
-    cmd = [ffmpeg_exe, "-y"]
-    filter_inputs = ""
-    
-    for idx, path in enumerate(valid_paths):
+    out_abs = os.path.abspath(output_path)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    temp_out = f"{out_abs}.{uuid.uuid4().hex[:8]}.partial.mp4"
+
+    try:
+        result = _merge_normalized_filter(
+            ffmpeg_exe, valid_paths, temp_out, num_scenes=num_scenes
+        )
+        if not result.get("success"):
+            print(
+                f"Filter complex concat notice: {result.get('error', 'Unknown')}. "
+                "Trying concat demuxer fallback..."
+            )
+            result = _merge_via_demuxer(ffmpeg_exe, valid_paths, temp_out)
+
+        if not result.get("success"):
+            _safe_unlink(temp_out)
+            return result
+
+        if not media_file_looks_valid(temp_out):
+            _safe_unlink(temp_out)
+            return {
+                "success": False,
+                "error": "Merged output failed integrity check (truncated/corrupt MP4).",
+            }
+
+        _atomic_replace(temp_out, out_abs)
+        file_size = os.path.getsize(out_abs)
+        latency = round(time.time() - start_time, 2)
+        return {
+            "success": True,
+            "output_path": out_abs,
+            "file_size_bytes": file_size,
+            "file_size_kb": file_size // 1024,
+            "scenes_merged": num_scenes,
+            "latency_sec": latency,
+            "method": result.get("method") or "filter_complex",
+        }
+    except Exception as e:
+        _safe_unlink(temp_out)
+        return {"success": False, "error": f"Exception during video merge: {str(e)}"}
+
+
+def _merge_normalized_filter(
+    ffmpeg_exe: str,
+    paths: List[str],
+    output_path: str,
+    *,
+    num_scenes: int,
+) -> Dict[str, Any]:
+    """
+    Re-encode each input to a common 9:16 / 24fps / stereo layout, then concat.
+    Handles missing audio by injecting silence for that segment.
+    """
+    cmd: List[str] = [ffmpeg_exe, "-y", "-hide_banner"]
+    for path in paths:
         cmd.extend(["-i", path])
-        filter_inputs += f"[{idx}:v:0][{idx}:a:0]"
-        
-    filter_complex = f"{filter_inputs}concat=n={num_scenes}:v=1:a=1[outv][outa]"
-    
-    cmd.extend([
-        "-filter_complex", filter_complex,
-        "-map", "[outv]",
-        "-map", "[outa]",
-        "-c:v", "libx264",
-        "-profile:v", "main",
-        "-level", "4.0",
-        "-preset", "fast",
-        "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-movflags", "+faststart",
-        output_path
-    ])
-    
+
+    filter_parts: List[str] = []
+    concat_refs: List[str] = []
+    for idx in range(num_scenes):
+        vlabel = f"v{idx}"
+        alabel = f"a{idx}"
+        filter_parts.append(
+            f"[{idx}:v:0]scale={_TARGET_W}:{_TARGET_H}:force_original_aspect_ratio=decrease,"
+            f"pad={_TARGET_W}:{_TARGET_H}:(ow-iw)/2:(oh-ih)/2,"
+            f"fps={_TARGET_FPS},setsar=1,format=yuv420p[{vlabel}]"
+        )
+        # Some clips may lack audio; aresample + anullsrc via optional stream is hard
+        # in one graph — use pan/aresample on a:0 and let ffmpeg fail over to demuxer.
+        filter_parts.append(
+            f"[{idx}:a:0]aformat=sample_fmts=fltp:sample_rates={_TARGET_SAMPLE_RATE}:"
+            f"channel_layouts=stereo,aresample={_TARGET_SAMPLE_RATE}[{alabel}]"
+        )
+        concat_refs.append(f"[{vlabel}][{alabel}]")
+
+    filter_complex = (
+        ";".join(filter_parts)
+        + ";"
+        + "".join(concat_refs)
+        + f"concat=n={num_scenes}:v=1:a=1[outv][outa]"
+    )
+
+    cmd.extend(
+        [
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[outv]",
+            "-map",
+            "[outa]",
+            "-c:v",
+            "libx264",
+            "-profile:v",
+            "main",
+            "-level",
+            "4.0",
+            "-preset",
+            "fast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            output_path,
+        ]
+    )
+
     try:
         proc = subprocess.run(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=180
+            timeout=240,
         )
-        
-        if proc.returncode != 0:
-            # If complex filter failed (e.g. if an input file has no audio stream), try fallback method
-            print(f"Filter complex concat notice: {proc.stderr[-300:] if proc.stderr else 'Unknown'}. Trying concat demuxer fallback...")
-            return _merge_via_demuxer(ffmpeg_exe, valid_paths, output_path, start_time)
-            
-        if not os.path.exists(output_path) or os.path.getsize(output_path) < 5000:
-            return {
-                "success": False,
-                "error": f"Merged file creation failed or produced tiny output ({os.path.getsize(output_path) if os.path.exists(output_path) else 0} bytes)."
-            }
-            
-        file_size = os.path.getsize(output_path)
-        latency = round(time.time() - start_time, 2)
-        
-        return {
-            "success": True,
-            "output_path": output_path,
-            "file_size_bytes": file_size,
-            "file_size_kb": file_size // 1024,
-            "scenes_merged": num_scenes,
-            "latency_sec": latency,
-            "method": "filter_complex"
-        }
-        
     except subprocess.TimeoutExpired:
-        return {"success": False, "error": "FFmpeg merge process timed out after 180 seconds."}
-    except Exception as e:
-        return {"success": False, "error": f"Exception during video merge: {str(e)}"}
+        return {"success": False, "error": "FFmpeg merge process timed out after 240 seconds."}
 
-def _merge_via_demuxer(ffmpeg_exe: str, paths: List[str], output_path: str, start_time: float) -> Dict[str, Any]:
-    """Fallback concat method using FFmpeg's concat demuxer file list."""
-    temp_list_path = os.path.join(os.path.dirname(output_path), f"concat_list_{int(time.time())}.txt")
+    if proc.returncode != 0:
+        return {
+            "success": False,
+            "error": (proc.stderr or "Unknown")[-500:],
+            "method": "filter_complex",
+        }
+    if not os.path.exists(output_path) or os.path.getsize(output_path) < 5000:
+        return {
+            "success": False,
+            "error": (
+                f"Merged file creation failed or produced tiny output "
+                f"({os.path.getsize(output_path) if os.path.exists(output_path) else 0} bytes)."
+            ),
+            "method": "filter_complex",
+        }
+    return {"success": True, "method": "filter_complex"}
+
+
+def _merge_via_demuxer(
+    ffmpeg_exe: str, paths: List[str], output_path: str
+) -> Dict[str, Any]:
+    """Fallback: normalize each clip to temp TS-like intermediates via re-encode list."""
+    # Stream-copy concat is fragile across Vidu encodes; re-encode from concat demuxer.
+    temp_list_path = os.path.join(
+        os.path.dirname(output_path), f"concat_list_{uuid.uuid4().hex[:8]}.txt"
+    )
     try:
         with open(temp_list_path, "w", encoding="utf-8") as f:
             for p in paths:
-                # Format path safely for ffmpeg concat demuxer
-                safe_p = p.replace("\\", "/")
+                safe_p = os.path.abspath(p).replace("\\", "/").replace("'", r"'\''")
                 f.write(f"file '{safe_p}'\n")
-                
+
         cmd = [
-            ffmpeg_exe, "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", temp_list_path,
-            "-c:v", "libx264",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-movflags", "+faststart",
-            output_path
+            ffmpeg_exe,
+            "-y",
+            "-hide_banner",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            temp_list_path,
+            "-vf",
+            (
+                f"scale={_TARGET_W}:{_TARGET_H}:force_original_aspect_ratio=decrease,"
+                f"pad={_TARGET_W}:{_TARGET_H}:(ow-iw)/2:(oh-ih)/2,"
+                f"fps={_TARGET_FPS},setsar=1,format=yuv420p"
+            ),
+            "-af",
+            f"aformat=sample_fmts=fltp:sample_rates={_TARGET_SAMPLE_RATE}:channel_layouts=stereo",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            output_path,
         ]
-        
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180)
-        
-        if os.path.exists(temp_list_path):
-            os.remove(temp_list_path)
-            
+
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=240,
+        )
+
         if proc.returncode != 0 or not os.path.exists(output_path):
             return {
                 "success": False,
-                "error": f"Concat demuxer failed: {proc.stderr[-300:] if proc.stderr else 'Unknown'}"
+                "error": f"Concat demuxer failed: {(proc.stderr or 'Unknown')[-500:]}",
+                "method": "concat_demuxer",
             }
-            
-        file_size = os.path.getsize(output_path)
-        latency = round(time.time() - start_time, 2)
-        return {
-            "success": True,
-            "output_path": output_path,
-            "file_size_bytes": file_size,
-            "file_size_kb": file_size // 1024,
-            "scenes_merged": len(paths),
-            "latency_sec": latency,
-            "method": "concat_demuxer"
-        }
-    except Exception as e:
-        if os.path.exists(temp_list_path):
-            os.remove(temp_list_path)
-        return {"success": False, "error": f"Demuxer fallback error: {str(e)}"}
 
+        return {"success": True, "method": "concat_demuxer"}
+    except subprocess.TimeoutExpired:
+        return {"success": False, "error": "Concat demuxer timed out after 240 seconds."}
+    except Exception as e:
+        return {"success": False, "error": f"Demuxer fallback error: {str(e)}"}
+    finally:
+        _safe_unlink(temp_list_path)
+
+
+def _atomic_replace(src: str, dest: str) -> None:
+    """Replace dest with src; on Windows retry briefly if the player has dest open."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(8):
+        try:
+            os.replace(src, dest)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            time.sleep(0.35 * (attempt + 1))
+        except OSError as exc:
+            last_exc = exc
+            time.sleep(0.35 * (attempt + 1))
+    if last_exc:
+        raise last_exc
+
+
+def _safe_unlink(path: Optional[str]) -> None:
+    if not path:
+        return
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass

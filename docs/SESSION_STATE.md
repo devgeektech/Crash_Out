@@ -7,6 +7,659 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — Fix New Pitch button + parallel approve queue
+
+**Completed**
+- New Pitch shows whenever the topic has **≥1 approved** episode (not only when the latest shell is approved), so it no longer disappears after New Pitch creates a draft.
+- Approve Pitch always records Work History even if Agent 1 is already busy; extra scripts are **queued** and start when the current job finishes.
+- Sticky Agent 1 corner toast + New Pitch in parallel kept.
+
+Files: `app/ui.py`, `app/studio/script_job.py`, `app/templates/partials/stages/stage_0_research.html`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Sticky Agent 1 toast + New Pitch in parallel
+
+**Completed**
+- Corner toast “Agent 1 writing script for …” is sticky (`stickyKey: script`) until the job finishes; New Pitch / pitch-ready toasts no longer wipe it permanently (brief flash then restore).
+- Removed the regenerate/New Pitch block that refused work while a script job was running — pitch HITL can proceed in parallel with background Agent 1.
+
+Files: `app/static/js/ui.js`, `app/ui.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Multi-pitch history + New Pitch UX
+
+**Completed**
+- New Pitch shows once the latest episode for a signal is pitch-approved (including after script/video); hidden again while a fresh unapproved New Pitch draft is latest.
+- New Pitch after a prior approval **spawns a new episode** instead of wiping `ep.script` / videos; prior episodes stay in Work History.
+- Removed the “script approved — regenerate locked” hard block for New Pitch.
+- View Pitch modal: left/right arrows when ≥2 approved pitches share a `source_signal_id`; **View** opens that episode’s current Studio stage.
+- Confirm copy updated; approve-pitch binds to the signal’s latest episode.
+
+Files: `app/ui.py`, `app/templates/partials/research_pitch_modal.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — View Pitch: body-mounted modal + blur overlay
+
+**Completed**
+- View Pitch mounts `#research-pitch-modal-host` on `document.body` (not inside the research detail card) so the overlay covers the full studio with backdrop blur.
+- Stronger blurred dimmed backdrop; pitch card keeps sticky head/actions with body scroll only when needed.
+- New Pitch confirm uses the in-app dialog; New Pitch + View Pitch sit side by side.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`, `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-12-10 — Episode Pitch modal: no page/modal scroll
+
+**Completed**
+- Lock `html`/`body`/studio shells when the Episode Pitch modal is open so the background page scrollbar disappears.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-10 — Trend Research New Pitch (script pending Gate 2)
+
+**Completed**
+- On Trend Research detail, when a pitch is approved and a script exists but is **not** script-approved yet, show **New Pitch** beside **View Pitch**.
+- **New Pitch** regenerates the pitch from scratch, discards the pending script, and rolls the episode back to Gate 1 so Approve Pitch can run again.
+- Locked once script is approved / past Gate 2 (video+); blocked while a script job is still running.
+
+Files: `app/ui.py`, `app/templates/partials/stages/stage_0_research.html`, `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-10 — Stronger mid-storyline pitch fidelity (no Vidu structure/length change)
+
+**Completed**
+- Agent 1 EVAL #5 + APPLY WHILE WRITING now require S2–S4 spoken mid-STORYLINE nouns (kiosk/machine upgrade, voucher/chaos, non-entrant / refuse-prize payoff) by **swapping filler inside existing 3×7–10-word lines**.
+- User prompt rules reinforce the same; explicitly forbid adding lines or changing Vidu section order/char cap.
+- Vidu builder untouched: still fixed Style→Refs→Cast behavior→Lock→Dialogue→Camera→SFX ≤2000.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Fixed Vidu prompt structure (always ≤2000, no omit ladder)
+
+**Completed**
+- Every scene Vidu prompt now uses the **same fixed 7 sections**: Style → Refs → Cast behavior → Lock → Dialogue → Camera → SFX.
+- Removed the per-scene omit/restructure ladder (no dropping Cast behavior / SFX / turn cameras differently per clip).
+- No mid-string truncation; oversized set bibles drop trailing **whole clauses**; oversized AI cast_behavior falls back to lean Library vibe/tone seeds.
+- Compact defaults: shorter style/frame/camera/pace; set_lock soft band 180–240; cast_behavior lean seeds.
+- Validated on `Good Deed Bad Title`: all 5 scenes 1860–1920 chars, identical section order, no `…`.
+
+Files: `app/core/prompts.py`, `app/studio/characters.py`, `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Remove mid-string truncation from Vidu prompts + debug
+
+**Completed**
+- Removed hard `[:N]` / `"…"` cuts on Vidu prompts and related debug/history paths.
+- `ViduEngine.build_scene_prompt` / `build_vidu_prompt` no longer slice to max chars; over-budget handled only by whole-section omit upstream.
+- Prop / Pace / Camera sanitizers keep full clauses (no soft char slices).
+- Clip history stores full prompt; job metadata uses `prompt_full` (not a 280-char preview).
+- Roster field cleaner omits or takes a whole first clause — never appends `"…"`.
+- Visible gesture resolver uses short map or full clause — never `raw[:110]`.
+
+Files: `app/engines/vidu_engine.py`, `app/core/prompts.py`, `app/studio/generation.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Cast behavior NON-VISUAL only + system prompt 3000
+
+**Completed**
+- `Cast behavior` is now comedy vibe + how they talk (Library style/tone/pacing) only — no nods/hands/palms/smiles/phone gestures (those stay in `dialogue[].action` / `scene_action`).
+- Library builder (`vidu_behavior_brief` / `build_cast_behavior_line`) + AI sanitizer (`strip_visual_gesture_language`) enforce the split; visual-only AI lines fall back to Library non-visual craft.
+- Agent 1 system prompt budget raised to **2900–3000** tokens; EVAL QUALITY compacted so the prompt fits.
+- Regenerated + validated `Good Deed Bad Title`: 0 FAIL / 1 soft WARN (`set_lock` 324 vs 320 soft cap); all scene prompts ≤2000; cast_behavior non-visual in JSON + rebuilt prompts.
+
+Files: `app/studio/characters.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`
+
+### 2026-12-10 — AI cast_behavior (Library-grounded) + white kinetic captions
+
+**Completed**
+- Agent 1 JSON per scene now emits `cast_behavior` (speakers only, ≤220 chars) that must follow Character Library gesture + tone/pacing SoT from the roster prompt.
+- `resolve_cast_behavior` prefers AI when it names the clip cast and stays budget-safe; otherwise falls back to `build_cast_behavior_line` (Library). Outfit/prop bait stripped; oversize AI rejected (no mid-string `…`).
+- Vidu prompt hard cap remains **2000**; Cast behavior still in the omit ladder (`behavior_gesture` → `behavior`).
+- Kinetic captions: fill color fixed to white for every speaker (`_CAPTION_COLOR_WHITE`).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/media/captions.py`
+
+### 2026-12-10 — AI owns Prop / Pace / Camera footer (simple props, ≤2000)
+
+**Completed**
+- Agent 1 JSON per scene now emits `prop_lock`, `pace`, `camera_footer` (AI-authored Lock + Camera sections).
+- Simple-prop rule: ≤1 fixed bg prop / empty hands; complicated juggling/tumblers/ring-lights stripped or replaced with safe fallback.
+- `build_scene_prompt` prefers AI fields; falls back only when missing/unsafe. Hard cap remains **2000** (`assert_prompt_budget` / omit loop).
+- Re-run Scriptwriter to populate new fields on episodes.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`
+
+### 2026-12-10 — Natural script cameras (no Medium upper-body stamp)
+
+**Completed**
+- Agent 1 LOOK: removed hard `Medium upper-body framing` default; require varied beat-driven `camera_cue` (wide / two-shot / OTS / doorway / push-in); ban stamping the same framing on every line.
+- Sanitizer fallbacks no longer rewrite risky cameras to Medium upper-body — use “Hold on the speaker with set visible…”.
+- Dropped “prefer/medium upper-body” from `STYLE_SHORT`, simplicity Style lock, anatomy lock, and Vidu guardrail template.
+- Existing episodes keep old cues until Scriptwriter re-run / prompt rebuild.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`
+
+### 2026-12-10 — Height ref UI + root image cleanup
+
+**Completed**
+- Moved root portraits → `characters/sources/{gary,linda,chris,chloe}.png`; height chart → `assets/height-ref.png` (+ lean `.vidu.jpg`). Root PNGs cleared.
+- Mounted `/assets` (public) for height-chart preview.
+- Characters Library: height chart icon beside **Cast Roster** opens a modal (preview + Replace). `POST /ui/characters/height-ref`.
+- `save_height_ref_image` / `height_ref_status` in `character_media.py`.
+
+Files: `app/paths.py`, `app/studio/character_media.py`, `app/main.py`, `app/auth/middleware.py`, `app/ui.py`, `app/templates/characters.html`, `app/static/css/app.css`, `characters/sources/`, `assets/height-ref*`
+
+### 2026-12-10 — Quieter Vidu credits DNS / network failures
+
+**Completed**
+- Detect DNS/`getaddrinfo` failures for `api.vidu.com`; fail fast (no retry storm).
+- Credits/network warnings log a one-line friendly message instead of full stack traces.
+- `get_account_credits` returns `format_vidu_network_error(...)`; sidebar poll uses 2 attempts max.
+
+Files: `app/engines/vidu_engine.py`, `app/engines/vidu_credits.py`
+
+### 2026-12-10 — Character Library full-body refs updated
+
+**Completed**
+- Replaced `characters/{gary,linda,chris,chloe}_9x16.png` with cleaned full-body portraits (`Gary_.png` / `Linda_.png` / `Chris_.png` / `Chloe_.png`, Gemini watermark removed).
+- All four stored via `save_character_image` → Vidu-ready RGB PNG **1512×2688** (true 9:16); library `image_file` / `image_meta` refreshed.
+- Prior refs backed up under `temp/char_refs_backup/`.
+
+Files: `characters/*_9x16.png`, `characters/library.json`
+
+### 2026-12-10 — Height chart reference (`assets/height-ref.png`)
+
+**Completed**
+- Canonical cast height lineup installed at `assets/height-ref.png` (Chris / Chloe / Gary / Linda with guide lines).
+- Lean Vidu sibling `assets/height-ref.vidu.jpg` (~140KB) used for POST body; master PNG kept for editing.
+- When a clip has ≥2 speakers: append image-only `[@reference_image_N]=Height chart(Gary>Chris>Linda>Chloe,scale only)` after face/clothes refs; engine attaches the chart as the next `images[]` slot (no voice).
+- Solo-speaker clips skip the chart. Send path injects the binding into older stored prompts.
+- Scale order from the sheet: **Gary > Chris > Linda > Chloe**.
+
+Files: `assets/height-ref.png`, `assets/height-ref.vidu.jpg`, `app/paths.py`, `app/core/prompts.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-10 — Cast hardening (no silent Gary remap)
+
+**Completed**
+- `is_known_character` respects Character Library `deleted_ids`; founding IDs stay known unless deleted.
+- `find_character` returns `None` for unknown/deleted (no remap); `get_character` keeps UI-only fallback to first available cast.
+- Prompt Refs / speakers / `ordered_cast_for_vidu` skip unknown IDs; empty/unknown-only cast uses `default_cast_id()` instead of hard-coded `["gary"]`.
+- Prop lock: Chloe phone + `Chloe=2 eyes` (and regen face-lock) only when Chloe is in speaking cast; Gary watch clause only when Gary speaks.
+- Vidu voice resolve uses `find_character` so unknown ids cannot pull another character's sample.
+
+Files: `app/core/personas.py`, `app/studio/characters.py`, `app/core/prompts.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-10 — No outfit text + drop Action section
+
+**Completed**
+- Vidu prompts never narrate wardrobe/outfit (refs own face/clothes). Clothing hits rewrite to `Hold on the speaker.` / `small attached-arm gesture` — no more `outfit unchanged`.
+- Removed top-level `Action:` from built prompts (redundant with Dialogue gestures + Cast behavior + Prop lock).
+- Agent 1 LOOK rule: never write outfit/wardrobe/clothing/hair/makeup/shoes in camera_cue/action/scene_action/set_lock/dialogue staging.
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Energetic but Vidu-safe gestures
+
+**Completed**
+- Rewrote `VISIBLE_GESTURE_SHORT` + Character Library ON-SCREEN traits: firm nod / jaw set / open hands near chest; smile tightens / palms on chest; small shrug; one finger up / sharp smile — no accordion, pause-finger thrash, or snap choreography.
+- Builder sanitizer `_vidu_safe_energetic_gesture`: rewrites glitchy verbs, caps **2 clauses/turn**, stops stacking full library onto real beats.
+- Agent 1 consistency line updated to match.
+- Rebuilt *Kindness Has a Copay* prompts.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `characters/library.seed.json`, `characters/library.json`, `outputs/episodes/ep_1796883060_…`
+
+### 2026-12-10 — Global Camera footer (no aspect/framing in prompt)
+
+**Completed**
+- Final `Camera:` is clip-wide filming grammar only: cut-to-speaker, listeners in frame, brisk push-in, locked set, no whip/orbit/hand-only.
+- Dropped 9:16 / medium upper-body from the prompt (API `aspect_ratio` already sends framing).
+- Removed `camera beat:` from Lock — per-line coverage stays in Dialogue `[brackets]` only.
+- Rebuilt *Kindness Has a Copay* (`ep_1796883060`) prompts + temp txt archive.
+
+Files: `app/core/prompts.py`, `outputs/episodes/ep_1796883060_…/episode.json`, `temp/episodes/…/Kindness Has a Copay.txt`
+
+### 2026-12-10 — Refs = script speakers only (≤3 voices)
+
+**Completed**
+- `ordered_cast_for_vidu` no longer pads silent `scene.characters` into Refs/images.
+- Prompt + PNG/`sounds[]` attachment use dialogue speakers only, capped at `MAX_VIDU_SOUNDS` (3).
+- Each speaker: `[@reference_image_n]+[reference_audio_n]=Name` (same index for face + voice).
+- EP23 rebuilt: e.g. S1 Refs = Gary/Linda/Chloe (Chris dropped); S2 = Gary/Linda/Chris (Chloe dropped).
+
+Files: `app/core/prompts.py`, `app/engines/vidu_engine.py`, `outputs/episodes/ep_1796731387_…/episode.json`
+
+### 2026-12-10 — Section-wise Vidu prompt compression (≤2000)
+
+**Completed**
+- Style: drop spaces around `/` `—` `=`; shorter anatomy (`2 hands+2 eyes/character`).
+- Refs: one name per cast member — `[@reference_image_n]+[reference_audio_m]=Name` (no duplicate Name=); image-only when silent.
+- Merged **Set lock + Prop lock + Pace** into one `Lock:` paragraph.
+- Footer: single line `Camera: …. Native spoken audio.`
+- Dialogue turns unchanged.
+- Rebuilt EP23 *The Laugh Track Caucus* prompts: **1649–1980** chars (was ~1757–1860 with more section chrome). Backup: `episode.json.before-section-optimize`.
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `outputs/episodes/ep_1796731387_…/episode.json`
+
+### 2026-12-08 — Cap send-time Vidu prompts at 2000 chars
+
+**Completed**
+- Send-time and reformat lock additions are applied only while the prompt stays within the cap; the engine falls back to the stored text if rewrites overflow.
+- Fixed `_SLEEVE_WIPE_RE` backtracking that stalled on some stored prompts.
+- Simulated send path on 244 stored prompts: none that fit as stored goes over 2000; spoken lines unchanged. EP23 now 1887–1990. No Vidu calls.
+
+**Issues**
+- 2 stored prompts are already over 2000 and are still sent as written.
+- Resolves the send-time overflow noted in the entry below.
+
+Files: `app/core/prompts.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-08 18:42 — One Vidu prompt structure for every scene (EP23)
+
+**Completed**
+- `build_scene_prompt` no longer drops spoken lines; it raises `ValueError` if they cannot fit. Removed the last-resort branches that gave scenes different structures.
+- Short Prop lock in built prompts; general sections (incl. Cast behavior when needed) are trimmed before per-line camera / acting / SFX.
+- Fixed: “shrug” (gesture) treated as clothing; repeated “palms press flat to sternum”; nested parentheses that reassigned Chloe's line on reformat.
+- Rebuilt EP23 `vidu_prompt` / `source_prompt` (backup: `episode.json.before-prompt-rebuild`). No re-render.
+
+**Issues**
+- Send-time `apply_simplicity_lock` still adds locks, so Vidu receives ~2360–2470 chars (limit 2000).
+- `tests/test_agent_m_retry.py` has 4 failures, same count with the previous `prompts.py`.
+- EP23 clips on disk were rendered from the old prompts (scene 1 prompt lacked Chloe's line).
+
+Files: `app/core/prompts.py`, `outputs/episodes/ep_1796731387_…/episode.json`
+
+### 2026-12-08 — Fix truncated Scene Action & Blocking
+
+- Removed hard `scene_action[:160]` / replace-when-long mid-string cuts in Agent 1 cast presence stamping.
+- Truncated stubs (e.g. “soft nod sna”) are detected and rebuilt from full library gestures; studio scene bundle heals + persists on view.
+- EP23 `episode.json` scene_action lines rebuilt complete.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/ui.py`, `outputs/episodes/ep_1796731387_…/episode.json`
+
+### 2026-12-08 — EP23 Linda hand / stable props (no tumbler thrash)
+
+- Frame audit of `ep_1796731387` (EP23): Linda’s green Stanley tumbler + sleeve-wipe caused fused/orphan hands and drifting handheld props.
+- Linda Vidu gesture → palms-to-sternum, empty hands; removed tumbler from visual prompts / library.
+- Added `Prop lock` line: empty hands, no tumbler/cup/bottle, fixed background props (podium/mic/chairs/shuttle); strip sleeve-wipe / Stanley language on build + regenerate.
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py`, `characters/library.json`, `characters/library.seed.json`
+
+### 2026-12-08 — Per-scene Set lock (concrete nouns, no “same as scene N”)
+
+- Each Vidu prompt is independent: strip “same/identical/every clip/scene N” language from Set lock.
+- Episode keeps one concrete `set_bible`; each scene gets a unique Set lock heading (rotated clauses + framing) so props/background stay consistent without one static duplicated paragraph.
+- Agent 1 no longer overwrites every scene with the identical lock string.
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Vidu prompt: detailed set lock + lean header/refs
+
+- Style heading = cartoon cel-shade lock + “exactly two hands/eyes…” (no “CRASH OUT 9:16” / attached-hands boilerplate).
+- Scene / Scene N / story-title lines removed from generated prompts.
+- Refs line condensed to `Refs (same face/clothes only): [@reference_image_n]=Name; [reference_audio_n]=Name`.
+- Cast behavior defaults to `core` (gesture+voice); set lock stays detailed / location-anchored (no vague “plain cartoon room” compact).
+- Pace still requires zero dead air; camera cuts / gestures / SFX kept.
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/studio/characters.py`
+
+### 2026-12-08 — Vidu prompt: Scene N + refs once + keep camera/gesture/SFX
+
+- Scene label was numbered only (`Scene 1` / `Scene 2`…) — story titles like “The Poll Starts” removed (later: Scene lines removed entirely).
+- Cast behavior prefix no longer says “(PNG refs keep face/clothes…)”.
+- Reference image/audio bindings appear once on the Match line; dialogue turns keep Name + camera cut + gesture + SFX only.
+- Budget omit order protects camera cuts, gestures, and SFX; pace requires zero dead air / no pauses between lines.
+
+Files: `app/core/prompts.py`, `app/studio/characters.py`
+
+### 2026-12-08 — Vidu prompt hard-cap under 2000 (no UI crash)
+
+- `build_scene_prompt` always returns ≤2000 chars: omits whole optional sections / craft-detail levels (`full`→`core`→`gesture`) — never mid-string `…` cuts.
+- Studio `_script_scene_bundle` catches rebuild failures so `/studio` cannot 500 on over-budget scenes.
+- Cast behavior stays present; long tone/traits drop as whole fields when needed for budget.
+
+Files: `app/core/prompts.py`, `app/studio/characters.py`, `app/ui.py`
+
+### 2026-12-08 — Cast behavior: no Vidu-prompt truncation
+
+- Removed cast-behavior shrink/ellipsis paths (`build_cast_behavior_line`, `vidu_behavior_brief`).
+- Budget pressure omits whole optional craft fields / sections — never mid-string truncates insertions.
+- Dropped voice_tag mid-string `[:48]` truncation on prompt insertion.
+
+Files: `app/studio/characters.py`, `app/core/prompts.py`
+
+### 2026-12-08 — Pipeline audit follow-ups
+
+- Hoodie clamp on `episode_name`/`merch` (≤6 words / ≤48 chars) in `normalize_pitch` + Gate 1 auto-heal so long LLM titles cannot fail Script QA.
+- Stable concept ids: Create Pitch stamps `signal_id` before `pitches_to_concepts`.
+- Gate 1 prefers `episode_name`; requires `episode_potential`; merch spoken-check includes 3-char tokens.
+- Create Pitch enrich: OpenAI-only (`allow_heuristic=False`).
+- Script job scores QA ratings before `done` (no empty-capsule race).
+- Archive uses canonical pitch fields; reconstruct merch = episode name.
+- Full-cast `scene_action` stays budget-safe; presence SoT is `characters[]`.
+- Soft dedupe default threshold aligned to 0.88 in `find_similar_pitches`.
+
+Files: `app/trends/schema.py`, `app/trends/research_ui.py`, `app/trends/store.py`, `app/agents/agent_m_orchestrator.py`, `app/agents/agent_1_scriptwriter.py`, `app/studio/script_job.py`, `app/studio/episode_text_archive.py`
+
+### 2026-12-08 — Pipeline flaw-fix (Agent 0 → script → Vidu)
+
+- **Agent 0**: Removed heuristic pitch fallback — OpenAI failure raises to the UI. Softened embedding/lexical dedupe (near-dup only; selected-topic always keeps its card). Single pitch per Create Pitch run.
+- **Story Match / cross-layer attach**: Embeddings-only (no lexical heuristic attach when vectors unavailable).
+- **Pitch card**: `episode_name` == `merch_punchline`; cluster-specific potential/involvement; dropped unused write aliases (`proposed_merch_hook`, `youth_sentiment_summary`, `crash_out_angle`, etc.) while still reading legacy keys on input.
+- **Approve → script job**: Windows `episode.json` atomic write retries; skipped duplicate QA gate; deferred live QA ratings until after job `done` so Scriptwriter opens faster.
+- **Agent 1**: Faster retries (default 8s); merch forced to episode name; slightly larger pitch-field budgets; involvement/story fidelity line; ratings no longer block generate.
+- **Vidu / cross-cut**: Complicated-prop wipe now strips the phrase instead of replacing the whole action; soft merch spoken-beat check in script QA; stable concept ids from signal/cluster.
+
+Files: `app/trends/friction.py`, `app/trends/research_ui.py`, `app/trends/schema.py`, `app/trends/store.py`, `app/state.py`, `app/studio/script_job.py`, `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/core/prompts.py`, `app/ui.py`
+
+### 2026-12-08 — Vidu prompts encode Library non-visual behavior
+
+- Vidu scene prompts now include a **Cast behavior** line from Character Library craft (tone/style/visible traits) while PNG refs remain visual SoT.
+- Dialogue `voice_tag` / `action` are enriched from Library (`vidu_voice_tag`, gestures) so Gary/Linda/Chris/Chloe perform differently in renders.
+- Agent 1 stamps Library voice_tags onto weak/generic lines before Vidu prompt build.
+
+Files: `app/studio/characters.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Script job status shows episode name
+
+- Background script status text is now `Agent 1 writing script for {Episode name}` (from pitch `episode_name` / headline).
+
+Files: `app/studio/script_job.py`
+
+### 2026-12-08 — Agent 1 user prompt = final pitch card fields
+
+- Scriptwriter user message now mirrors Agent 0 OpenAI pitch-card results (plus HITL edits): `EPISODE NAME`, `MERCH PUNCHLINE`, `EPISODE POTENTIAL`, `CHARACTER INVOLVEMENT`, `POSSIBLE STORYLINE`, `COMEDY ANGLE`, `SOURCES` (mainstream + youth_social), optional consensus/sensitivity.
+- Removed redundant legacy `HEADLINE`/`ANGLE`/`YOUTH` duplicates; canonical keys preferred first.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/episode_text_archive.py`
+
+### 2026-12-08 — Dual SoT: Library PNG (visual) + Library craft (non-visual)
+
+- **Visual SoT**: Character Library reference `*_9x16.png` bound into Vidu (`[@reference_image_n]`) — exact face/clothes; never invent wardrobe.
+- **Non-visual SoT**: Character Library craft fields — psychological profile, inner conflict, behavior/mannerisms, style, tone, pacing, relationships, visible_traits, lexicon, catchphrases, triggers.
+- `personas.CHARACTERS` is bootstrap/fallback only; library values win once set. Overlay no longer overwrites library craft.
+- Characters UI + save API expose the craft fields; Agent 1 roster/gestures and Vidu Action injection read via `craft_profile` / `resolve_visible_gesture`.
+
+Files: `app/studio/characters.py`, `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/templates/characters.html`, `app/ui.py`, `characters/library.seed.json`
+
+### 2026-12-08 — Character bible traits must show on-screen
+
+- Enriched `personas.CHARACTERS` with fuller psychology, lexicon, relations, and **`visible_traits`** / **`VISIBLE_GESTURE_SHORT`** (Gary accordion+watch flash, Linda snack-dust wipe, Chris tech-neck/deadpan, Chloe pause-finger+chest phone).
+- Added **`PERSONA_DIRECTIVES`** (No Real Healing, dialect integrity, visible traits, escalation, wardrobe lock to reference PNGs).
+- Character library now overlays canonical bible fields onto `list_characters` / `get_character` so thin `library.json` still feeds Agent 1.
+- Agent 1 system prompt PERSONA block + gesture map; post-process stamps signature gestures into weak `dialogue.action` / `scene_action`.
+- `build_scene_prompt` injects missing cast gestures into Vidu Action / empty turn staging so traits appear in rendered clips (prop-safe: no tumbler/ring-light juggling).
+
+Files: `app/core/personas.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `characters/library.seed.json`
+
+### 2026-12-08 — Agent 1 EVAL QUALITY (15 episode parameters)
+
+- Added additive `EVAL QUALITY` + `APPLY WHILE WRITING` craft block covering all 15 Complete Episode Evaluation Parameters (topic relevance → merchandise potential).
+- Vidu LOOK/PACE, FIELD BUDGET, cast rules, and JSON schema unchanged — evaluation guidance only.
+- System-prompt budget retargeted to **2500–2600 tokens (system-only)**; fitter no longer reserves user headroom against that cap.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`, `app/config.py`
+
+### 2026-12-08 — Floating hand / unnatural motion Vidu lock (EP #17)
+
+- `ep_1796649991` (*I Know Your Build*) showed orphan hand overlays on mouse/tumbler plus twitchy body motion.
+- Cause: hand-only camera inserts (“arc around expanding hands”, “tilt from Chris’s hands”), “floats her hands”, crouch-spin/thrash staging, and “Hands mostly free…” fallbacks that encouraged detached limbs.
+- Prompt pipeline now forces attached arms+torso, bans hand-only mouse/controller overlays, prefers medium upper-body framing, and softens motion to subtle grounded overlapping reactions.
+- Regenerating stored prompts rewrites the bad phrases; rebuilt EP #17 scene prompts in state + `episode.json` (clips still need a Vidu re-render to clear the artifact).
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-08 — Merch hook stays short (hoodie title)
+
+- Root cause: Agent 1 often rewrote `merch_punchline_trigger` into a long plot summary (e.g. “Chloe awards Gary…”) instead of the pitch hoodie title (“New to You, Grandpa”).
+- Agent 1 now always stores the pitch MERCH HOOK verbatim; prompts say copy exact, never invent a summary.
+- Agent 0 pitch prompt: episode/merch name must be 2–6 words, ≤48 chars.
+- Orchestrator `prefer_pitch_merch_hook()` + QA max 8 words / 60 chars; applied before script QA in script job / gateway paths.
+- Corrected live episode `ep_1796712878` merch back to **New to You, Grandpa**.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/studio/script_job.py`, `app/main.py`, `app/trends/friction.py`
+
+### 2026-12-08 — Animation stage heading uses episode name
+
+- Replaced the static “Video Clips” section title on Animation & Rendering with the pitch name only (strips `EP_YYYY-Mon-DD [(N)] -` via `pitch_name_only`).
+
+Files: `app/templates/partials/stages/stage_3.html`, `app/studio/naming.py`, `app/ui.py`
+
+### 2026-12-08 — Credit-safe clip recovery (no wasted Vidu tokens)
+
+- Missing clips after caption replace / disk race no longer trigger a fresh ~99-credit `reference2video` create by default.
+- Order of operations: restore `scene_N.mp4.pre_captions.bak` → resume prior `vidu_task_id` download/poll → only then create a new Vidu task.
+- Worker refuses to mark a job `completed` without a verified on-disk MP4; post-caption loss restores bak or auto-resumes the same task id.
+- Generate Video / per-scene generate / job enqueue prefer resume when the clip is missing; intentional re-render still spends credits when a playable clip already exists.
+
+Files: `app/studio/worker.py`, `app/ui.py`
+
+### 2026-12-07 — Scene 3 missing after caption replace (I Know Your Build)
+
+- EP #17 scene 3 rendered, then kinetic-caption replace left only `scene_3.mp4.pre_captions.bak` (final MP4 gone) so the UI showed “not rendered”.
+- Restored the clip from the backup, re-burned captions, reattached `scene_videos`, and merged the master.
+- Caption replace now restores the original on failure; `_attach_local_renders` auto-recovers `.pre_captions.bak` orphans.
+
+Files: `app/media/captions.py`, `app/ui.py`
+
+### 2026-12-07 — Full cast presence + scriptwriter token budget
+
+- Every roster character must stay present across the episode (visible ≥4/5 scenes; each speaks ≥1). Named one-off extras banned; anonymous crowd/public only as unnamed background.
+- Agent 1 OpenAI instruction prompt capped at ~2300–2400 **tokens** (system+user); per-scene Vidu prompts stay ≤1980 target / 2000 hard **characters**.
+- Compact roster + lean user pitch message; QA rejects missing cast / unknown character ids.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/agents/agent_m_orchestrator.py`, `app/core/personas.py`, `app/core/prompts.py`, `app/config.py`, `app/core/__init__.py`
+
+### 2026-12-07 — Vidu SSL EOF: retries + full error logging
+
+- `SSLEOFError` / `UNEXPECTED_EOF_WHILE_READING` on `POST /ent/v2/reference2video` is a transient TLS drop to api.vidu.com (network/VPN/proxy/AV), not a bad prompt.
+- Create/credits calls now retry with backoff; friendly error text for UI; full traceback + classified reason in `outputs/logs/app.log` and orchestrator logs.
+- Worker auto-requeues SSL create blips (no task_id yet). Clip card shows “Vidu connection error” with a longer detail line.
+
+Files: `app/engines/vidu_engine.py`, `app/studio/worker.py`, `app/ui.py`, `app/templates/partials/scene_video_card.html`, `app/agents/agent_m_orchestrator.py`
+
+### 2026-12-07 — Fewer props, lip-sync, Chloe eye lock, +10% dialogue pace
+
+- Complicated handheld/juggling props were overlaying badly in transitions; Chloe eyes still doubling to four; mouths sometimes static on lines.
+- Scriptwriter + Vidu prompt locks now: 0–1 fixed background prop (no juggling/stacking), mandatory lip-sync language, Chloe exactly-two-eyes face lock, dialogue ~10% faster (`rapid brisk` pace + character voice speeds ~1.25x).
+- Stored-prompt energizer rewrites older clips on regenerate without a full rewrite.
+
+Files: `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Master merge: atomic write + corrupt-master recovery
+
+- After all scene clips finished, FFmpeg `filter_complex` hit `Conversion failed!` (often mid-`+faststart` / interrupted reload), leaving a truncated `merged_60s.mp4` that the UI treated as ready but would not play.
+- Merger now normalizes streams, writes to a `.partial.mp4` then atomically replaces, validates decode integrity, and falls back to a re-encode concat demuxer.
+- Worker / Studio ignore corrupt masters (delete + re-stitch). Successful merge sets `production_status=review`.
+- Rebuilt EP #68 *Your Junk Has a Bidder* master (~55s, playable).
+
+Files: `app/media/merger.py`, `app/studio/worker.py`, `app/ui.py`, `app/main.py`, `app/media/__init__.py`
+
+### 2026-12-07 — Gate 3 no longer publishes; Junk episode restored to Studio
+
+- Bug: **Approve video** (Gateway 3) called `mark_episode_final`, so mid-render shows (e.g. EP #68 *Your Junk Has a Bidder* with only scene 1) jumped to Episode Management with a broken record page.
+- Gate 3 now stays in Studio → Publishing (Gate 4, `production_status=review`). Only Gate 5 marks published / Episode Management.
+- Approve video is disabled until all clips + master are ready; server rejects early approve.
+- Incomplete “published” records auto-redirect back to Studio Animation.
+- Restored `ep_1796646792` to `generating` / Gateway 3 and re-queued scenes 2–5 (scene 1 kept).
+
+Files: `app/ui.py`, `app/main.py`, `app/templates/partials/stages/stage_3.html`, `app/templates/episode_record.html`
+
+### 2026-12-07 — Script generation is a background task
+
+- Approve Pitch / Gate 1 no longer blocks the HTTP request on OpenAI scriptwriting.
+- Added `app/studio/script_job.py` (daemon thread + per-user status) and `/ui/queue/script/status`.
+- UI keeps the busy bar + “Generating Script…” toast, polls until done/error, then opens Scriptwriter (stage 2). Survives page switches like Mockup search.
+
+Files: `app/studio/script_job.py`, `app/ui.py`, `app/static/js/ui.js`
+
+### 2026-12-07 — Engaging Vidu clips (energy, screens, staging)
+
+- Clips felt turn-based, slow, and full of bright blank glowing phone/TV panels; props sometimes covered faces.
+- Scriptwriter + prompt builder now push: snappy energetic delivery, continuous overlapping motion (listeners react while others speak), matte charcoal / soft dim screens (no bright blank glow), props clear of faces/torsos, brisk camera moves.
+- Stored prompts are rewritten on regenerate via `_energize_stored_prompt` / `prepare_api_prompt` so existing episodes pick up the locks without a full rewrite first.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`
+
+### 2026-12-07 — Full episode auto-loads after clips finish
+
+- Animation stage showed individual clips via per-card HTMX polls, but the **Full episode** block stayed “Pending” until a manual refresh.
+- Extracted `master_video_panel.html` with 3s polling (plus `clipReady` nudges) while clips/merge are pending; stops when the master MP4 is playable.
+- Poll kicks `ensure_master_merged_async` (non-blocking FFmpeg) and fires a one-shot `masterReady` toast.
+
+Files: `app/templates/partials/master_video_panel.html`, `app/templates/partials/stages/stage_3.html`, `app/ui.py`, `app/studio/worker.py`, `app/static/js/ui.js`
+
+### 2026-12-07 — Trend Research US-only topics
+
+- Board was ranking India culture hits (e.g. Mumbai Police / Anupamaa Gen Z dialogue) because “Gen Z” matched youth feeds despite `gl=US`.
+- Added `is_us_relevant_trend()` (non-US geo/outlet reject, keep US-framed foreign mentions), applied at scrape collect + fit scoring + Trend Research board quality.
+- Tightened Layer B Google News youth queries toward US and away from India/Bollywood.
+
+Files: `app/trends/filter.py`, `app/trends/sources.py`, `app/trends/sources_b.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Searching top loading bar actually visible
+
+- Root cause: `#busy` had `.is-busy` during Mockup **Searching...**, but `transform: translateX(%)` is relative to the fill width — so the gradient spent most of each cycle off the right edge (looked missing).
+- Switched the sweep to animate `left` % of the full-width bar, bumped height/track contrast, and kept the JS hold via `.is-busy` / `.is-searching`.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-07 — Searching keeps top loading bar visible
+
+- Mockup **Searching...** could leave `#busy` blank after HTMX cleared `htmx-request` on POST complete; bar fill also spent most of its animation off-screen.
+- `syncTopBusyBar` now also keys off `#research-mockup-btn.is-searching`, re-asserts after mockup `htmx:afterRequest`, and the bar is taller / higher z-index with an on-screen slide.
+
+Files: `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-07 — 4-up clip review keeps native timer (no overlay)
+
+- Removed the custom `.video-chrome-time` overlay (it doubled Chrome’s native timer when the window was wide).
+- Clip grid is fixed **4 columns** with `minmax(300px)` cards + horizontal scroll on shrink, so Chrome keeps `0:00 / 0:11` after play/pause.
+- Full-episode player min width bumped to 300px for the same reason.
+
+Files: `app/templates/partials/scene_video_card.html`, `app/templates/partials/stages/stage_3.html`, `app/templates/episode_record.html`, `app/static/js/ui.js`, `app/static/css/app.css`
+
+### 2026-12-07 — Clip regen remasters final episode
+
+- Validated: after a full merge, regenerating one scene did **not** always rebuild `merged_60s.mp4` because `scenes_merged` stayed True and auto-merge early-returned.
+- `archive_clip_before_regen` now invalidates the master (`scenes_merged` / merge URL cleared).
+- Auto-merge also re-stitches when any scene clip is newer than the master file.
+
+Files: `app/studio/generation.py`, `app/studio/worker.py`
+
+### 2026-12-07 — Generate Video skips existing scene clips
+
+- **Generate Video** (Gateway 2 approve) and **Generate all** only queue scenes that do not already have an on-disk clip for this episode.
+- Per-scene regenerate still forces a new Vidu job.
+- If every scene clip already exists, no jobs are queued and master merge is attempted.
+
+Files: `app/studio/worker.py`, `app/ui.py`
+
+### 2026-12-07 — Fix 11s Vidu clips landing as ~10s locally
+
+- Root cause: Vidu task `duration=11` / credits=99 delivered a full **11.04s** CDN MP4, but the local scene file was only **10.08s** (truncated progressive download / post-process without a hard duration check).
+- Vidu download now verifies `Content-Length`, probes duration vs requested seconds (retry if &lt;95%), and rejects remux output that falls short.
+- Caption burn-in refuses to replace the clip if duration shrinks &gt;5% (same guard as browser remux).
+- `probe_media_duration_sec` falls back to `ffmpeg -i` when ffprobe is missing (Windows/imageio-ffmpeg).
+- Restored `ep_1796640004` scene_1 from the live Vidu creation URL.
+
+Files: `app/engines/vidu_engine.py`, `app/media/captions.py`
+
+### 2026-12-07 — Episode .txt SCRIPT = Vidu prompts only
+
+- SCRIPT section no longer dumps structured camera/action/dialogue fields (duplicate of the composed prompt).
+- Each scene archives only the complete Vidu prompt under `===== SCENE N =====`, rebuilt from structured fields when stored text is missing/truncated.
+
+Files: `app/studio/episode_text_archive.py`
+
+### 2026-12-07 — UI Vidu prompt rebuilds from structured script
+
+- Debug `.txt` archives complete structured scene fields; the Vidu textarea was showing a separate cached `vidu_prompt` that could be mid-truncated (`…`) and reordered by `format_vidu_prompt`.
+- Script scene load now rebuilds from dialogue/set_lock via `build_scene_prompt(prefer_source=False)`; API prep rebuilds when cache contains `…` or is over budget. Guardrails/simplicity-lock no longer ellipsis-chop.
+
+Files: `app/ui.py`, `app/core/prompts.py`, `app/core/vidu_guardrails.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Scene prompts: no truncation, fit under 1980
+
+- Removed mid-string truncation from scene prompt build (`set_lock`, camera, gesture, dialogue stay complete).
+- Compact layout targets `SCENE_PROMPT_TARGET_CHARS=1980` (Vidu hard cap still 2000); over-budget handling only omits whole optional sections.
+
+Files: `app/core/prompts.py`
+
+### 2026-12-07 — Structure Agent 1 system prompt (no content change)
+
+- Reformatted `build_scriptwriter_system_prompt` for clearer sections: header/body splits, consistent bullet spacing, expanded scene 2–5 JSON examples to match scene 1 layout.
+- Wording unchanged; merch anticipation user-prompt line untouched.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Revert Agent 1 pitch-fidelity prompt expansion
+
+- Reverted the CAST SAFETY OVERRIDE / PITCH EXECUTION / PITCH FIDELITY SELF-CHECK / FINAL VALIDATION system-prompt expansion.
+- Restored the prior flexible 5-scene EPISODE GOALS prompt (merch key-word anticipation user-prompt line kept).
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Keep per-turn Camera/Cut + Gesture in Vidu prompts
+
+- Budget shrink used to call `strip_turn_staging` before trimming Set lock, so Dialogue Review Camera/Cut and Gesture never made it into the prompt passed to Vidu.
+- Shrink now prefers Set lock / scene Action first, then shortens turn budgets; only drops per-turn camera/gesture as a last resort. Rebuild from structured dialogue still emits `[camera]` + `(voice, gesture)`.
+
+Files: `app/core/prompts.py`
+
+### 2026-12-07 — Agent 1 flexible scene frame + merch anticipation
+
+- Replaced fixed Scene 3 Crack / Scene 4 Reversal structure with EPISODE GOALS + flexible CRACK/REVERSAL order in Scenes 3–4; added plant/payoff, callback, big-visual, and audience-relevance rules.
+- User prompt MERCH HOOK now requires early key-word mentions to build anticipation without revealing the full punchline before Scene 5.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — OpenAI embeddings back when available (heuristic fallback)
+
+- Trend Research board rebuild uses OpenAI embeddings again when `OPENAI_API_KEY` is set and the embed circuit is closed; otherwise heuristic Story Match.
+- Request-path detail/list paints stay on `_fast_board_build` (cached vectors / heuristic only) so Studio remains snappy; deferred/background warm does the live embed work.
+
+Files: `app/trends/research_ui.py`
+
+### 2026-12-07 — Full character bios in scriptwriter prompt / episode .txt
+
+- Removed 140/100/48-char ellipsis truncation on cast description, mannerisms, and voice in `build_scriptwriter_system_prompt`.
+- Roster now keeps complete persona text (plus trigger when present) so PROMPT sections in episode archives show the full cast, not cut-off lines.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-07 — Mockup completion refreshes Trend Signal detail to #1
+
+- After Mockup finishes, workspace reload passes `reset_signal=1` and a session flag so the right-hand Trend Signal card follows the new top viral topic (list #01), including when the board is still deferred/warming.
+- Also single-selects that #1 so Create Pitch stays in sync.
+
+Files: `app/static/js/ui.js`, `app/ui.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Heuristic Story Match is primary for Trend Research
+
+- Confirmed heuristic matches embedding soft-attach on ~87/91 B topics; embeddings only add ~4 often-noisy attaches.
+- Research board build forces heuristic; boosted multi-word proper-name entity overlap (e.g. “Jensen Huang”) so paraphrase A↔B attach works without OpenAI.
+
+Files: `app/trends/research_ui.py`, `app/trends/cluster.py`
+
+### 2026-12-07 — Trend Research offline from OpenAI embeddings
+
+- Page render no longer on-demand embeds for Story Match / outlet bars; uses local raw feed + heuristic match so DNS/OpenAI outages don't empty or delay the board.
+- `embed_texts` opens a 5‑minute circuit after transport failures (one info log, not WARNING spam).
+
+Files: `app/trends/cluster.py`, `app/trends/research_ui.py`
+
+### 2026-12-07 — Mockup busy bar + faster Trend Research cold load
+
+- Mockup kickoff returns instantly, so HTMX `#busy` never stayed visible; hold `.busy-bar.is-busy` for the whole Searching… poll, and while deferred research is loading.
+- Cold board rebuild was ~8s (OpenAI embeddings on every topic). Research board cache now uses heuristic Story Match only (~0.65s), warms on app startup, and never blocks `/ui/agent0/research` — deferred shell polls until ready.
+- Board cache no longer wiped on raw TTL refresh; presence grouping pre-tokenizes titles.
+
+Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/stages/stage_0.html`, `app/templates/partials/stages/stage_0_research.html`, `app/ui.py`, `app/trends/research_ui.py`, `app/main.py`
+
+### 2026-12-04 — Dedupe unused APPROVED PITCH archive aliases
+
+- `_fmt_pitch` now emits Agent-1 canonical fields only and skips alias keys whose values duplicate headline / youth take / crash-out angle / merch.
+- Regenerated `temp/episodes/ep_1796385805_Skate Into the Algorithm/Skate Into the Algorithm.txt` APPROVED PITCH section without title/premise/synopsis/conflict/comedy/storyline/merch duplicates.
+
+Files: `app/studio/episode_text_archive.py`, sample archive under `temp/episodes/`
+
+### 2026-12-04 — Live pull master → `f1dd6cb`
+
+- EC2 `/var/www/Crash_Out` reset to `origin/master` `f1dd6cb`; `crashout.service` active, `/login` 200.
+
 ### 2026-12-04 — Merch punchline/title wraps fully
 
 - Scriptwriter merch title uses a wrapping autosize textarea (no 28rem clip) so long punchlines stay fully visible beside the badge.

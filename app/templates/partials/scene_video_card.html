@@ -36,8 +36,8 @@
     {% elif card.is_failed %}
     <div class="scene-video-placeholder scene-video-failed {% if card.audit_failed %}scene-video-audit{% endif %}">
         <span class="scene-fail-title">{{ card.failure_label or 'Render failed' }}</span>
-        <span class="scene-fail-detail">
-            {{ (card.job_error or 'Unknown error')[:220] }}
+        <span class="scene-fail-detail" title="{{ card.job_error or 'Unknown error' }}">
+            {{ (card.job_error or 'Unknown error')[:480] }}
         </span>
     </div>
     {% elif card.has_video and card.playable_url %}

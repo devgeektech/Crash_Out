@@ -47,9 +47,22 @@ REDDIT_DYNAMIC_POOL = [
 MAX_DYNAMIC_SUBS = 5
 
 YOUTH_CULTURE_FEEDS = [
-    ("TikTok Trends", "https://news.google.com/rss/search?q=tiktok+trend+OR+viral+OR+challenge+when:24h&hl=en-US&gl=US&ceid=US:en"),
-    ("Gen Z Culture & Slang", "https://news.google.com/rss/search?q=gen+z+trend+OR+slang+OR+culture+when:24h&hl=en-US&gl=US&ceid=US:en"),
-    ("Suburban & Neighbor Feuds", "https://news.google.com/rss/search?q=HOA+dispute+OR+suburban+drama+OR+neighbor+dispute+when:24h&hl=en-US&gl=US&ceid=US:en"),
+    (
+        "TikTok Trends",
+        "https://news.google.com/rss/search?q=tiktok+trend+OR+viral+OR+challenge+"
+        "(%22United+States%22+OR+US+OR+America)+when:24h&hl=en-US&gl=US&ceid=US:en",
+    ),
+    (
+        "Gen Z Culture & Slang",
+        "https://news.google.com/rss/search?q=gen+z+trend+OR+slang+OR+culture+"
+        "(%22United+States%22+OR+US+OR+America)+-India+-Mumbai+-Bollywood+when:24h"
+        "&hl=en-US&gl=US&ceid=US:en",
+    ),
+    (
+        "Suburban & Neighbor Feuds",
+        "https://news.google.com/rss/search?q=HOA+dispute+OR+suburban+drama+OR+neighbor+dispute+"
+        "(%22United+States%22+OR+US)+when:24h&hl=en-US&gl=US&ceid=US:en",
+    ),
 ]
 
 KYM_RSS = "https://knowyourmeme.com/newsfeed.rss"

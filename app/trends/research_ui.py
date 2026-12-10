@@ -10,14 +10,43 @@ import logging
 import math
 import re
 import time
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from app.trends.cluster import cosine, embed_texts, jaccard
 from app.trends.schema import normalize_pitch_run, pitches_to_concepts, today_run_date
 from app.trends.store import load_latest_pitch_run, load_raw_items, save_pitch_run
 
 logger = logging.getLogger(__name__)
+
+# When True, skip live OpenAI embedding fetches (use cached vectors only; match=0 if missing).
+# Used on request-path detail renders so Studio stays snappy; board rebuild may embed.
+_FAST_BOARD_BUILD = False
+
+
+@contextmanager
+def _fast_board_build() -> Iterator[None]:
+    global _FAST_BOARD_BUILD
+    prev = _FAST_BOARD_BUILD
+    _FAST_BOARD_BUILD = True
+    try:
+        yield
+    finally:
+        _FAST_BOARD_BUILD = prev
+
+
+def _openai_embeddings_enabled() -> bool:
+    """True when an API key is configured and the embed circuit is closed."""
+    try:
+        from app.config import config
+        from app.trends.cluster import embeddings_available
+
+        if not (config.openai_api_key or "").strip():
+            return False
+        return bool(embeddings_available())
+    except Exception:
+        return False
 
 MAX_SELECTED_SIGNALS = 1
 MAX_VIRAL_LIST = 10  # Trend Research list: top viral across media + youth social
@@ -50,6 +79,7 @@ SESSION_ACTIVE_KEY = "agent0_active_signal_id"
 SESSION_VIEW_KEY = "agent0_research_view"
 SESSION_FILTER_KEY = "agent0_research_filter"
 SESSION_QUERY_KEY = "agent0_research_query"
+SESSION_RESET_FOCUS_KEY = "agent0_reset_focus_pending"
 
 # Per-user selection store so selection survives flaky cookie sessions (JWT auth).
 _SELECTED_BY_USER: Dict[str, List[str]] = {}
@@ -228,13 +258,14 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
     if not a_topics or not b_only:
         return topics
 
-    # Batch-embed all reps once so pairwise Story Match can use cosine.
-    reps = [
-        (t.get("representative") or {})
-        for t in (a_topics + b_only)
-        if isinstance(t.get("representative"), dict) or t.get("representative")
-    ]
-    ensure_item_embeddings([r for r in reps if isinstance(r, dict)])
+    # Embeddings-only soft A↔B attach (no lexical heuristic attach).
+    if _openai_embeddings_enabled() and not _FAST_BOARD_BUILD:
+        reps = [
+            (t.get("representative") or {})
+            for t in (a_topics + b_only)
+            if isinstance(t.get("representative"), dict) or t.get("representative")
+        ]
+        ensure_item_embeddings([r for r in reps if isinstance(r, dict)])
 
     # Mutate member lists on A topics in place via id map.
     a_by_id = {str(t.get("id")): dict(t) for t in a_topics}
@@ -249,12 +280,11 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
             match = story_match_confidence(a_rep, b_rep)
             total = float(match.get("score") or 0)
             factors = match.get("factors") or {}
-            mode = str(factors.get("mode") or "heuristic")
-            if mode == "embedding":
-                attach = total >= _EMBED_ATTACH_THRESHOLD
-            else:
-                ent = float(factors.get("entity") or 0)
-                attach = total >= 42 or (ent >= 35 and total >= 34)
+            mode = str(factors.get("mode") or "")
+            # Attach only when embedding cosine confidence clears the threshold.
+            if mode != "embedding":
+                continue
+            attach = total >= _EMBED_ATTACH_THRESHOLD
             if attach and total > best_score:
                 best_score = total
                 best_id = str(a_topic.get("id"))
@@ -304,10 +334,25 @@ def group_items_by_presence(items: Sequence[Dict[str, Any]]) -> List[Dict[str, A
         if ri != rj:
             parents[rj] = ri
 
-    titles = [str(it.get("title") or "") for it in rows]
-    for i in range(len(rows)):
-        for j in range(i + 1, len(rows)):
-            if jaccard(titles[i], titles[j]) >= PRESENCE_JACCARD:
+    # Pre-tokenize once — O(n²) string jaccard was re-tokenizing every pair (~4s on cold board).
+    token_sets = [
+        {t for t in re.findall(r"[a-z0-9]+", str(it.get("title") or "").lower()) if len(t) > 2}
+        for it in rows
+    ]
+    n = len(rows)
+    for i in range(n):
+        ti = token_sets[i]
+        if not ti:
+            continue
+        for j in range(i + 1, n):
+            tj = token_sets[j]
+            if not tj:
+                continue
+            inter = len(ti & tj)
+            if inter <= 0:
+                continue
+            union_n = len(ti | tj)
+            if union_n and (inter / union_n) >= PRESENCE_JACCARD:
                 union(i, j)
 
     groups: Dict[int, List[Dict[str, Any]]] = {}
@@ -368,12 +413,6 @@ def _apply_theme_diversity(cards: Sequence[Dict[str, Any]], *, max_per_theme: in
     return head + deferred
 
 
-# Story Match Confidence weights (heuristic fallback when embeddings unavailable).
-_MATCH_W_SEMANTIC = 0.40
-_MATCH_W_ENTITY = 0.25
-_MATCH_W_CONTEXT = 0.20
-_MATCH_W_TIME = 0.15
-
 # Embedding Story Match: cosine ≥ this (×100) counts as same-story for soft A↔B attach.
 _EMBED_ATTACH_THRESHOLD = 58
 # Soft blend: embedding dominates; light time proximity keeps same-day hits ahead.
@@ -432,6 +471,11 @@ def ensure_item_embeddings(items: Sequence[Dict[str, Any]]) -> bool:
     Batch-embed title+snippet for items missing vectors.
     Returns True when every non-empty item has an embedding (or was empty).
     """
+    if _FAST_BOARD_BUILD:
+        # Request-path renders: reuse cached vectors / heuristic only.
+        return False
+    if not _openai_embeddings_enabled():
+        return False
     pending: List[Tuple[Dict[str, Any], str]] = []
     for it in items:
         if not isinstance(it, dict):
@@ -461,7 +505,9 @@ def _embedding_match_score(
     a_vec = _embedding_from_item(anchor)
     b_vec = _embedding_from_item(other)
     if a_vec is None or b_vec is None:
-        # Try a small on-demand batch for this pair.
+        # Live fetch only when OpenAI is up and we're not on a request-fast path.
+        if _FAST_BOARD_BUILD or not _openai_embeddings_enabled():
+            return None
         if not ensure_item_embeddings([anchor, other]):
             return None
         a_vec = _embedding_from_item(anchor)
@@ -555,7 +601,13 @@ def _entity_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
     if not a_ents and not b_ents:
         # Fall back to significant content tokens when casing is missing (social titles).
         return _overlap_score(_content_tokens(_item_text(anchor)), _content_tokens(_item_text(other)))
-    return _overlap_score(a_ents, b_ents)
+    base = _overlap_score(a_ents, b_ents)
+    # Multi-word proper names ("Jensen Huang", "Brooklyn Bridge") are strong same-story signals
+    # even when the rest of the headline wording diverges — closes the gap vs embeddings.
+    shared_multi = {e for e in (a_ents & b_ents) if " " in e and len(e) >= 7}
+    if shared_multi:
+        base = max(base, min(92.0, 58.0 + 8.0 * min(3, len(shared_multi))))
+    return base
 
 
 def _context_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
@@ -592,49 +644,27 @@ def _time_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
     return 25.0
 
 
-def _heuristic_story_match(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dict[str, Any]:
-    """Lexical fallback: Score = (S×0.40) + (E×0.25) + (C×0.20) + (T×0.15)."""
-    a_title = str(anchor.get("title") or "").strip()
-    b_title = str(other.get("title") or "").strip()
-    if other is anchor or (a_title and b_title and a_title.lower() == b_title.lower()):
-        factors = {
-            "semantic": 100.0,
-            "entity": 100.0,
-            "context": 100.0,
-            "time": 100.0,
-            "mode": "heuristic",
-        }
-        return {"score": 100, "factors": factors}
-
-    s = _semantic_score(anchor, other)
-    e = _entity_score(anchor, other)
-    c = _context_score(anchor, other)
-    t = _time_score(anchor, other)
-    raw = (s * _MATCH_W_SEMANTIC) + (e * _MATCH_W_ENTITY) + (c * _MATCH_W_CONTEXT) + (t * _MATCH_W_TIME)
-    score = int(round(max(0.0, min(100.0, raw))))
-    return {
-        "score": score,
-        "factors": {
-            "semantic": round(s, 1),
-            "entity": round(e, 1),
-            "context": round(c, 1),
-            "time": round(t, 1),
-            "mode": "heuristic",
-        },
-    }
-
-
 def story_match_confidence(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dict[str, Any]:
     """
     Story Match Confidence for one publisher article vs the selected trend.
 
-    Primary: OpenAI embedding cosine (text-embedding-3-small) × 90% + time × 10%.
-    Fallback: lexical S/E/C/T when OPENAI_API_KEY is missing or embed fails.
+    Embeddings-only: OpenAI embedding cosine when vectors are available.
+    When embeddings are unavailable, return score 0 (no lexical heuristic attach/match).
     """
     embedded = _embedding_match_score(anchor, other)
     if embedded is not None:
         return embedded
-    return _heuristic_story_match(anchor, other)
+    t = _time_score(anchor, other)
+    return {
+        "score": 0,
+        "factors": {
+            "semantic": 0.0,
+            "entity": 0.0,
+            "context": 0.0,
+            "time": round(t, 1),
+            "mode": "unavailable",
+        },
+    }
 
 
 def _accumulate_platform_matches(
@@ -645,12 +675,11 @@ def _accumulate_platform_matches(
     Per-publisher Story Match Confidence bars.
 
     1) Anchor topic is fetched first (representative).
-    2) Batch-embed members, then score each hit vs the anchor (cosine / heuristic).
+    2) Embeddings-only cosine match (no lexical heuristic).
     3) Repeat hits on the same outlet keep the stronger match (not brand bias).
     """
-    # One OpenAI batch for this topic's members before pairwise scoring.
-    ensure_item_embeddings([rep, *list(members or [])])
-
+    if not _FAST_BOARD_BUILD and _openai_embeddings_enabled():
+        ensure_item_embeddings([rep, *list(members or [])])
     by_platform: Dict[str, Dict[str, Any]] = {}
     for it in members:
         name = str(it.get("outlet") or it.get("source") or "").strip()
@@ -700,8 +729,8 @@ def _platform_overlap_and_confidence(topic: Dict[str, Any]) -> Dict[str, Any]:
     Per-outlet Story Match bars + ring / list confidence.
 
     Client rule: more overlapping platforms/outlets → higher score.
-    - Each bar = that outlet's embedding Story Match vs the anchor story
-      (cosine; lexical S/E/C/T fallback if embeddings unavailable).
+    - Each bar = that outlet's embedding Story Match vs the anchor story (cosine only).
+    - When embeddings are unavailable, match score is 0 (no lexical heuristic).
     - Ring score = mostly presence (how many outlets), blended with match quality
       so a 4-outlet story outranks a 1–2 outlet story even if avg match is lower.
     """
@@ -1067,6 +1096,37 @@ def _card_display_score(card: Dict[str, Any]) -> int:
     )
 
 
+def _card_is_us_relevant(card: Dict[str, Any]) -> bool:
+    """Trend Research board is US-trending only — drop India/foreign-only culture hits."""
+    try:
+        from app.trends.filter import is_us_relevant_trend
+    except Exception:
+        return True
+    title = str(card.get("title") or "")
+    snippet = str(card.get("summary") or card.get("snippet") or "")
+    outlets: List[str] = []
+    for key in ("mainstream_outlet_names", "outlet_names"):
+        for name in card.get(key) or []:
+            outlets.append(str(name))
+    for chip in card.get("social_proof") or []:
+        outlets.append(str(chip.get("name") or ""))
+    topic = card.get("topic") or {}
+    for m in topic.get("members") or []:
+        outlets.append(str(m.get("outlet") or ""))
+        if not snippet:
+            snippet = str(m.get("snippet") or "")
+    return bool(
+        is_us_relevant_trend(
+            {
+                "title": title,
+                "snippet": snippet,
+                "outlet": " ".join(outlets),
+                "source": str(card.get("bucket") or card.get("source") or ""),
+            }
+        )
+    )
+
+
 def trending_board_quality(card: Dict[str, Any]) -> float:
     """
     Selection gate for clean topics. Primary rank key is joint/display score;
@@ -1074,6 +1134,8 @@ def trending_board_quality(card: Dict[str, Any]) -> float:
     """
     title = str(card.get("title") or "")
     if not _clean_trending_title(title):
+        return -1000.0
+    if not _card_is_us_relevant(card):
         return -1000.0
     if _card_is_gaming_only_noise(card):
         return -500.0
@@ -1407,13 +1469,7 @@ def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
     _RAW_CACHE["key"] = key
     _RAW_CACHE["bundle"] = bundle
     _RAW_CACHE["built_at"] = now
-    # New raw feed invalidates scored board.
-    _BOARD_CACHE["key"] = ""
-    _BOARD_CACHE["cards"] = None
-    _BOARD_CACHE["viral_cards"] = None
-    _BOARD_CACHE["board"] = None
-    _BOARD_CACHE["items"] = None
-    _BOARD_CACHE["built_at"] = 0.0
+    # Do not wipe the scored board on raw TTL refresh — ingest calls clear_raw_feed_cache().
     return dict(bundle)
 
 
@@ -1459,8 +1515,7 @@ def _refresh_board_cache_background(run_date: Optional[str] = None) -> None:
 
 def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -> Dict[str, Any]:
     """Selection-neutral presence board (topics → scored cards → top viral)."""
-    bundle = _cached_raw_bundle(run_date)
-    day = str(bundle.get("run_date") or today_run_date())
+    day = (run_date or today_run_date()).strip()
     now = time.time()
     age = now - float(_BOARD_CACHE.get("built_at") or 0)
     have_board = (
@@ -1487,7 +1542,14 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
             "board": dict(_BOARD_CACHE["board"] or {}),
         }
 
+    # Only load/parse raw feed when we actually need to rebuild the board.
+    bundle = _cached_raw_bundle(day)
+    day = str(bundle.get("run_date") or day)
     items = _research_feed_items(bundle.get("items") or [])
+    # Board rebuild runs off the critical request path (deferred/background).
+    # Use OpenAI embeddings when available; circuit/heuristic covers outages.
+    if _openai_embeddings_enabled():
+        ensure_item_embeddings(items)
     topics = group_items_by_presence(items)
     cards = [
         build_signal_card(topic, index=i, selected_ids=[], active_id=None)
@@ -1496,6 +1558,7 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
     cards.sort(key=trending_board_quality, reverse=True)
     board = select_top_viral_cards(cards, limit=MAX_VIRAL_LIST, min_joint=MIN_JOINT_BOARD_SCORE)
     viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])
+    built_at = time.time()
 
     _BOARD_CACHE["key"] = day
     _BOARD_CACHE["items"] = list(items)
@@ -1503,7 +1566,7 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
     _BOARD_CACHE["viral_cards"] = _clone_board_cards(viral_cards)
     _BOARD_CACHE["board"] = dict(board)
     _BOARD_CACHE["day"] = day
-    _BOARD_CACHE["built_at"] = now
+    _BOARD_CACHE["built_at"] = built_at
 
     return {
         "day": day,
@@ -2009,12 +2072,23 @@ def _openai_batch_enrich_cards(cards: List[Dict[str, Any]]) -> Dict[str, Dict[st
     return out
 
 
-def _enrich_viral_cards_with_openai(cards: List[Dict[str, Any]]) -> None:
+def _enrich_viral_cards_with_openai(
+    cards: List[Dict[str, Any]],
+    *,
+    allow_heuristic: bool = True,
+) -> None:
     """
     After scrape → match → Top-N squeeze: attach OpenAI summary + Agent M take
-    onto each viral card (in place). One batch OpenAI call; per-card heuristic fallback.
+    onto each viral card (in place). One batch OpenAI call.
+
+    When allow_heuristic=False (Create Pitch), skip lexical/heuristic takes so
+    pitch fields stay cluster-specific / OpenAI-grounded only.
     """
-    if not cards or not _live_take_enabled():
+    if not cards:
+        return
+    if not _live_take_enabled():
+        if not allow_heuristic:
+            logger.warning("[enrich] OpenAI live take disabled — skipping heuristic for Create Pitch")
         return
 
     batch = _openai_batch_enrich_cards(cards) if cards else {}
@@ -2032,10 +2106,18 @@ def _enrich_viral_cards_with_openai(cards: List[Dict[str, Any]]) -> None:
             take["headline"] = str(item.get("title") or "")[:120]
             _AGENT_TAKE_CACHE[cache_key] = take
         elif cache_key in _AGENT_TAKE_CACHE:
-            take = _AGENT_TAKE_CACHE[cache_key]
+            cached = _AGENT_TAKE_CACHE[cache_key]
+            # Never reuse a heuristic cache entry on the Create Pitch path.
+            if allow_heuristic or str(cached.get("source") or "") != "heuristic":
+                take = cached
         else:
-            # Soft fallback: single-topic OpenAI, then heuristic
-            take = _ai_take_for_item(item, topic=topic, confidence=confidence)
+            if allow_heuristic:
+                take = _ai_take_for_item(item, topic=topic, confidence=confidence)
+            else:
+                # Single-topic OpenAI only — omit take if unavailable.
+                take = _openai_enrich_topic(topic, item, confidence)
+                if take:
+                    _AGENT_TAKE_CACHE[cache_key] = take
 
         card["agent_take"] = (take or {}).get("text") or ""
         card["agent_take_source"] = (take or {}).get("source") or ""
@@ -2326,6 +2408,24 @@ def build_research_context(
     board = dict(base.get("board") or {})
     day = str(base.get("day") or today_run_date())
 
+    # US-only gate even on stale in-memory boards (e.g. India Gen Z culture hits).
+    viral_cards = [c for c in viral_cards if _card_is_us_relevant(c)]
+    cards = [c for c in cards if _card_is_us_relevant(c)]
+    if len(viral_cards) < MAX_VIRAL_LIST:
+        have = {str(c.get("id")) for c in viral_cards}
+        extras = sorted(
+            (c for c in cards if str(c.get("id") or "") not in have),
+            key=trending_board_quality,
+            reverse=True,
+        )
+        for c in extras:
+            if len(viral_cards) >= MAX_VIRAL_LIST:
+                break
+            if trending_board_quality(c) <= -100:
+                continue
+            viral_cards.append(c)
+            have.add(str(c.get("id") or ""))
+
     # Keep any already-selected topics visible even if they fell outside Top 10.
     if selected_set:
         have = {str(c.get("id")) for c in viral_cards}
@@ -2401,7 +2501,9 @@ def build_research_context(
     elif viral_cards:
         active = viral_cards[0]
 
-    detail = build_signal_detail(active) if active else None
+    # Detail bars/confidence must not dial OpenAI on page render.
+    with _fast_board_build():
+        detail = build_signal_detail(active) if active else None
     if detail:
         for card in viral_cards:
             card["active"] = card["id"] == detail["id"]
@@ -2595,12 +2697,66 @@ def set_active_signal(session: Any, signal_id: str) -> str:
     return sid
 
 
+def clear_active_signal(session: Any) -> None:
+    try:
+        session.pop(SESSION_ACTIVE_KEY, None)
+    except Exception:
+        try:
+            session[SESSION_ACTIVE_KEY] = ""
+        except Exception:
+            pass
+
+
 def get_active_signal_id(session: Any) -> Optional[str]:
     try:
         value = session.get(SESSION_ACTIVE_KEY)
     except Exception:
         return None
     return str(value) if value else None
+
+
+def mark_research_focus_reset(session: Any) -> None:
+    """Remember that the next research board paint should focus today's #1 topic."""
+    try:
+        session[SESSION_RESET_FOCUS_KEY] = "1"
+    except Exception:
+        pass
+    clear_active_signal(session)
+
+
+def consume_research_focus_reset(session: Any) -> bool:
+    """True once if a Mockup/ingest asked to refocus the Trend Signal card."""
+    try:
+        pending = str(session.get(SESSION_RESET_FOCUS_KEY) or "").strip() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if pending:
+            session.pop(SESSION_RESET_FOCUS_KEY, None)
+        return pending
+    except Exception:
+        return False
+
+
+def focus_research_on_top_signal(
+    session: Any,
+    *,
+    user_id: Optional[int] = None,
+    top_signal_id: Optional[str] = None,
+) -> Optional[str]:
+    """
+    After Mockup / fresh ingest: point the Trend Signal detail card at today's #1
+    and single-select it so list + detail + Create Pitch stay in sync.
+    """
+    clear_active_signal(session)
+    sid = str(top_signal_id or "").strip()
+    if sid:
+        set_active_signal(session, sid)
+        set_selected_signal_ids(session, [sid], user_id=user_id)
+    else:
+        set_selected_signal_ids(session, [], user_id=user_id)
+    return sid or None
 
 
 def remember_research_prefs(
@@ -2792,7 +2948,8 @@ def create_pitches_from_signal_ids(
         build_signal_card(topic, index=i) for i, topic in enumerate(selected_topics)
     ]
     logger.info("[create-pitch] Step 1/4 · OpenAI enrich (summary + Agent M take)")
-    _enrich_viral_cards_with_openai(enrich_cards)
+    # Create Pitch path: OpenAI only — never inject heuristic Agent takes into the cluster.
+    _enrich_viral_cards_with_openai(enrich_cards, allow_heuristic=False)
     enrich_by_id = {str(c.get("id")): c for c in enrich_cards}
     for topic in selected_topics:
         card = enrich_by_id.get(str(topic.get("id"))) or {}
@@ -2832,6 +2989,16 @@ def create_pitches_from_signal_ids(
     )
     # Single-topic Create Pitch: keep the strongest card only.
     pitches = list(pitches or [])[:1]
+    signal_id = wanted[0] if wanted else ""
+    topic_id = str(selected_topics[0].get("id") or "") if selected_topics else ""
+    for p in pitches:
+        if not isinstance(p, dict):
+            continue
+        # Stable concept identity across regenerate / approve for this selection.
+        p["signal_id"] = signal_id or topic_id
+        p["id"] = signal_id or topic_id or p.get("id")
+        if topic_id and not p.get("cluster_id"):
+            p["cluster_id"] = topic_id
     logger.info(
         "[create-pitch] Step 3/4 · Scored pitch · count=%d · headline=%s · score=%s",
         len(pitches),
@@ -2855,7 +3022,7 @@ def create_pitches_from_signal_ids(
                 "B": sum(1 for t in selected_topics if "B" in (t.get("layers") or [])),
             },
             "selected_titles": [str(r.get("title") or "") for r in selected_reps],
-            "source_signal_id": wanted[0] if wanted else "",
+            "source_signal_id": signal_id,
         },
     )
     if not run.get("pitches"):
@@ -2863,6 +3030,11 @@ def create_pitches_from_signal_ids(
     logger.info("[create-pitch] Step 4/4 · Saving pitch run + building concept card")
     save_pitch_run(run)
     concepts = pitches_to_concepts(run)
+    for concept in concepts:
+        if signal_id:
+            concept["signal_id"] = signal_id
+            concept["source_signal_id"] = signal_id
+            concept["id"] = signal_id
     logger.info(
         "[create-pitch] Done · signal_id=%s · concept=%s",
         wanted[0] if wanted else "",

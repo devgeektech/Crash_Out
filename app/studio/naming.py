@@ -130,3 +130,18 @@ def display_studio_title(ep: Any) -> str:
     """Title shown in Studio queue / meta everywhere."""
     ep_num = getattr(ep, "episode_number", None)
     return str(getattr(ep, "title", None) or make_studio_episode_name(serial_number=ep_num))
+
+
+def pitch_name_only(title: Optional[str]) -> str:
+    """
+    Strip the EP_YYYY-Mon-DD [(N)] - prefix when present.
+    'EP_2026-Dec-08 (2) - Show Us the Safety Budget' → 'Show Us the Safety Budget'
+    """
+    text = (title or "").strip()
+    if not text:
+        return ""
+    if " - " in text:
+        head, tail = text.split(" - ", 1)
+        if _STAMP_RE.match(head.strip()) and tail.strip():
+            return tail.strip()
+    return text

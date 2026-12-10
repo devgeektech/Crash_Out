@@ -6,13 +6,29 @@
     <div class="page-head">
         <div>
             <h1>Characters Library</h1>
-            <p class="muted">Central Vidu-ready 2D/3D cartoon portraits + voice samples (PNG refs · MP3 3–12s). Never upload photoreal / live-action photos.</p>
         </div>
     </div>
 
     <div class="characters-layout">
         <aside class="char-nav panel">
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 0.25rem;">Cast Roster</h3>
+            <div class="char-roster-head">
+                <h3>Cast Roster</h3>
+                <button
+                    type="button"
+                    class="char-height-ref-btn"
+                    onclick="openHeightRefModal()"
+                    title="Height reference"
+                    aria-label="Open height reference"
+                >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 20V10"></path>
+                        <path d="M10 20V4"></path>
+                        <path d="M16 20v-7"></path>
+                        <path d="M22 20V8"></path>
+                        <path d="M2 20h20"></path>
+                    </svg>
+                </button>
+            </div>
             <p class="muted" style="font-size: 0.85rem; margin-bottom: 0.85rem;">Select character to edit</p>
 
             <button type="button" class="char-list-add" onclick="openAddCharacterModal()" aria-label="Add new character" style="margin-bottom: 0.85rem;">
@@ -73,17 +89,43 @@
         <form method="post" action="/ui/characters/{{ active.id }}/save" class="form-grid">
             <label>Name <input class="input" name="name" value="{{ active.name }}"></label>
             <label>Role <input class="input" name="role" value="{{ active.role }}"></label>
-            <label>Archetype <input class="input" name="archetype" value="{{ active.archetype }}"></label>
-            <label class="full">Description
-                <textarea class="input" name="description" rows="4">{{ active.description }}</textarea>
+            <label class="full">Archetype <input class="input" name="archetype" value="{{ active.archetype }}"></label>
+
+            <label class="full">Psychological profile
+                <textarea class="input" name="description" rows="3" placeholder="Core psychology / worldview">{{ active.description or active.psychological_profile }}</textarea>
             </label>
-            <label class="full">Personality / instructions
-                <textarea class="input" name="personality" rows="3">{{ active.personality }}</textarea>
+            <label class="full">Inner conflict
+                <textarea class="input" name="inner_conflict" rows="2" placeholder="Contradiction that drives the crash-out">{{ active.inner_conflict }}</textarea>
             </label>
-            <label class="full">Visual prompt (2D/3D cartoon only — never photoreal)
-                <textarea class="input" name="visual_prompt" rows="4">{{ active.visual_prompt }}</textarea>
+            <label class="full">Behavior / mannerisms
+                <textarea class="input" name="personality" rows="2" placeholder="Speech + body language ticks">{{ active.behavior or active.personality }}</textarea>
             </label>
-            <label>Tone <input class="input" name="voice_tone" value="{{ active.voice.tone }}"></label>
+            <label class="full">Style
+                <textarea class="input" name="style" rows="2" placeholder="Comedy / acting style">{{ active.style }}</textarea>
+            </label>
+            <label class="full">Relationship dynamics
+                <textarea class="input" name="relationships" rows="2" placeholder="How they clash with Gary / Linda / Chris / Chloe">{{ active.relationships }}</textarea>
+            </label>
+            <label class="full">On-screen visible traits (Vidu action cues)
+                <textarea class="input" name="visible_traits" rows="2" placeholder="Signature gestures that must appear on camera">{{ active.visible_traits }}</textarea>
+            </label>
+            <label class="full">Lexicon / buzzwords (comma-separated)
+                <textarea class="input" name="lexicon" rows="2">{% if active.lexicon is string %}{{ active.lexicon }}{% else %}{{ (active.lexicon or [])|join(', ') }}{% endif %}</textarea>
+            </label>
+            <label class="full">Catchphrases (one per line)
+                <textarea class="input" name="catchphrases" rows="2">{% if active.catchphrases is string %}{{ active.catchphrases }}{% else %}{{ (active.catchphrases or [])|join('\n') }}{% endif %}</textarea>
+            </label>
+            <label class="full">Crash-out trigger
+                <input class="input" name="trigger" value="{{ active.trigger or '' }}">
+            </label>
+
+            <label class="full">Visual prompt helper only (appearance SoT = reference PNG above)
+                <textarea class="input" name="visual_prompt" rows="3">{{ active.visual_prompt }}</textarea>
+            </label>
+            <label>Tone <input class="input" name="voice_tone" value="{{ active.tone or active.voice.tone }}"></label>
+            <label class="full">Pacing
+                <input class="input" name="pacing" value="{{ active.pacing or '' }}" placeholder="e.g. Soft then rapid rally ~1.25x">
+            </label>
             <label>Speed hint
                 <input
                     class="input input-speed"
@@ -115,6 +157,35 @@
     </div>
     </div>
 </section>
+
+<!-- Height Reference Modal -->
+<div id="height-ref-modal" class="char-modal-backdrop" onclick="handleHeightRefBackdropClick(event)">
+    <div class="char-modal-card height-ref-modal-card">
+        <div class="char-modal-head">
+            <div>
+                <h2>Height reference</h2>
+            </div>
+            <button type="button" class="char-modal-close" onclick="closeHeightRefModal()" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="height-ref-modal-preview">
+            {% if height_ref and height_ref.available and height_ref.url %}
+            <img src="{{ height_ref.url }}" alt="Cast height comparison chart">
+            {% else %}
+            <div class="height-ref-empty muted">No height chart yet — upload a side-by-side lineup with guide lines.</div>
+            {% endif %}
+        </div>
+        <form method="post" action="/ui/characters/height-ref" enctype="multipart/form-data" class="height-ref-form">
+            <input type="hidden" name="char_id" value="{{ active.id }}">
+            <label class="full">Replace height chart
+                <input class="input" type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
+            </label>
+            <div class="height-ref-form-actions">
+                <button type="button" class="btn btn-ghost" onclick="closeHeightRefModal()">Cancel</button>
+                <button class="btn btn-primary" type="submit">Replace</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <!-- Add New Character Modal -->
 <div id="add-character-modal" class="char-modal-backdrop" onclick="handleBackdropClick(event)">
@@ -218,6 +289,28 @@ function handleBackdropClick(e) {
     }
 }
 
+function openHeightRefModal() {
+    var modal = document.getElementById('height-ref-modal');
+    if (modal) {
+        modal.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+
+function closeHeightRefModal() {
+    var modal = document.getElementById('height-ref-modal');
+    if (modal) {
+        modal.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
+
+function handleHeightRefBackdropClick(e) {
+    if (e.target.id === 'height-ref-modal') {
+        closeHeightRefModal();
+    }
+}
+
 function confirmDeleteCharacter(charId, charName) {
     var modal = document.getElementById('delete-character-modal');
     var form = document.getElementById('delete-character-form');
@@ -246,6 +339,7 @@ function handleDeleteBackdropClick(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         closeAddCharacterModal();
+        closeHeightRefModal();
         closeDeleteCharacterModal();
     }
 });

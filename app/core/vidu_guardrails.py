@@ -290,8 +290,9 @@ def apply_vidu_prompt_guardrails(
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
 
-    if max_chars is not None and len(text) > max_chars:
-        text = text[: max_chars - 1].rstrip() + "…"
+    # Never mid-truncate with "…". Over-budget prompts must be rebuilt compact upstream
+    # (build_scene_prompt / prepare_api_prompt), not chopped mid-Set-lock.
+    _ = max_chars
 
     return GuardrailResult(original=original, cleaned=text, hits=hits)
 
@@ -318,10 +319,15 @@ def guardrail_system_instructions() -> str:
         "- CARTOON ONLY for every asset: characters, props, backgrounds, phone/TV screens, "
         "and reference imagery must be stylized 2D/3D cel animation matching Crash Out refs. "
         "Never photoreal, live-action, CGI-real humans, stock photos, or realistic reference images.\n"
-        "- Phone/TV screens: blank cartoon glow or simple icons only — never photos, "
-        "camera footage, maps, or realistic images on a device screen.\n"
-        "- Anatomy: exactly two hands per character; no floating/extra limbs; "
-        "no pupils drawn onto eyeglasses.\n"
+        "- Phone/TV screens: matte charcoal / soft dim abstract UI shapes only — never bright "
+        "blank white/cyan full-panel glows, never photos, camera footage, maps, or realistic images.\n"
+        "- Motion & staging: subtle grounded overlapping reactions (listeners react while someone speaks); "
+        "no crouch-spin / twitchy thrash / unnatural limb flailing; "
+        "minimal props (0–1 fixed background prop — no juggling/stacking/tumblers); props never cover faces/torsos; "
+        "snappy energetic delivery ~10% faster (no slow lethargic speech); mouths lip-sync spoken words.\n"
+        "- Anatomy: exactly two hands attached to visible arms+torso and exactly two eyes per character "
+        "(one pupil each; Chloe never has four eyeballs); never floating/orphan hands or hand-only "
+        "overlays on mouse/controller/keyboard; no pupils on eyeglasses.\n"
     )
 
 

@@ -162,8 +162,14 @@ def fetch_vidu_credit_balance(*, force: bool = False, maybe_alert: bool = True) 
                 "status_code": result.get("status_code"),
             }
     except Exception as exc:
-        logger.warning("Vidu credit balance fetch failed: %s", exc)
-        payload = _empty_payload(error=str(exc), mode=mode)
+        try:
+            from app.engines.vidu_engine import format_vidu_network_error
+
+            err = format_vidu_network_error(exc, where="Vidu credits")
+        except Exception:
+            err = str(exc)
+        logger.warning("Vidu credit balance fetch failed: %s", err)
+        payload = _empty_payload(error=err, mode=mode)
 
     with _LOCK:
         _CACHE["payload"] = payload

@@ -224,6 +224,41 @@ def sanitize_foreign_scene_media(ep: Episode) -> Dict[str, Any]:
     return {"changed": changed, "removed": removed, "kept": len(kept)}
 
 
+def invalidate_merged_master(ep: Episode, *, reason: str = "") -> bool:
+    """
+    Mark the episode master as stale so the next full-clip completion re-stitches.
+
+    Cleared on any scene regen — otherwise _maybe_merge_when_ready would keep the
+    old merged_60s.mp4 when scenes_merged was still True.
+    """
+    changed = False
+    if getattr(ep, "scenes_merged", False):
+        ep.scenes_merged = False
+        changed = True
+    prev_merge = getattr(ep, "merged_video_url", None)
+    if prev_merge:
+        ep.merged_video_url = None
+        changed = True
+    if getattr(ep, "video_url", None) and (
+        not prev_merge or ep.video_url == prev_merge
+    ):
+        # Drop master pointer only; keep scene-level URLs elsewhere.
+        if prev_merge or str(ep.video_url or "").endswith(("merged_60s.mp4", "merged.mp4")):
+            ep.video_url = None
+            changed = True
+    if changed and reason:
+        try:
+            from app.agents.agent_m_orchestrator import orchestrator
+
+            orchestrator.log(
+                ep.id,
+                f"Master merge invalidated · {reason}",
+            )
+        except Exception:
+            pass
+    return changed
+
+
 def archive_clip_before_regen(
     ep: Episode,
     scene_id: int,
@@ -274,9 +309,13 @@ def archive_clip_before_regen(
         cleared.append(sv)
     ep.scene_videos = cleared
 
+    # Any regen makes the previous FFmpeg master out of date.
+    invalidate_merged_master(ep, reason=f"Scene {sid} regenerating")
+
     entry = {
         "version": version_num,
-        "prompt": (prompt or "")[:4000],
+        # Full Vidu prompt — never mid-string truncate for clip history / debug.
+        "prompt": prompt or "",
         "path": archived_rel,
         "created_at": time.time(),
         "engine": engine,

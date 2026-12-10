@@ -265,3 +265,113 @@ def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
         "aspect": round(aspect, 4),
         "message": " ".join(notes),
     }
+
+
+def save_height_ref_image(src_path: str) -> Dict[str, Any]:
+    """
+    Store cast height comparison chart under assets/.
+
+    Writes master PNG to HEIGHT_REF_SOURCE_PATH and a lean JPEG sibling
+    (HEIGHT_REF_PATH) for Vidu POST body size.
+    """
+    from PIL import Image
+
+    from app.paths import ASSETS_DIR, HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH
+
+    src = os.path.abspath(src_path)
+    if not os.path.isfile(src):
+        raise ValueError("Height reference image file is missing.")
+    size_bytes = os.path.getsize(src)
+    if size_bytes < 32:
+        raise ValueError("Height reference image file is empty.")
+    if size_bytes > VIDU_IMAGE_MAX_BYTES:
+        raise ValueError("Height reference exceeds Vidu 50MB limit.")
+
+    try:
+        with Image.open(src) as im:
+            im.load()
+            width, height = im.size
+            mode = im.mode
+            if mode in ("RGBA", "LA") or (mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                # Chart is usually light/white — flatten onto white.
+                background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+                background.paste(rgba, mask=rgba.split()[-1])
+                rgb = background.convert("RGB")
+            else:
+                rgb = im.convert("RGB")
+    except Exception as exc:
+        raise ValueError(f"Could not read height reference image: {exc}") from exc
+
+    if width < VIDU_IMAGE_MIN_PX or height < VIDU_IMAGE_MIN_PX:
+        raise ValueError(
+            f"Height reference is {width}×{height} — need at least "
+            f"{VIDU_IMAGE_MIN_PX}×{VIDU_IMAGE_MIN_PX}."
+        )
+    aspect = width / float(height)
+    if aspect < VIDU_IMAGE_MIN_ASPECT or aspect > VIDU_IMAGE_MAX_ASPECT:
+        raise ValueError(
+            f"Height reference aspect {width}:{height} is outside Vidu's 1:5–5:1 range."
+        )
+
+    os.makedirs(ASSETS_DIR, exist_ok=True)
+    rgb.save(HEIGHT_REF_SOURCE_PATH, format="PNG", optimize=True)
+    if not os.path.isfile(HEIGHT_REF_SOURCE_PATH) or os.path.getsize(HEIGHT_REF_SOURCE_PATH) < 500:
+        raise ValueError("Failed to write height reference PNG.")
+
+    # Lean JPEG for Vidu attachment (keep under POST body budget).
+    vidu_im = rgb
+    max_w = 1280
+    if vidu_im.width > max_w:
+        new_h = int(vidu_im.height * max_w / float(vidu_im.width))
+        vidu_im = vidu_im.resize((max_w, max(1, new_h)), Image.Resampling.LANCZOS)
+    vidu_im.save(HEIGHT_REF_PATH, format="JPEG", quality=85, optimize=True)
+
+    return {
+        "path": HEIGHT_REF_SOURCE_PATH,
+        "vidu_path": HEIGHT_REF_PATH,
+        "width": width,
+        "height": height,
+        "aspect": round(aspect, 4),
+        "message": (
+            f"Height chart saved ({width}×{height}). "
+            "Attached as scale-only Vidu ref when ≥2 speakers share a clip."
+        ),
+        "url": f"/assets/height-ref.png?v={int(os.path.getmtime(HEIGHT_REF_SOURCE_PATH))}",
+    }
+
+
+def height_ref_status() -> Dict[str, Any]:
+    """UI helper: whether the height chart exists + preview URL."""
+    from app.paths import HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH
+
+    src = HEIGHT_REF_SOURCE_PATH if os.path.isfile(HEIGHT_REF_SOURCE_PATH) else None
+    lean = HEIGHT_REF_PATH if os.path.isfile(HEIGHT_REF_PATH) else None
+    path = src or lean
+    if not path:
+        return {
+            "available": False,
+            "url": None,
+            "width": None,
+            "height": None,
+            "path": None,
+        }
+    width = height = None
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            width, height = im.size
+    except Exception:
+        pass
+    ver = int(os.path.getmtime(path))
+    # Prefer master PNG for UI preview.
+    url_name = "height-ref.png" if src else "height-ref.vidu.jpg"
+    return {
+        "available": True,
+        "url": f"/assets/{url_name}?v={ver}",
+        "width": width,
+        "height": height,
+        "path": path,
+        "vidu_ready": bool(lean),
+    }
