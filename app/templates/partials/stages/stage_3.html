@@ -5,13 +5,19 @@
             <p class="panel-desc">Animation & Rendering · Scene clips and the full episode assemble here after Generate Video.</p>
         </div>
         <div class="panel-actions">
+            {% set video_ready = all_clips_ready|default(false) and master_video is defined and master_video.has_video and master_video.playable_url %}
             <button
                 class="btn btn-primary"
                 type="button"
+                {% if video_ready %}
                 hx-post="/ui/gateway/3/approve"
                 hx-target="#workspace"
                 hx-swap="outerHTML"
                 hx-indicator="#busy"
+                {% else %}
+                disabled
+                title="Available after all clips render and the full episode is ready"
+                {% endif %}
             >Approve video</button>
         </div>
     </div>
@@ -19,7 +25,7 @@
     <div class="section-block">
         <div class="section-head">
             <div>
-                <h3>Video Clips</h3>
+                <h3>{{ pitch_name_only(ep.title) if ep and ep.title else 'Episode' }}</h3>
                 <p>Each clip is a standalone vertical render.</p>
             </div>
         </div>
@@ -35,54 +41,6 @@
             </div>
         </div>
 
-        <div class="master-merged-wrapper">
-            <div class="master-merged-player-box">
-                {% if master_video is defined and master_video.has_video and master_video.playable_url %}
-                <div class="scene-video-frame">
-                    <video
-                        id="main-video-player"
-                        class="scene-video"
-                        controls
-                        playsinline
-                        webkit-playsinline
-                        preload="metadata"
-                        src="{{ master_video.playable_url }}"
-                    ></video>
-                </div>
-                {% else %}
-                <div class="scene-video-placeholder tall">Full episode pending</div>
-                {% endif %}
-            </div>
-            <div class="master-controls-pane">
-                <div class="master-title-row">
-                    <div class="master-title">Full episode</div>
-                    {% if (master_video is defined and master_video.merged) or ep.scenes_merged %}
-                    <span class="badge badge-ok">Ready</span>
-                    {% else %}
-                    <span class="badge badge-warn">Pending</span>
-                    {% endif %}
-                </div>
-                <div class="master-actions">
-                    {% set master_ready = master_video is defined and master_video.has_video and master_video.playable_url %}
-                    {% if all_clips_ready|default(false) and master_ready %}
-                    <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
-                    {% else %}
-                    <span class="btn btn-ghost disabled" title="Available after all clips render successfully">Download MP4</span>
-                    {% endif %}
-                </div>
-                <div class="stats-grid">
-                    <div class="stat-box" style="border: 1px solid rgba(255, 45, 138, 0.3); background: rgba(255, 45, 138, 0.05);">
-                        <div class="k" style="color: var(--brand); font-weight: 700;">Total Credits</div>
-                        <div class="v" style="color: var(--brand); font-size: 1.15rem; font-weight: 700;">
-                            {{ '%.0f'|format(cost_summary.total_credits|default(0.0)) }} cr
-                        </div>
-                    </div>
-                    <div class="stat-box"><div class="k">Container</div><div class="v">H.264 · MP4</div></div>
-                    <div class="stat-box"><div class="k">Audio</div><div class="v">Native AAC</div></div>
-                    <div class="stat-box"><div class="k">Aspect</div><div class="v">9:16 vertical</div></div>
-                    <div class="stat-box"><div class="k">Duration</div><div class="v">~55 seconds</div></div>
-                </div>
-            </div>
-        </div>
+        {% include "partials/master_video_panel.html" %}
     </div>
 </section>

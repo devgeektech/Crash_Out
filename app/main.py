@@ -129,6 +129,14 @@ async def _lifespan(_app: FastAPI):
     start_worker()
     start_agent0_scheduler()
 
+    # Warm Trend Research board off the request path so cold /studio paints fast.
+    try:
+        from app.trends.research_ui import _refresh_board_cache_background
+
+        _refresh_board_cache_background()
+    except Exception:
+        pass
+
     # Background Temporal connect (+ optional embedded worker).
     # Under uvicorn --reload the worker is skipped so Windows does not hang.
     temporal_boot = asyncio.create_task(start_temporal_runtime(), name="temporal-boot")
@@ -198,6 +206,7 @@ app.include_router(ui_router)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/characters", StaticFiles(directory=CHARACTERS_DIR), name="characters")
+app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 app.mount("/outputs", StaticFiles(directory=OUTPUT_DIR), name="outputs")
 
 
@@ -400,11 +409,13 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
 
     orchestrator.approve_gateway(ep.id, 1, payload)
     orchestrator.log(ep.id, "Agent 1 generating satirical script & merch punchline...")
+    selected_concept = ep.selected_concept or payload.get("selected_concept") or {}
     script_data = scriptwriter_agent.generate_script(
-        ep.selected_concept,
+        selected_concept,
         episode_id=ep.id,
         user_id=getattr(ep, "user_id", None),
     )
+    ep.merch_punchline = orchestrator.prefer_pitch_merch_hook(script_data, selected_concept)
 
     passed, qa_msg = orchestrator.validate_script_qa(script_data)
     orchestrator.log(ep.id, qa_msg)
@@ -416,7 +427,6 @@ def approve_gateway_1(payload: Dict[str, Any] = Body(...)):
         checklists = dict(ep.qa_checklists or {})
         checklists["script_ratings"] = script_data["qa_ratings"]
         ep.qa_checklists = checklists
-    ep.merch_punchline = script_data.get("merch_punchline_trigger")
     ep.status = "WAITING_GATEWAY_2"
     ep.current_gateway = 2
     set_production_status(ep, "scripting")
@@ -759,13 +769,14 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
         ep.video_url = ep.merged_video_url
         ep.scenes_merged = True
         ep.video_qa_passed = True
-        set_production_status(ep, "generating")
+        set_production_status(ep, "review")
         orchestrator.log(
             ep.id,
             f"FFmpeg concat success: {merged_rel} ({merge_res.get('file_size_kb')} KB)",
         )
     else:
         orchestrator.log(ep.id, f"FFmpeg merge failed: {merge_res.get('error')}")
+        ep.scenes_merged = False
         if ep.scene_videos:
             ep.video_url = ep.scene_videos[0].get("video_url")
 
@@ -906,6 +917,15 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     if not ep:
         raise HTTPException(status_code=404, detail="No active episode")
 
+    from app.studio.generation import set_production_status
+    from app.ui import _video_ready_for_review
+
+    if not _video_ready_for_review(ep):
+        raise HTTPException(
+            status_code=400,
+            detail="Finish generating all scene clips before approving video.",
+        )
+
     orchestrator.approve_gateway(ep.id, 3, payload)
     orchestrator.log(ep.id, "Agent 4 preparing social metadata and merch mockup...")
     deploy_result = publisher_agent.prepare_deployment(
@@ -917,9 +937,8 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     ep.social_posts = deploy_result.get("social", {})
     ep.merch_listing = deploy_result.get("merch", {})
     ep.merch_mockup_url = deploy_result.get("mockup_url")
-    from app.studio.generation import mark_episode_final
-
-    mark_episode_final(ep)
+    # Gate 3 stays in Studio; Episode Management is Gate 5 only.
+    set_production_status(ep, "review")
     state_manager.save()
     return ep.dict()
 

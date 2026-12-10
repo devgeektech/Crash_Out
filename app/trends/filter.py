@@ -1,11 +1,89 @@
 """
 Score raw trends against Crash Out Personas themes.
 Drops hard-news / celebrity / non-suburban noise.
+Also enforces US-trending relevance (reject India/foreign-only culture headlines).
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Tuple
+
+# Strong non-US geography / culture markers — Trend Research is US-only.
+_NON_US_GEO_RE = re.compile(
+    r"(?i)\b("
+    r"india|indian|mumbai|delhi|bengaluru|bangalore|hyderabad|chennai|kolkata|"
+    r"bollywood|rupee|bjp|lok\s*sabha|anupamaa?|hindi\s+serial|soap\s+opera|"
+    r"pakistan|karachi|lahore|bangladesh|dhaka|sri\s+lanka|nepal|"
+    r"nigeria|lagos|kenya|nairobi|ghana|"
+    r"philippines|manila|indonesia|jakarta|vietnam|hanoi|thailand|bangkok|"
+    r"saudi\s+arabia|riyadh|uae|dubai|qatar|doha|"
+    r"china|beijing|shanghai|chinese\s+communist|ccp|"
+    r"north\s+korea|pyongyang|iran|tehran|"
+    r"ukraine\s+war\s+update|moscow\s+mayor|"
+    r"uk\s+only|britain\s+only|england\s+only|"
+    r"toronto\s+only|ontario\s+politics|australian\s+politics|"
+    r"bbc\s+india|times\s+of\s+india|ndtv|hindustan\s+times|indian\s+express|"
+    r"open\s+magazine|the\s+hindu|deccan\s+herald"
+    r")\b"
+)
+
+# Explicit US anchors that can keep a story even if a foreign place is mentioned
+# (e.g. "US F-16 near Strait of Hormuz", "Indian-American in Texas").
+_US_ANCHOR_RE = re.compile(
+    r"(?i)\b("
+    r"united\s+states|\bu\.?s\.?a\.?\b|\bu\.s\.\b|\bus\b|america|american|"
+    r"white\s+house|congress|capitol\s+hill|pentagon|fbi|cia|nasa|"
+    r"new\s+york|nyc|los\s+angeles|\bla\b|chicago|houston|dallas|miami|"
+    r"san\s+francisco|seattle|boston|atlanta|denver|phoenix|detroit|"
+    r"california|texas|florida|ohio|pennsylvania|georgia|arizona|michigan|"
+    r"washington\s+d\.?c\.?|brooklyn|manhattan|hollywood|queens|"
+    r"nba|nfl|mlb|nhl|ncaa|march\s+madness|"
+    r"tiktok\s+usa|gen\s+z\s+america|hoa|nextdoor|suburb"
+    r")\b"
+)
+
+_NON_US_OUTLET_RE = re.compile(
+    r"(?i)\b("
+    r"times\s+of\s+india|ndtv|hindustan\s+times|indian\s+express|the\s+hindu|"
+    r"deccan\s+herald|open\s+magazine|india\s+today|news18|zee\s+news|"
+    r"geo\s+news|dawn\.com|al\s+jazeera\s+india"
+    r")\b"
+)
+
+
+def is_us_relevant_trend(item: Dict[str, Any] | str) -> bool:
+    """
+    True when a headline looks like a US-trending topic for Crash Out.
+
+    Foreign places can appear when the story is US-framed (US military, diaspora
+    in a US city). Clear India/Bollywood/foreign-outlet culture pieces are out.
+    """
+    if isinstance(item, str):
+        title = item
+        snippet = ""
+        outlet = ""
+        source = ""
+    else:
+        title = str(item.get("title") or "")
+        snippet = str(item.get("snippet") or "")
+        outlet = str(item.get("outlet") or "")
+        source = str(item.get("source") or "")
+
+    blob = f"{title} {snippet} {outlet} {source}".strip()
+    if not blob:
+        return False
+
+    if _NON_US_OUTLET_RE.search(blob):
+        # India/foreign entertainment wires only keep if US-framed in the title.
+        if not _US_ANCHOR_RE.search(title):
+            return False
+
+    non_us = _NON_US_GEO_RE.search(f"{title} {snippet}")
+    if non_us and not _US_ANCHOR_RE.search(title):
+        return False
+
+    return True
+
 
 # Word-ish tokens; matched with word boundaries where short (avoid "tip" in random words).
 FIT_KEYWORDS = [
@@ -141,6 +219,8 @@ def _keyword_hits(text: str) -> int:
 def score_fit(item: Dict[str, Any]) -> float:
     text = _title_text(item)
     if not text.strip():
+        return 0.0
+    if not is_us_relevant_trend(item):
         return 0.0
     for bad in REJECT_KEYWORDS:
         if bad in text:

@@ -25,14 +25,16 @@ except Exception:  # pragma: no cover
 _PLAY_RES_X = 1080
 _PLAY_RES_Y = 1920
 
-# Soft speaker accent colours (ASS &HAABBGGRR).
+# Kinetic caption fill colour (ASS &HAABBGGRR) — fixed white for every speaker.
+_CAPTION_COLOR_WHITE = "&H00FFFFFF"
+# Legacy map kept for reference; burn-in always uses white.
 _SPEAKER_COLORS: Dict[str, str] = {
-    "gary": "&H00FFFFFF",
-    "linda": "&H00FFD9B3",
-    "chris": "&H00B8F0C8",
-    "chloe": "&H00F0C8FF",
+    "gary": _CAPTION_COLOR_WHITE,
+    "linda": _CAPTION_COLOR_WHITE,
+    "chris": _CAPTION_COLOR_WHITE,
+    "chloe": _CAPTION_COLOR_WHITE,
 }
-_DEFAULT_COLOR = "&H00FFFFFF"
+_DEFAULT_COLOR = _CAPTION_COLOR_WHITE
 
 
 def _ass_time(seconds: float) -> str:
@@ -81,11 +83,11 @@ def _escape_ass_text(text: str) -> str:
 
 
 def _kinetic_override(character: str) -> str:
-    """Pop-in bounce + fade for TikTok-style kinetic captions."""
-    color = _SPEAKER_COLORS.get((character or "").lower().strip(), _DEFAULT_COLOR)
+    """Pop-in bounce + fade for TikTok-style kinetic captions (white fill)."""
+    _ = character  # Speaker accent colours retired — always white.
     return (
         r"{\an2\bord5\shad0\fsp0"
-        f"\\c{color}"
+        f"\\c{_CAPTION_COLOR_WHITE}"
         r"\fad(90,110)"
         r"\t(0,140,\fscx112\fscy112)"
         r"\t(140,280,\fscx100\fscy100)}"
@@ -93,7 +95,7 @@ def _kinetic_override(character: str) -> str:
 
 
 def probe_media_duration_sec(path: str) -> float:
-    """Best-effort media duration via ffprobe (0.0 on failure)."""
+    """Best-effort media duration via ffprobe, then ffmpeg -i (0.0 on failure)."""
     if not path or not os.path.isfile(path):
         return 0.0
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
@@ -123,6 +125,21 @@ def probe_media_duration_sec(path: str) -> float:
                 return max(0.0, float(proc.stdout.strip()))
         except Exception:
             continue
+    # imageio-ffmpeg ships ffmpeg.exe without ffprobe on Windows — parse -i banner.
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-hide_banner", "-i", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+        match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
+        if match:
+            hh, mm, ss = match.groups()
+            return int(hh) * 3600 + int(mm) * 60 + float(ss)
+    except Exception:
+        pass
     return 0.0
 
 
@@ -441,6 +458,7 @@ def burn_kinetic_captions(
         work_dir, f"captioned_tmp_{os.getpid()}_{int(time.time() * 1000)}.mp4"
     )
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    src_dur = probe_media_duration_sec(video_path)
     ass_filter = f"ass='{_ffmpeg_ass_path(ass_file)}'"
     cmd = [
         ffmpeg,
@@ -490,26 +508,69 @@ def burn_kinetic_captions(
                     pass
             return {"success": False, "error": f"Caption burn-in failed: {err or 'unknown'}"}
 
+        out_dur = probe_media_duration_sec(tmp_out)
+        if src_dur and out_dur and out_dur < src_dur * 0.95:
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
+            return {
+                "success": False,
+                "error": (
+                    f"Caption burn shortened clip ({src_dur:.2f}s → {out_dur:.2f}s); "
+                    "kept original"
+                ),
+                "output_path": video_path,
+                "skipped": True,
+            }
+
         final_path = dest
         if replace_input and os.path.abspath(dest) == os.path.abspath(video_path):
-            # Atomic-ish replace: move captioned onto the merged master path.
+            # Never leave the clip missing: only swap after captioned output validates,
+            # and always restore the pre-caption backup if the final put fails.
             backup = video_path + ".pre_captions.bak"
+            moved_aside = False
             try:
                 if os.path.isfile(backup):
                     os.remove(backup)
                 os.replace(video_path, backup)
+                moved_aside = True
                 os.replace(tmp_out, video_path)
+                if not os.path.isfile(video_path) or os.path.getsize(video_path) < 5000:
+                    raise OSError("Captioned replace produced missing/tiny output")
                 try:
                     os.remove(backup)
                 except OSError:
                     pass
                 final_path = video_path
-            except OSError:
-                # Fallback copy if replace fails mid-flight.
-                shutil.copy2(tmp_out, video_path)
+            except OSError as replace_exc:
+                # Restore original clip first so Studio never loses the render.
+                if moved_aside and os.path.isfile(backup) and not (
+                    os.path.isfile(video_path) and os.path.getsize(video_path) > 5000
+                ):
+                    try:
+                        os.replace(backup, video_path)
+                        moved_aside = False
+                    except OSError:
+                        try:
+                            shutil.copy2(backup, video_path)
+                            moved_aside = False
+                        except OSError:
+                            pass
+                # Prefer keeping the original over a broken captioned file.
                 if os.path.isfile(tmp_out):
-                    os.remove(tmp_out)
-                final_path = video_path
+                    try:
+                        os.remove(tmp_out)
+                    except OSError:
+                        pass
+                return {
+                    "success": False,
+                    "error": (
+                        f"Caption replace failed (original clip restored): {replace_exc}"
+                    ),
+                    "output_path": video_path if os.path.isfile(video_path) else backup,
+                    "skipped": True,
+                }
         else:
             if os.path.abspath(tmp_out) != os.path.abspath(dest):
                 if os.path.isfile(dest):
@@ -526,6 +587,7 @@ def burn_kinetic_captions(
             "time_offset_sec": offset if (offset := max(0.0, float(time_offset_sec or 0.0))) else 0.0,
             "file_size_bytes": size,
             "file_size_kb": size // 1024,
+            "duration_sec": out_dur or src_dur,
             "latency_sec": round(time.time() - start, 2),
         }
     except subprocess.TimeoutExpired:

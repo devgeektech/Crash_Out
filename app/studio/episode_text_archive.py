@@ -7,7 +7,7 @@ One combined .txt per generation, named after the episode title:
   ...
 
 Each file flows:
-  APPROVED PITCH → PROMPT → SCRIPT
+  APPROVED PITCH → PROMPT → SCRIPT (complete Vidu prompts per scene only)
 """
 from __future__ import annotations
 
@@ -16,6 +16,31 @@ import os
 from typing import Any, Dict, List, Optional
 
 from app.paths import TEMP_EPISODES_DIR, build_episode_folder_name, sanitize_episode_folder_name
+
+
+def _scene_vidu_prompt(sc: Dict[str, Any]) -> str:
+    """
+    Return the complete prompt we send / would send to Vidu for this scene.
+    Prefer stored source/vidu prompt when complete; otherwise rebuild from structured fields.
+    """
+    stored = str(sc.get("source_prompt") or sc.get("vidu_prompt") or "").strip()
+    has_dialogue = any(
+        str((d or {}).get("text") or "").strip() for d in (sc.get("dialogue") or [])
+    )
+    # Rebuild when missing, mid-truncated, or Dialogue absent from a structured scene.
+    needs_rebuild = has_dialogue and (
+        not stored
+        or "…" in stored
+        or ("dialogue:" not in stored.lower())
+    )
+    if needs_rebuild:
+        try:
+            from app.core.prompts import build_scene_prompt
+
+            return build_scene_prompt(sc, prefer_source=False).strip()
+        except Exception:
+            return stored
+    return stored
 
 
 _LEGACY_SPLIT_FILES = (
@@ -84,49 +109,103 @@ def _cleanup_legacy_split_files(ep: Any) -> None:
                 pass
 
 
-def _fmt_pitch(pitch: Dict[str, Any]) -> str:
-    lines: List[str] = []
-    fields = [
-        ("id", "ID"),
-        ("headline", "Headline"),
-        ("title", "Title"),
-        ("episode_name", "Episode name"),
-        ("rank", "Rank"),
-        ("consensus_score", "Consensus score"),
-        ("sensitivity_flag", "Sensitivity"),
-        ("run_date", "Run date"),
-        ("tone", "Tone"),
-        ("cultural_hook", "Cultural hook"),
-        ("youth_sentiment_summary", "Youth take"),
-        ("crash_out_angle", "Crash-out angle"),
-        ("premise", "Premise"),
-        ("synopsis", "Synopsis"),
-        ("conflict", "Conflict"),
-        ("comedy_angle", "Comedy angle"),
-        ("possible_storyline", "Possible storyline"),
-        ("character_involvement", "Character involvement"),
-        ("episode_potential", "Episode potential"),
-        ("proposed_merch_hook", "Proposed merch hook"),
-        ("suggested_merch", "Suggested merch"),
-        ("merch_punchline", "Merch punchline"),
-        ("characters_involved", "Characters involved"),
-        ("source_trends", "Source trends"),
-        ("sources", "Sources"),
-        ("score_breakdown", "Score breakdown"),
-    ]
-    for key, label in fields:
-        val = pitch.get(key)
+def _pitch_norm(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, (dict, list)):
+        return json.dumps(val, sort_keys=True, ensure_ascii=False)
+    return " ".join(str(val).split()).strip().lower()
+
+
+def _pitch_first(*vals: Any) -> Any:
+    for val in vals:
         if val is None or val == "" or val == [] or val == {}:
             continue
+        return val
+    return None
+
+
+def _fmt_pitch(pitch: Dict[str, Any]) -> str:
+    """
+    Format approved-pitch fields used by Agent 1 / archive readers.
+    Drop unused aliases (title/episode_name, premise/synopsis/conflict, etc.)
+    when they only duplicate the canonical value.
+    """
+    lines: List[str] = []
+    seen_norms: set = set()
+
+    def _emit(label: str, val: Any) -> None:
+        if val is None or val == "" or val == [] or val == {}:
+            return
+        norm = _pitch_norm(val)
+        if norm and norm in seen_norms:
+            return
+        if norm:
+            seen_norms.add(norm)
         if isinstance(val, (dict, list)):
             lines.append(f"{label}:")
             lines.append(json.dumps(val, indent=2, ensure_ascii=False))
         else:
             lines.append(f"{label}: {val}")
+
+    # Metadata (always unique keys)
+    for key, label in (
+        ("id", "ID"),
+        ("rank", "Rank"),
+        ("consensus_score", "Consensus score"),
+        ("sensitivity_flag", "Sensitivity"),
+        ("run_date", "Run date"),
+        ("tone", "Tone"),
+    ):
+        _emit(label, pitch.get(key))
+
+    # Canonical Agent 0 / Agent 1 pitch-card fields.
+    episode_name = _pitch_first(pitch.get("episode_name"), pitch.get("headline"), pitch.get("title"))
+    _emit("Episode name", episode_name)
+    _emit(
+        "Comedy angle",
+        _pitch_first(
+            pitch.get("comedy_angle"),
+            pitch.get("youth_sentiment_summary"),
+            pitch.get("cultural_hook"),
+        ),
+    )
+    _emit(
+        "Storyline",
+        _pitch_first(
+            pitch.get("possible_storyline"),
+            pitch.get("crash_out_angle"),
+            pitch.get("premise"),
+            pitch.get("synopsis"),
+            pitch.get("conflict"),
+        ),
+    )
+    _emit("Character involvement", pitch.get("character_involvement"))
+    _emit("Episode potential", pitch.get("episode_potential"))
+    # Merch == episode name by rule; emit explicitly even when identical.
+    merch = _pitch_first(
+        pitch.get("merch_punchline"),
+        pitch.get("episode_name"),
+        pitch.get("proposed_merch_hook"),
+        pitch.get("suggested_merch"),
+        episode_name,
+    )
+    if merch:
+        lines.append(f"Merch punchline: {merch}")
+        if _pitch_norm(merch):
+            seen_norms.add(_pitch_norm(merch))
+    _emit("Characters involved", pitch.get("characters_involved"))
+    _emit("Sources", _pitch_first(pitch.get("sources"), pitch.get("source_trends")))
+    _emit("Score breakdown", pitch.get("score_breakdown"))
+
     return "\n".join(lines) if lines else "(empty pitch)"
 
 
 def _fmt_script(script: Dict[str, Any]) -> str:
+    """
+    Archive the complete per-scene Vidu prompts only (same text sent to Vidu / shown
+    in the Scriptwriter textarea). Structured field dumps are omitted as duplicates.
+    """
     lines: List[str] = [
         f"Episode ID: {script.get('episode_id') or ''}",
         f"Title: {script.get('episode_title') or ''}",
@@ -138,31 +217,17 @@ def _fmt_script(script: Dict[str, Any]) -> str:
         "",
     ]
     for sc in script.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
         sid = sc.get("scene_id")
-        lines.append(f"--- Scene {sid}: {sc.get('title') or ''} ---")
-        lines.append(f"Time: {sc.get('time_range') or ''} ({sc.get('duration_sec')}s)")
-        lines.append(f"Location: {sc.get('location') or ''}")
-        lines.append(f"Camera: {sc.get('camera_cue') or ''}")
-        lines.append(f"Action: {sc.get('scene_action') or ''}")
-        lines.append(f"SFX: {sc.get('sfx') or ''}")
-        lines.append("Dialogue:")
-        for d in sc.get("dialogue") or []:
-            who = str(d.get("character") or "?").upper()
-            text = str(d.get("text") or "").strip()
-            vtag = str(d.get("voice_tag") or d.get("emotion") or "").strip()
-            action = str(d.get("action") or "").strip()
-            cam = str(d.get("camera_cue") or "").strip()
-            sfx = str(d.get("sfx") or "").strip()
-            if cam:
-                lines.append(f"  [{cam}]")
-            line = f"  {who}: \"{text}\""
-            if vtag:
-                line += f"  ({vtag})"
-            lines.append(line)
-            if action:
-                lines.append(f"    action: {action}")
-            if sfx:
-                lines.append(f"    sfx: {sfx}")
+        title = sc.get("title") or f"Scene {sid}"
+        dur = sc.get("duration_sec")
+        time_range = sc.get("time_range") or ""
+        timing = f"{time_range} ({dur}s)" if dur is not None else (time_range or "")
+        vidu_prompt = _scene_vidu_prompt(sc)
+        lines.append(f"===== SCENE {sid}: {title} — {timing} — {len(vidu_prompt)} chars =====")
+        lines.append(vidu_prompt or "(no Vidu prompt)")
+        lines.append(f"===== END SCENE {sid} =====")
         lines.append("")
     return "\n".join(lines)
 
@@ -220,57 +285,47 @@ def _reconstruct_prompts(ep: Any, concept: Optional[Dict[str, Any]] = None) -> D
 
     c = dict(concept or getattr(ep, "selected_concept", None) or {})
     system, valid_ids = build_scriptwriter_system_prompt()
-    headline = str(c.get("headline") or c.get("title") or getattr(ep, "title", "") or "").strip()
-    angle = str(c.get("crash_out_angle") or c.get("premise") or c.get("conflict") or "").strip()
-    merch_hook = str(
-        c.get("proposed_merch_hook") or c.get("suggested_merch") or c.get("merch_punchline") or ""
+    episode_name = str(
+        c.get("episode_name")
+        or c.get("headline")
+        or c.get("title")
+        or getattr(ep, "title", "")
+        or ""
     ).strip()
-    youth_take = str(c.get("youth_sentiment_summary") or c.get("cultural_hook") or "").strip()
+    # Merch punchline must equal episode name (Agent 0 card rule).
+    merch_hook = episode_name
     character_involvement = str(c.get("character_involvement") or "").strip()
-    comedy_angle = str(c.get("comedy_angle") or c.get("cultural_hook") or youth_take or "").strip()
-    episode_potential = str(c.get("episode_potential") or "").strip()
-    storyline = str(
-        c.get("possible_storyline") or c.get("synopsis") or c.get("premise") or angle or ""
+    comedy_angle = str(
+        c.get("comedy_angle") or c.get("youth_sentiment_summary") or c.get("cultural_hook") or ""
     ).strip()
-    characters_involved_raw = c.get("characters_involved") or []
-    if isinstance(characters_involved_raw, str):
-        characters_involved = characters_involved_raw.strip()
-    elif isinstance(characters_involved_raw, (list, tuple)):
-        characters_involved = ", ".join(str(x).strip() for x in characters_involved_raw if str(x).strip())
-    else:
-        characters_involved = ""
-    if not characters_involved:
-        characters_involved = "gary, linda, chris, chloe"
-    sources = c.get("sources") or {}
+    episode_potential = str(c.get("episode_potential") or "").strip()
+    possible_storyline = str(
+        c.get("possible_storyline")
+        or c.get("crash_out_angle")
+        or c.get("premise")
+        or c.get("synopsis")
+        or ""
+    ).strip()
+    sources = c.get("sources") if isinstance(c.get("sources"), dict) else {}
+    mainstream = list(sources.get("mainstream") or [])[:6]
+    youth_social = list(sources.get("youth_social") or [])[:6]
+    sources_line = (
+        f"mainstream={', '.join(str(x) for x in mainstream) or '—'}; "
+        f"youth_social={', '.join(str(x) for x in youth_social) or '—'}"
+    )
     valid_ids_str = ", ".join(valid_ids)
     user = (
-        f"Write a full {SCENE_COUNT}-scene (~55 second) CRASH OUT episodic script based on this approved concept:\n\n"
-        f"HEADLINE: {headline}\n"
-        f"CRASH-OUT NARRATIVE ANGLE: {angle}\n"
-        f"PROPOSED MERCH HOOK: {merch_hook}\n"
-        f"YOUTH TAKE: {youth_take}\n"
-        f"SOURCES: {sources}\n\n"
-        f"CHARACTERS INVOLVED: {characters_involved}\n"
-        f"CHARACTER INVOLVEMENT: {character_involvement}\n"
-        f"COMEDY ANGLE: {comedy_angle}\n"
+        f"Write {SCENE_COUNT}×{SCENE_DURATION_SEC}s CRASH OUT script JSON from this approved pitch card.\n"
+        f"EPISODE NAME: {episode_name}\n"
+        f"MERCH PUNCHLINE (exact — copy into merch_punchline_trigger verbatim): {merch_hook}\n"
         f"EPISODE POTENTIAL: {episode_potential}\n"
-        f"STORYLINE (beats in order): {storyline}\n\n"
-        f"TIMING & SCENE DURATIONS: Exactly {SCENE_COUNT} scenes totaling ~55 seconds "
-        f"(50–58s). Every scene: {SCENE_DURATION_SEC}s (~10s Vidu clip).\n"
-        f"DIALOGUE LENGTH: Each spoken line 6-14 words (aim 8-12, never more than 16; hook line may be 16). "
-        f"Prefer 3 lines per scene, or 4 very short ones (under 8 words). "
-        f"Same speaker may talk more than once when funny.\n"
-        f"VOICE LIMIT (ONLY HARD CAP): At most {MAX_VIDU_SOUNDS} unique speaking characters per scene "
-        f"(Vidu max {MAX_VIDU_SOUNDS} audio references). Lead speaks in at least 3 scenes; "
-        f"spread CHARACTERS INVOLVED ({characters_involved}) / cast ({valid_ids_str}); "
-        f"no character silent for more than 2 scenes in a row.\n"
-        f"CINEMATIC DIRECTING CUES & 2000-CHAR BUDGET: Keep scene_action under 260 chars, "
-        f"scene camera_cue under 140, scene sfx under 100, and per-line cues short. "
-        f"For EVERY dialogue turn, specify 'camera_cue', 'action', 'voice_tag', and 'sfx'.\n"
-        f"MERCH HOOK: Show the key word on screen by Scene 2 and say it by Scene 3. "
-        f"Deliver the exact hook '{merch_hook}' inside a joke line in Scene 5 "
-        f"(Scene 4 only if Scene 5 ends on a purely visual punchline). "
-        f"It needs an in-story basis, never a bare slogan read."
+        f"CHARACTER INVOLVEMENT: {character_involvement}\n"
+        f"POSSIBLE STORYLINE: {possible_storyline}\n"
+        f"COMEDY ANGLE: {comedy_angle}\n"
+        f"SOURCES: {sources_line}\n"
+        f"FULL CAST REQUIRED ON SCREEN: {valid_ids_str}\n"
+        f"Rules: stay faithful to the pitch card; ≤{MAX_VIDU_SOUNDS} speakers/scene; "
+        f"exact MERCH PUNCHLINE in S5; CAST IDs: {valid_ids_str}."
     )
     return {
         "system_prompt": system,

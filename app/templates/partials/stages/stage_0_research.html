@@ -6,10 +6,11 @@
     data-research-root
     {% if R.deferred %}
     hx-get="/ui/agent0/research?research=today&filter={{ R.filter_bucket or 'all' }}&partial=1"
-    hx-trigger="load"
+    hx-trigger="load delay:500ms"
     hx-swap="outerHTML"
     hx-indicator="#busy"
     aria-busy="true"
+    data-research-deferred="1"
     {% endif %}
 >
     {% if R.deferred %}
@@ -334,37 +335,51 @@
         <div class="research-detail-actions">
             {% if (R.filter_bucket or 'all') == 'all' %}
             {% set pitch_mode = R.pitch_btn_mode or 'disabled' %}
-            <button
-                type="button"
-                id="research-create-pitches-btn"
-                class="btn btn-primary research-detail-cta"
-                data-pitch-btn-mode="{{ pitch_mode }}"
-                data-selected-signal-id="{{ R.selected_signal_id or '' }}"
-                {% if pitch_mode == 'view' %}
-                onclick="window.openResearchPitchModal && window.openResearchPitchModal('{{ R.selected_signal_id }}')"
-                {% elif pitch_mode == 'create' %}
-                hx-post="/ui/agent0/create-pitch"
-                hx-swap="none"
-                hx-indicator="#busy"
-                onclick="this.dataset.loading='1'; this.disabled=true; this.textContent='Creating…';"
-                {% else %}
-                disabled
-                title="Open a topic from All signals first"
-                {% endif %}
-            >
-                {% if pitch_mode == 'view' %}
-                <svg class="research-view-pitch-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-                <span class="research-view-pitch-label">View Pitch</span>
-                {% elif pitch_mode == 'create' %}Create Pitch{% else %}Create Pitch{% endif %}
-            </button>
+            {% set show_new_pitch = R.show_new_pitch if R.show_new_pitch is defined else false %}
+            <div class="research-detail-pitch-row{% if pitch_mode == 'view' and show_new_pitch %} has-new-pitch{% endif %}">
+                <button
+                    type="button"
+                    id="research-new-pitch-btn"
+                    class="btn btn-ghost research-detail-cta research-new-pitch-btn"
+                    data-selected-signal-id="{{ R.selected_signal_id or '' }}"
+                    data-episode-id="{{ R.pitch_episode_id or '' }}"
+                    {% if not (pitch_mode == 'view' and show_new_pitch) %}hidden{% endif %}
+                    title="Create another pitch for this topic (prior approved episodes stay in Work History)"
+                    onclick="window.requestResearchNewPitch && window.requestResearchNewPitch(this.dataset.selectedSignalId || '', this.dataset.episodeId || '')"
+                >New Pitch</button>
+                <button
+                    type="button"
+                    id="research-create-pitches-btn"
+                    class="btn btn-primary research-detail-cta"
+                    data-pitch-btn-mode="{{ pitch_mode }}"
+                    data-selected-signal-id="{{ R.selected_signal_id or '' }}"
+                    data-show-new-pitch="{{ '1' if show_new_pitch else '0' }}"
+                    data-pitch-episode-id="{{ R.pitch_episode_id or '' }}"
+                    {% if pitch_mode == 'view' %}
+                    onclick="window.openResearchPitchModal && window.openResearchPitchModal('{{ R.selected_signal_id }}')"
+                    {% elif pitch_mode == 'create' %}
+                    hx-post="/ui/agent0/create-pitch"
+                    hx-swap="none"
+                    hx-indicator="#busy"
+                    onclick="this.dataset.loading='1'; this.disabled=true; this.textContent='Creating…';"
+                    {% else %}
+                    disabled
+                    title="Open a topic from All signals first"
+                    {% endif %}
+                >
+                    {% if pitch_mode == 'view' %}
+                    <svg class="research-view-pitch-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                    <span class="research-view-pitch-label">View Pitch</span>
+                    {% elif pitch_mode == 'create' %}Create Pitch{% else %}Create Pitch{% endif %}
+                </button>
+            </div>
             {% else %}
             <p class="muted" style="margin: 0; font-size: 0.84rem;">Switch to <strong>All signals</strong> and open a topic to create a pitch.</p>
             {% endif %}
         </div>
-        <div id="research-pitch-modal-root" class="research-pitch-modal-root" hidden></div>
         {% else %}
         <div class="empty-state" style="padding: 2rem 1rem; text-align: center;">
             <p class="muted" style="margin: 0;">Select a signal to inspect presence, Story Match overlap, and social streams.</p>

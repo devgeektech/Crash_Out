@@ -9,7 +9,7 @@ from app.media.captions import (
     dialogue_lines_for_scene,
     ensure_scene_captions,
 )
-from app.media.merger import merge_scene_videos
+from app.media.merger import media_file_looks_valid, merge_scene_videos
 
 __all__ = [
     "ensure_browser_playable",
@@ -19,5 +19,6 @@ __all__ = [
     "collect_dialogue_lines",
     "dialogue_lines_for_scene",
     "ensure_scene_captions",
+    "media_file_looks_valid",
     "merge_scene_videos",
 ]

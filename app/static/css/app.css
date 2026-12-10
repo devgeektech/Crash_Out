@@ -167,27 +167,38 @@ a {
 .busy-bar {
     position: fixed;
     inset: 0 0 auto 0;
-    height: 3px;
-    z-index: 1000;
+    height: 6px;
+    z-index: 10050;
     opacity: 0;
     pointer-events: none;
     background: transparent;
+    overflow: hidden;
+    transition: opacity 0.12s ease;
 }
 
-.busy-bar.htmx-request {
+.busy-bar.htmx-request,
+.busy-bar.is-busy {
     opacity: 1;
+    background: rgba(255, 0, 127, 0.22);
 }
 
 .busy-bar-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
     height: 100%;
-    width: 35%;
+    /* Width % is of the bar; left % below is also of the bar — keeps the sweep on-screen. */
+    width: 36%;
     background: linear-gradient(90deg, var(--brand-cyan), var(--brand-hot), var(--brand-yellow));
-    animation: busy-slide 1.1s ease-in-out infinite;
+    box-shadow: 0 0 14px rgba(255, 0, 127, 0.85);
+    animation: busy-slide 1.05s ease-in-out infinite;
 }
 
 @keyframes busy-slide {
-    0% { transform: translateX(-120%); }
-    100% { transform: translateX(320%); }
+    /* `left` % is relative to #busy (full viewport width), not the fill itself —
+       transform translateX(%) was mostly off the right edge and looked "missing". */
+    0% { left: -36%; }
+    100% { left: 100%; }
 }
 
 .app-shell {
@@ -2141,9 +2152,16 @@ a {
 
 .scene-videos-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-    gap: 0.75rem;
+    /*
+     * Fixed 4-up review row. Each card stays ≥300px so Chrome keeps the native
+     * 0:00 / 0:11 after play/pause. Shrink the window → horizontal scroll
+     * instead of crushing players (which hides the native timer).
+     */
+    grid-template-columns: repeat(4, minmax(300px, 1fr));
+    gap: 0.85rem;
     align-items: stretch;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
 }
 
 .scene-video-card {
@@ -2341,7 +2359,8 @@ a {
 
 .master-merged-wrapper {
     display: grid;
-    grid-template-columns: minmax(180px, 280px) minmax(0, 1fr);
+    /* Wide enough for Chrome native play + 0:00 / 0:55 time readout. */
+    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
     gap: 1rem;
 }
 
@@ -2947,7 +2966,7 @@ a {
 
 @media (max-width: 1100px) {
     .scene-videos-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(300px, 1fr));
     }
 
     .scene-tabs {
@@ -2976,7 +2995,7 @@ a {
     }
 
     .master-merged-player-box {
-        max-width: 280px;
+        max-width: 340px;
         margin: 0 auto;
         width: 100%;
     }
@@ -3030,7 +3049,7 @@ a {
 
 @media (max-width: 520px) {
     .scene-videos-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(300px, 1fr);
     }
 
     .scene-tabs {
@@ -3547,6 +3566,110 @@ a {
     min-width: 10rem;
     padding: 0.35rem 0.55rem;
     font-size: 0.85rem;
+}
+
+.char-roster-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.char-roster-head h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.char-height-ref-btn {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--pink, #ff007f);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.char-height-ref-btn:hover {
+    background: rgba(255, 0, 127, 0.08);
+    border-color: rgba(255, 0, 127, 0.35);
+    color: #e1006f;
+}
+
+.height-ref-modal-card {
+    max-width: min(680px, 96vw);
+    max-height: min(92vh, 780px);
+    overflow: hidden;
+    padding: 1.15rem 1.35rem 1.25rem;
+}
+
+.height-ref-modal-card .char-modal-head {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+    padding-bottom: 0.65rem;
+}
+
+.height-ref-modal-preview {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--ghost);
+    padding: 0.45rem;
+    margin: 0.55rem 0 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.height-ref-modal-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: min(42vh, 320px);
+    object-fit: contain;
+    object-position: center center;
+    border-radius: 4px;
+    background: #f4f4f2;
+}
+
+.height-ref-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100px;
+    padding: 0.75rem;
+    text-align: center;
+    font-size: 0.9rem;
+    font-weight: 400;
+}
+
+.height-ref-form {
+    flex: 0 0 auto;
+    display: grid;
+    gap: 0.55rem;
+}
+
+.height-ref-form label {
+    display: grid;
+    gap: 0.3rem;
+    font-weight: 600;
+    font-size: 0.88rem;
+}
+
+.height-ref-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    border-top: 1px solid var(--border);
+    padding-top: 0.65rem;
 }
 
 .characters-layout {
@@ -4607,12 +4730,37 @@ textarea {
     pointer-events: none;
 }
 
-.research-pitch-modal-root[hidden] {
+#research-pitch-modal-host,
+.research-pitch-modal-root {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    pointer-events: none;
+}
+
+#research-pitch-modal-host:not([hidden]),
+.research-pitch-modal-root:not([hidden]) {
+    pointer-events: auto;
+}
+
+.research-pitch-modal-root[hidden],
+#research-pitch-modal-host[hidden] {
     display: none !important;
 }
 
+html:has(body.pitch-modal-open),
 body.pitch-modal-open {
     overflow: hidden !important;
+    height: 100%;
+    overscroll-behavior: none;
+}
+
+body.pitch-modal-open .app-shell,
+body.pitch-modal-open .app-main,
+body.pitch-modal-open .app-content-body,
+body.pitch-modal-open #workspace {
+    overflow: hidden !important;
+    overscroll-behavior: none;
 }
 
 .research-pitch-modal {
@@ -4623,14 +4771,17 @@ body.pitch-modal-open {
     place-items: center;
     padding: 0.75rem;
     box-sizing: border-box;
+    overflow: hidden;
+    overscroll-behavior: none;
+    pointer-events: auto;
 }
 
 .research-pitch-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(26, 18, 32, 0.48);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: rgba(18, 10, 22, 0.55);
+    backdrop-filter: blur(10px) saturate(1.05);
+    -webkit-backdrop-filter: blur(10px) saturate(1.05);
 }
 
 .research-pitch-modal-panel {
@@ -4642,15 +4793,16 @@ body.pitch-modal-open {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
     background: #ffffff;
     border: 1px solid rgba(255, 200, 224, 0.9);
     border-radius: 18px;
     box-shadow:
         0 24px 64px rgba(26, 18, 32, 0.28),
         0 0 0 1px rgba(255, 255, 255, 0.55) inset;
-    padding: 0.95rem 1.1rem 0.9rem;
+    padding: 0.9rem 1.1rem 0.85rem;
     box-sizing: border-box;
+    pointer-events: auto;
 }
 
 .research-pitch-modal-loading {
@@ -4721,8 +4873,9 @@ body.pitch-modal-open {
     overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
     padding-right: 0.15rem;
+    scrollbar-width: thin;
 }
 
 .research-pitch-modal-accent {
@@ -4746,6 +4899,46 @@ body.pitch-modal-open {
 
 .research-pitch-modal-head-copy {
     min-width: 0;
+    flex: 1;
+}
+
+.research-pitch-modal-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.research-pitch-modal-nav-btn {
+    appearance: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.research-pitch-modal-nav-btn:hover {
+    background: var(--brand-soft);
+    border-color: rgba(255, 45, 138, 0.35);
+}
+
+.research-pitch-modal-nav-label {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--muted);
+    min-width: 2.5rem;
+    text-align: center;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    user-select: none;
 }
 
 .research-pitch-modal-kicker {
@@ -4871,9 +5064,9 @@ body.pitch-modal-open {
 
 .rpm-text {
     margin: 0;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 400;
-    line-height: 1.4;
+    line-height: 1.35;
     color: var(--text);
 }
 
@@ -4895,8 +5088,8 @@ body.pitch-modal-open {
 }
 
 .rpm-angle {
-    line-height: 1.42;
-    font-size: 0.82rem;
+    line-height: 1.38;
+    font-size: 0.8rem;
     color: #3a2d36;
     overflow: visible;
     white-space: normal;
@@ -4944,6 +5137,15 @@ body.pitch-modal-open {
     min-height: 2.35rem;
     border-radius: 10px;
     font-weight: 600;
+}
+
+.rpm-approved-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    width: 100%;
 }
 
 .research-pitch-modal-actions {
@@ -6219,6 +6421,24 @@ a.research-social-pill:hover {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #ffffff 28%);
 }
 
+.research-detail-pitch-row {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.55rem;
+    width: 100%;
+}
+
+.research-detail-pitch-row .research-detail-cta {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+}
+
+.research-detail-pitch-row:not(.has-new-pitch) #research-create-pitches-btn {
+    flex: 1 1 100%;
+}
+
 .research-detail-select-btn {
     width: 100%;
     justify-content: center;
@@ -6239,6 +6459,22 @@ a.research-social-pill:hover {
 .research-detail-cta.btn-primary {
     color: #ffffff !important;
     background: var(--primary);
+}
+
+.research-new-pitch-btn {
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    background: #ffffff;
+    color: #0f172a;
+    font-weight: 700;
+}
+
+.research-new-pitch-btn:hover:not([disabled]):not([hidden]) {
+    border-color: rgba(15, 23, 42, 0.28);
+    background: #f8fafc;
+}
+
+.research-new-pitch-btn[hidden] {
+    display: none !important;
 }
 
 .research-detail-cta.btn-primary .research-view-pitch-label,

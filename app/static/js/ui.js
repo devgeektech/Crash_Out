@@ -306,6 +306,10 @@
             }
             if (action.type === "htmx" && typeof action.issueRequest === "function") {
                 action.issueRequest(true);
+                return;
+            }
+            if (action.type === "callback" && typeof action.run === "function") {
+                action.run();
             }
         });
 
@@ -505,20 +509,74 @@
         toast.textContent = "Network error. Could not reach the server.";
     });
 
-    // Global helper to trigger in-app toast alerts
-    window.showInAppToast = function(message, kind = "info", duration = 4000) {
+    // Sticky script toast (Agent 1 writing…) must survive New Pitch / other UI toasts.
+    window.__stickyToasts = window.__stickyToasts || {};
+    window.__scriptToastMessage = window.__scriptToastMessage || "";
+
+    function restoreStickyScriptToast() {
         const toast = document.getElementById("toast");
         if (!toast) return;
+        const sticky =
+            (window.__stickyToasts && window.__stickyToasts.script) ||
+            (window.__scriptBusy && window.__scriptToastMessage
+                ? { message: window.__scriptToastMessage, kind: "info" }
+                : null);
+        if (!window.__scriptBusy || !sticky || !sticky.message) {
+            return false;
+        }
+        window.clearTimeout(window.__toastTimer);
+        toast.hidden = false;
+        toast.className = `toast toast-${sticky.kind || "info"} show`;
+        toast.textContent = sticky.message;
+        return true;
+    }
+
+    // Global helper to trigger in-app toast alerts
+    window.showInAppToast = function(message, kind = "info", duration = 4000, opts) {
+        const toast = document.getElementById("toast");
+        if (!toast) return;
+        const options = opts || {};
+        const stickyKey = options.stickyKey || "";
+        const text = String(message || "");
+
+        if (stickyKey) {
+            window.__stickyToasts = window.__stickyToasts || {};
+            window.__stickyToasts[stickyKey] = { message: text, kind: kind || "info" };
+            if (stickyKey === "script") {
+                window.__scriptToastMessage = text;
+            }
+        }
+
+        // While Agent 1 is writing, keep that corner message as the sticky baseline.
+        // Other sticky toasts (e.g. Regenerating pitch…) must not wipe it — modal shows regen state.
+        if (
+            window.__scriptBusy &&
+            stickyKey !== "script" &&
+            duration === 0 &&
+            window.__scriptToastMessage
+        ) {
+            return;
+        }
+
         window.clearTimeout(window.__toastTimer);
         toast.hidden = false;
         toast.className = `toast toast-${kind} show`;
-        toast.textContent = message;
+        toast.textContent = text;
+
         if (duration > 0) {
             window.__toastTimer = window.setTimeout(() => {
+                if (restoreStickyScriptToast()) return;
                 toast.classList.remove("show");
                 toast.hidden = true;
             }, duration);
         }
+    };
+
+    window.clearStickyToast = function(stickyKey) {
+        const key = String(stickyKey || "");
+        if (!key) return;
+        if (window.__stickyToasts) delete window.__stickyToasts[key];
+        if (key === "script") window.__scriptToastMessage = "";
     };
 
     // Opening a signal remounts #research-root — keep window + list scroll put.
@@ -577,7 +635,10 @@
 
         const selectedId = selected.size ? String([...selected][0]) : "";
         const pitchMode = String(detail.pitch_btn_mode || (selectedId ? "create" : "disabled"));
-        window.syncResearchPitchButton(pitchMode, selectedId);
+        window.syncResearchPitchButton(pitchMode, selectedId, {
+            show_new_pitch: !!detail.show_new_pitch,
+            pitch_episode_id: detail.pitch_episode_id || "",
+        });
 
         if (toast && detail.toast && window.showInAppToast) {
             window.showInAppToast(detail.toast, detail.toast_kind || "info", 2500);
@@ -592,13 +653,85 @@
 
     window.__lastResearchPitchReady = null;
 
-    window.syncResearchPitchButton = function(mode, signalId) {
+    window.syncResearchNewPitchButton = function(show, signalId, episodeId) {
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (!newBtn) return;
+        const sid = String(signalId || "");
+        const eid = String(episodeId || "");
+        newBtn.dataset.selectedSignalId = sid;
+        newBtn.dataset.episodeId = eid;
+        const visible = !!show && !!sid;
+        if (visible) {
+            newBtn.hidden = false;
+            newBtn.removeAttribute("hidden");
+            newBtn.disabled = false;
+        } else {
+            newBtn.hidden = true;
+            newBtn.setAttribute("hidden", "");
+        }
+        const row = newBtn.closest(".research-detail-pitch-row");
+        if (row) row.classList.toggle("has-new-pitch", visible);
+    };
+
+    function runResearchNewPitch(signalId, episodeId) {
+        const sid = String(signalId || "");
+        if (!sid || !window.htmx) return;
+        const host = getResearchPitchModalHost();
+        host.hidden = false;
+        document.documentElement.classList.add("pitch-modal-open");
+        document.body.classList.add("pitch-modal-open");
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn) newBtn.disabled = true;
+        if (window.showInAppToast) {
+            window.showInAppToast("Regenerating pitch…", "info", 0);
+        }
+        window.htmx.ajax("POST", "/ui/agent0/regenerate-pitch", {
+            target: "#research-pitch-modal-host",
+            swap: "innerHTML",
+            values: {
+                signal_id: sid,
+                episode_id: String(episodeId || ""),
+                mode: "fresh",
+            },
+            indicator: "#busy",
+        });
+    }
+
+    window.requestResearchNewPitch = function(signalId, episodeId) {
+        const sid = String(signalId || "");
+        if (!sid) return;
+        openAppConfirm({
+            title: "Generate a new pitch?",
+            message:
+                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Work History.",
+            confirmLabel: "New Pitch",
+            kind: "warn",
+            action: {
+                type: "callback",
+                run: () => runResearchNewPitch(sid, episodeId),
+            },
+        });
+    };
+
+    window.syncResearchPitchButton = function(mode, signalId, opts) {
         const createBtn = document.getElementById("research-create-pitches-btn");
         if (!createBtn) return;
+        const options = opts && typeof opts === "object" ? opts : {};
         const pitchMode = String(mode || "disabled");
         const sid = String(signalId || "");
+        const showNew =
+            Object.prototype.hasOwnProperty.call(options, "show_new_pitch")
+                ? !!options.show_new_pitch
+                : String(createBtn.dataset.showNewPitch || "") === "1";
+        const episodeId = String(
+            options.pitch_episode_id != null
+                ? options.pitch_episode_id
+                : createBtn.dataset.pitchEpisodeId || ""
+        );
         createBtn.dataset.pitchBtnMode = pitchMode;
         createBtn.dataset.selectedSignalId = sid;
+        createBtn.dataset.showNewPitch = showNew && pitchMode === "view" ? "1" : "0";
+        createBtn.dataset.pitchEpisodeId = episodeId;
         createBtn.dataset.loading = "";
         createBtn.removeAttribute("hx-post");
         createBtn.removeAttribute("hx-swap");
@@ -606,6 +739,12 @@
         createBtn.removeAttribute("hx-disabled-elt");
         createBtn.removeAttribute("disabled");
         createBtn.onclick = null;
+
+        window.syncResearchNewPitchButton(
+            pitchMode === "view" && showNew,
+            sid,
+            episodeId
+        );
 
         if (pitchMode === "view") {
             createBtn.disabled = false;
@@ -643,10 +782,14 @@
 
     function getResearchPitchModalHost() {
         let host = document.getElementById("research-pitch-modal-host");
+        // Always pin the overlay to <body> so fixed + backdrop blur cover the full studio.
         if (!host) {
             host = document.createElement("div");
             host.id = "research-pitch-modal-host";
             host.className = "research-pitch-modal-root";
+            host.hidden = true;
+            document.body.appendChild(host);
+        } else if (host.parentElement !== document.body) {
             document.body.appendChild(host);
         }
         return host;
@@ -661,14 +804,42 @@
         if (!res.ok) throw new Error(`pitch modal ${res.status}`);
         host.innerHTML = await res.text();
         host.hidden = false;
+        host.removeAttribute("hidden");
+        document.documentElement.classList.add("pitch-modal-open");
         document.body.classList.add("pitch-modal-open");
         if (window.htmx) window.htmx.process(host);
     }
 
-    window.openResearchPitchModal = async function(signalId) {
-        const sid = encodeURIComponent(String(signalId || ""));
+    window.navigateResearchPitchModal = async function(signalId, episodeId) {
+        const sid = String(signalId || "").trim();
+        const eid = String(episodeId || "").trim();
+        if (!sid || !eid) return;
         try {
-            await mountPitchModalHtml(`/ui/agent0/pitch-modal?signal_id=${sid}`);
+            await mountPitchModalHtml(
+                "/ui/agent0/pitch-modal?signal_id=" +
+                    encodeURIComponent(sid) +
+                    "&episode_id=" +
+                    encodeURIComponent(eid)
+            );
+        } catch (_err) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Could not load that pitch", "error", 3000);
+            }
+        }
+    };
+
+    window.openResearchPitchModal = async function(signalId) {
+        const sid = String(signalId || "").trim();
+        if (!sid) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Select a topic first", "error", 2500);
+            }
+            return;
+        }
+        try {
+            await mountPitchModalHtml(
+                `/ui/agent0/pitch-modal?signal_id=${encodeURIComponent(sid)}`
+            );
         } catch (err) {
             if (window.showInAppToast) {
                 window.showInAppToast("Could not open pitch details", "error", 3000);
@@ -691,8 +862,10 @@
         const host = document.getElementById("research-pitch-modal-host");
         if (host) {
             host.hidden = true;
+            host.setAttribute("hidden", "");
             host.innerHTML = "";
         }
+        document.documentElement.classList.remove("pitch-modal-open");
         document.body.classList.remove("pitch-modal-open");
     };
 
@@ -737,20 +910,44 @@
             }
             return;
         }
-        if (!path.includes("/ui/agent0/approve-pitch")) return;
-        // Close Episode Pitch immediately, then show generating alert while script builds.
-        window.closeResearchPitchModal && window.closeResearchPitchModal();
-        if (window.showInAppToast) {
-            window.showInAppToast("Generating Script…", "info", 0);
+        if (
+            path.includes("/ui/agent0/approve-pitch") ||
+            path.includes("/ui/gateway/1/approve")
+        ) {
+            // Close Episode Pitch immediately; script continues in the background.
+            window.closeResearchPitchModal && window.closeResearchPitchModal();
+            window.__scriptBusy = true;
+            if (typeof syncTopBusyBar === "function") syncTopBusyBar();
+            else {
+                const busy = document.getElementById("busy");
+                if (busy) {
+                    busy.classList.add("is-busy");
+                    busy.setAttribute("aria-hidden", "false");
+                }
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast("Generating Script…", "info", 0, { stickyKey: "script" });
+            }
         }
     });
 
     document.body.addEventListener("htmx:afterRequest", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
-        if (!path.includes("/ui/agent0/approve-pitch")) return;
+        if (
+            !path.includes("/ui/agent0/approve-pitch") &&
+            !path.includes("/ui/gateway/1/approve")
+        ) {
+            return;
+        }
         window.closeResearchPitchModal && window.closeResearchPitchModal();
-        if (!evt.detail?.successful && window.showInAppToast) {
-            window.showInAppToast("Script generation failed", "error", 4000);
+        if (!evt.detail?.successful) {
+            window.__scriptBusy = false;
+            if (window.clearStickyToast) window.clearStickyToast("script");
+            if (window.showInAppToast) {
+                window.showInAppToast("Script generation failed", "error", 4000);
+            }
+        } else if (window.__scriptBusy) {
+            restoreStickyScriptToast();
         }
     });
 
@@ -758,11 +955,15 @@
         const detail = evt.detail || {};
         window.__lastResearchPitchReady = detail;
         const sid = detail.signal_id || "";
-        window.syncResearchPitchButton(detail.pitch_btn_mode || "view", sid);
+        const pitchOpts = {
+            show_new_pitch: !!detail.show_new_pitch,
+            pitch_episode_id: detail.pitch_episode_id || detail.episode_id || "",
+        };
+        window.syncResearchPitchButton(detail.pitch_btn_mode || "view", sid, pitchOpts);
         // HTMX may restore the button after this event — re-apply on next frames.
         requestAnimationFrame(() => {
-            window.syncResearchPitchButton("view", sid);
-            requestAnimationFrame(() => window.syncResearchPitchButton("view", sid));
+            window.syncResearchPitchButton("view", sid, pitchOpts);
+            requestAnimationFrame(() => window.syncResearchPitchButton("view", sid, pitchOpts));
         });
         // Regenerate/Improve already swapped the modal HTML — don't remount over it.
         if (!detail.keep_modal_open && sid && window.openResearchPitchModal) {
@@ -771,12 +972,16 @@
             const host = document.getElementById("research-pitch-modal-host");
             if (host) {
                 host.hidden = false;
+                document.documentElement.classList.add("pitch-modal-open");
                 document.body.classList.add("pitch-modal-open");
                 if (window.htmx) window.htmx.process(host);
             }
         }
         if (window.showInAppToast && detail.toast) {
-            window.showInAppToast(detail.toast, detail.toast_kind || "success", 3000);
+            // Brief pitch toast, then restore Agent 1 sticky message if still writing.
+            window.showInAppToast(detail.toast, detail.toast_kind || "success", 2500);
+        } else if (window.__scriptBusy) {
+            restoreStickyScriptToast();
         }
     });
 
@@ -804,6 +1009,8 @@
             const regen = panel.querySelector("[data-regenerate-pitch]");
             if (regen) regen.disabled = false;
         }
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn && !newBtn.hidden) newBtn.disabled = false;
         if (window.showInAppToast) {
             window.showInAppToast("Could not update pitch", "error", 4000);
         }
@@ -822,7 +1029,12 @@
         const mode = btn.dataset.pitchBtnMode || "";
         const sid = btn.dataset.selectedSignalId || "";
         if (mode === "view" && sid) {
-            window.syncResearchPitchButton("view", sid);
+            window.syncResearchPitchButton("view", sid, {
+                show_new_pitch: String(btn.dataset.showNewPitch || "") === "1",
+                pitch_episode_id: btn.dataset.pitchEpisodeId || "",
+            });
+        } else {
+            window.syncResearchNewPitchButton(false, "", "");
         }
     });
 
@@ -832,6 +1044,8 @@
         if (createBtn && createBtn.dataset.loading === "1") {
             window.syncResearchPitchButton("create", createBtn.dataset.selectedSignalId || "");
         }
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn && !newBtn.hidden) newBtn.disabled = false;
         if (window.showInAppToast) {
             window.showInAppToast(detail.message || "Pitch creation failed", "error", 4000);
         }
@@ -850,6 +1064,53 @@
         }
     });
 
+    // —— Animation stage: when clips finish, keep Full episode panel live ——
+    window.__masterReadyToastAt = 0;
+
+    document.body.addEventListener("masterReady", (evt) => {
+        const detail = evt.detail || {};
+        const now = Date.now();
+        // Avoid toast spam if the last poll already flipped Ready.
+        if (now - (window.__masterReadyToastAt || 0) < 8000) return;
+        window.__masterReadyToastAt = now;
+        if (window.showInAppToast) {
+            window.showInAppToast(detail.message || "Full episode ready", "ok", 5000);
+        }
+        // Soft-refresh credits strip without a full page reload.
+        try {
+            const credits = document.getElementById("sidebar-credits-panel");
+            if (credits && window.htmx) {
+                window.htmx.trigger(credits, "load");
+            }
+        } catch (_) { /* ignore */ }
+    });
+
+    document.body.addEventListener("htmx:afterSwap", (evt) => {
+        const target = evt.detail && evt.detail.target;
+        if (!target || !target.id) return;
+        // Scene card left the loading state → nudge master panel immediately.
+        if (String(target.id).startsWith("scene-card-") && !target.classList.contains("is-loading")) {
+            document.body.dispatchEvent(new CustomEvent("clipReady", {
+                detail: { scene_id: String(target.id).replace("scene-card-", "") },
+            }));
+        }
+    });
+
+    // —— Top busy bar (HTMX + long-running Mockup / script / deferred research) ——
+    window.__mockupBusy = false;
+    window.__scriptBusy = false;
+
+    function syncTopBusyBar() {
+        const bar = document.getElementById("busy");
+        if (!bar) return;
+        const deferred = !!document.querySelector("#research-root[data-research-deferred='1']");
+        // SSR / HTMX can paint Searching... before __mockupBusy is set — trust the button too.
+        const searchingBtn = !!document.querySelector("#research-mockup-btn.is-searching");
+        const hold = !!window.__mockupBusy || !!window.__scriptBusy || searchingBtn || deferred;
+        bar.classList.toggle("is-busy", hold);
+        bar.setAttribute("aria-hidden", hold ? "false" : "true");
+    }
+
     // —— Mockup background search (survives page switches) ——
     window.__mockupPollTimer = window.__mockupPollTimer || null;
     window.__mockupFinishing = false;
@@ -861,6 +1122,8 @@
         btn.textContent = searching ? "Searching..." : "Mockup";
         if (searching) btn.setAttribute("disabled", "disabled");
         else btn.removeAttribute("disabled");
+        window.__mockupBusy = !!searching;
+        syncTopBusyBar();
     }
 
     async function fetchMockupStatus(ack = false) {
@@ -892,17 +1155,23 @@
                 window.showInAppToast(job?.message || "Trends refreshed", "ok", 5000);
             }
             await fetchMockupStatus(true);
+            setMockupButtonSearching(false);
+            // reset_signal=1 forces the Trend Signal detail card onto the new #1 topic.
+            const stageUrl = "/ui/stage/0?research=today&reset_signal=1";
             const push = epId
                 ? `/studio?stage=0&research=today&episode=${encodeURIComponent(epId)}`
                 : "/studio?stage=0&research=today";
             try { history.pushState({}, "", push); } catch (_) {}
             if (window.htmx) {
-                window.htmx.ajax("GET", "/ui/stage/0?research=today", {
+                window.htmx.ajax("GET", stageUrl, {
                     target: "#workspace",
                     swap: "outerHTML",
+                    indicator: "#busy",
                 });
             } else {
-                window.location.href = push;
+                window.location.href = push.includes("?")
+                    ? `${push}&reset_signal=1`
+                    : `${push}?reset_signal=1`;
             }
         } finally {
             window.__mockupFinishing = false;
@@ -937,11 +1206,129 @@
         }, 1500);
     };
 
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const elt = evt.detail && evt.detail.elt;
+        if (elt && elt.id === "research-mockup-btn") {
+            window.__mockupBusy = true;
+            // Show Searching immediately (don't wait for the swap / HX-Trigger).
+            setMockupButtonSearching(true);
+            syncTopBusyBar();
+        }
+    });
+
+    document.body.addEventListener("htmx:afterRequest", (evt) => {
+        const elt = evt.detail && evt.detail.elt;
+        if (elt && (elt.id === "research-mockup-btn" || (elt.getAttribute && elt.getAttribute("data-mockup-btn")))) {
+            // HTMX clears htmx-request from #busy when the POST ends; re-assert is-busy
+            // so the top bar stays visible for the whole background search.
+            if (window.__mockupBusy || document.querySelector("#research-mockup-btn.is-searching")) {
+                syncTopBusyBar();
+            }
+        }
+    });
+
     document.body.addEventListener("mockupSearchStarted", (evt) => {
         window.startMockupSearchPolling(evt.detail || {});
     });
 
-    // Resume Searching state + polling after any full/partial page load.
+    // —— Background Agent 1 script generation (Approve Pitch) ——
+    window.__scriptPollTimer = window.__scriptPollTimer || null;
+    window.__scriptFinishing = false;
+
+    async function fetchScriptStatus(ack = false) {
+        const url = ack ? "/ui/queue/script/status?ack=1" : "/ui/queue/script/status";
+        const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`script status ${res.status}`);
+        return res.json();
+    }
+
+    async function finishScriptGeneration(job) {
+        if (window.__scriptFinishing) return;
+        window.__scriptFinishing = true;
+        try {
+            if (window.__scriptPollTimer) {
+                window.clearInterval(window.__scriptPollTimer);
+                window.__scriptPollTimer = null;
+            }
+            const status = String(job?.status || "");
+            const epId = String(job?.episode_id || "");
+            window.__scriptBusy = false;
+            if (window.clearStickyToast) window.clearStickyToast("script");
+            syncTopBusyBar();
+            if (status === "error") {
+                if (window.showInAppToast) {
+                    window.showInAppToast(job?.error || "Script generation failed", "error", 7000);
+                }
+                await fetchScriptStatus(true);
+                return;
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast(job?.message || "Script ready", "ok", 5000);
+            }
+            await fetchScriptStatus(true);
+            const stageUrl = epId
+                ? `/ui/stage/2?scene=1&episode=${encodeURIComponent(epId)}`
+                : "/ui/stage/2?scene=1";
+            const push = epId
+                ? `/studio?stage=2&scene=1&episode=${encodeURIComponent(epId)}`
+                : "/studio?stage=2&scene=1";
+            try { history.pushState({}, "", push); } catch (_) {}
+            if (window.htmx) {
+                window.htmx.ajax("GET", stageUrl, {
+                    target: "#workspace",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            } else {
+                window.location.href = push;
+            }
+        } finally {
+            window.__scriptFinishing = false;
+        }
+    }
+
+    window.startScriptGenerationPolling = function(detail) {
+        window.__scriptBusy = true;
+        syncTopBusyBar();
+        const msg =
+            (detail && detail.message) ||
+            window.__scriptToastMessage ||
+            "Generating Script…";
+        if (window.showInAppToast) {
+            window.showInAppToast(msg, "info", 0, { stickyKey: "script" });
+        }
+        if (window.__scriptPollTimer) {
+            window.clearInterval(window.__scriptPollTimer);
+        }
+        window.__scriptPollTimer = window.setInterval(async () => {
+            try {
+                const job = await fetchScriptStatus(false);
+                if (job.running) {
+                    window.__scriptBusy = true;
+                    syncTopBusyBar();
+                    // Keep / refresh sticky corner text (survives New Pitch toasts).
+                    const liveMsg = String(job.message || "").trim();
+                    if (liveMsg && liveMsg !== window.__scriptToastMessage) {
+                        window.showInAppToast(liveMsg, "info", 0, { stickyKey: "script" });
+                    } else {
+                        restoreStickyScriptToast();
+                    }
+                    return;
+                }
+                if (job.status === "done" || job.status === "error") {
+                    await finishScriptGeneration(job);
+                }
+            } catch (_) {
+                // Keep polling through transient blips.
+            }
+        }, 1500);
+    };
+
+    document.body.addEventListener("scriptGenerationStarted", (evt) => {
+        window.startScriptGenerationPolling(evt.detail || {});
+    });
+
+    // Resume Searching / script-generation state after any full/partial page load.
     async function resumeMockupSearchIfNeeded() {
         try {
             const job = await fetchMockupStatus(false);
@@ -955,18 +1342,44 @@
                 setMockupButtonSearching(false);
             }
         } catch (_) {}
+        syncTopBusyBar();
+    }
+
+    async function resumeScriptGenerationIfNeeded() {
+        try {
+            const job = await fetchScriptStatus(false);
+            if (job.running) {
+                window.startScriptGenerationPolling({
+                    message: job.message || "Generating Script…",
+                    episode_id: job.episode_id || "",
+                });
+            } else if (job.status === "done" || job.status === "error") {
+                await finishScriptGeneration(job);
+            } else {
+                window.__scriptBusy = false;
+            }
+        } catch (_) {}
+        syncTopBusyBar();
     }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", resumeMockupSearchIfNeeded);
+        document.addEventListener("DOMContentLoaded", () => {
+            syncTopBusyBar();
+            resumeMockupSearchIfNeeded();
+            resumeScriptGenerationIfNeeded();
+        });
     } else {
+        syncTopBusyBar();
         resumeMockupSearchIfNeeded();
+        resumeScriptGenerationIfNeeded();
     }
     document.body.addEventListener("htmx:afterSwap", (evt) => {
+        syncTopBusyBar();
         const target = evt.detail && evt.detail.target;
         if (!target) return;
         if (target.id === "workspace" || (target.querySelector && target.querySelector("#research-mockup-btn"))) {
             resumeMockupSearchIfNeeded();
+            resumeScriptGenerationIfNeeded();
         }
     });
 })();

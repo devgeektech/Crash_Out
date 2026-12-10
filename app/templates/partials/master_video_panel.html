@@ -1,0 +1,69 @@
+{# Full-episode player — polls while clips render or FFmpeg merge is still pending. #}
+{% set master_ready = master_video is defined and master_video.has_video and master_video.playable_url %}
+{% set awaiting_master = awaiting_master|default(false) %}
+<div
+    id="master-video-panel"
+    class="master-merged-wrapper{% if awaiting_master %} is-awaiting-master{% endif %}"
+    {% if awaiting_master %}
+    hx-get="/ui/video/master-panel"
+    hx-trigger="every 3s, clipReady from:body, masterRefresh from:body"
+    hx-swap="outerHTML"
+    {% endif %}
+>
+    <div class="master-merged-player-box">
+        {% if master_ready %}
+        <div class="scene-video-frame master-video-frame">
+            <video
+                id="main-video-player"
+                class="scene-video master-video"
+                controls
+                playsinline
+                webkit-playsinline
+                preload="metadata"
+                src="{{ master_video.playable_url }}"
+            ></video>
+        </div>
+        {% else %}
+        <div class="scene-video-placeholder tall" aria-live="polite" aria-busy="{{ 'true' if awaiting_master else 'false' }}">
+            {% if awaiting_master and all_clips_ready|default(false) %}
+            Assembling full episode…
+            {% elif awaiting_master %}
+            Full episode pending · waiting for clips
+            {% else %}
+            Full episode pending
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="master-controls-pane">
+        <div class="master-title-row">
+            <div class="master-title">Full episode</div>
+            {% if master_ready or (master_video is defined and master_video.merged) or ep.scenes_merged %}
+            <span class="badge badge-ok">Ready</span>
+            {% elif awaiting_master %}
+            <span class="badge badge-warn">Assembling…</span>
+            {% else %}
+            <span class="badge badge-warn">Pending</span>
+            {% endif %}
+        </div>
+        <div class="master-actions">
+            {% if all_clips_ready|default(false) and master_ready %}
+            <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
+            {% else %}
+            <span class="btn btn-ghost disabled" title="Available after all clips render successfully">Download MP4</span>
+            {% endif %}
+        </div>
+        <div class="stats-grid">
+            <div class="stat-box" style="border: 1px solid rgba(255, 45, 138, 0.3); background: rgba(255, 45, 138, 0.05);">
+                <div class="k" style="color: var(--brand); font-weight: 700;">Total Credits</div>
+                <div class="v" style="color: var(--brand); font-size: 1.15rem; font-weight: 700;">
+                    {{ '%.0f'|format(cost_summary.total_credits|default(0.0)) }} cr
+                </div>
+            </div>
+            <div class="stat-box"><div class="k">Container</div><div class="v">H.264 · MP4</div></div>
+            <div class="stat-box"><div class="k">Audio</div><div class="v">Native AAC</div></div>
+            <div class="stat-box"><div class="k">Aspect</div><div class="v">9:16 vertical</div></div>
+            <div class="stat-box"><div class="k">Duration</div><div class="v">~55 seconds</div></div>
+        </div>
+    </div>
+</div>

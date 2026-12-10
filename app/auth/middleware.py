@@ -36,6 +36,7 @@ PUBLIC_EXACT: Set[str] = {
 PUBLIC_PREFIXES = (
     "/static/",
     "/characters/",
+    "/assets/",
     "/outputs/",
 )
 

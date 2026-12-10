@@ -17,10 +17,11 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from requests.exceptions import RequestException, SSLError
 
 from app.config import config
 from app.engines.base import BaseVideoEngine, VideoJobResult
-from app.paths import CHARACTERS_DIR, OUTPUT_DIR, public_url
+from app.paths import CHARACTERS_DIR, HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH, OUTPUT_DIR, public_url
 from app.core.personas import (
     CHARACTERS,
     MAX_VIDU_SOUNDS,
@@ -31,8 +32,10 @@ from app.core.personas import (
 )
 from app.core.prompts import (
     build_scene_prompt,
+    ensure_height_ref_in_prompt,
     ordered_cast_for_vidu,
     prepare_api_prompt,
+    should_attach_height_ref,
     speakers_in_scene,
 )
 from app.core.vidu_guardrails import apply_vidu_prompt_guardrails, audit_rejection_help
@@ -45,11 +48,162 @@ os.makedirs(CHAR_DIR, exist_ok=True)
 
 POLL_INTERVAL_SEC = 5
 DOWNLOAD_RETRIES = 5
+CREATE_NETWORK_RETRIES = 5
 Q4_MODEL = "viduq4-preview"
 MAX_REFERENCE_IMAGES = 7  # stay well under Q4's 15 + keep request body small
 # Vidu docs: each reference audio 3–12s, mp3, ≤50MB; POST body ≤20MB.
 # Encoding MUST be data:video/mp3;base64,... (not audio/mpeg).
 _MAX_SOUND_BYTES = 4 * 1024 * 1024  # keep request lean (~4MB per sample)
+
+_TRANSIENT_NET_MARKERS = (
+    "ssleoferror",
+    "unexpected_eof_while_reading",
+    "eof occurred in violation of protocol",
+    "ssl:",
+    "sslerror",
+    "max retries exceeded",
+    "connectionreset",
+    "connection aborted",
+    "connectionreseterror",
+    "remotdisconnected",
+    "remote end closed",
+    "timed out",
+    "timeout",
+    "temporarily unavailable",
+    "name resolution",
+    "nameresolutionerror",
+    "getaddrinfo failed",
+    "failed to resolve",
+    "name or service not known",
+    "nodename nor servname",
+    "failed to establish a new connection",
+)
+
+_DNS_NET_MARKERS = (
+    "nameresolutionerror",
+    "getaddrinfo failed",
+    "failed to resolve",
+    "name or service not known",
+    "nodename nor servname",
+    "name resolution",
+)
+
+
+def is_dns_vidu_network_error(exc: BaseException | str) -> bool:
+    """True when api.vidu.com cannot be resolved (offline / DNS / VPN blip)."""
+    text = str(exc or "").lower()
+    if not text:
+        return False
+    return any(m in text for m in _DNS_NET_MARKERS)
+
+
+def is_transient_vidu_network_error(exc: BaseException | str) -> bool:
+    """True for TLS/connect blips that are safe to retry (no Vidu task created yet)."""
+    text = str(exc or "").lower()
+    if not text:
+        return False
+    if any(m in text for m in _TRANSIENT_NET_MARKERS):
+        return True
+    return isinstance(
+        exc,
+        (
+            SSLError,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ),
+    )
+
+
+def format_vidu_network_error(exc: BaseException, *, where: str = "Vidu API") -> str:
+    """
+    Short, actionable message for UI/jobs while keeping the raw exception in logs.
+    """
+    raw = str(exc).strip() or exc.__class__.__name__
+    lower = raw.lower()
+    if is_dns_vidu_network_error(exc):
+        reason = (
+            "DNS could not resolve api.vidu.com "
+            "(check internet, VPN, or DNS settings)."
+        )
+    elif "unexpected_eof_while_reading" in lower or "ssleoferror" in lower:
+        reason = (
+            "TLS connection to api.vidu.com dropped mid-handshake "
+            "(SSLEOFError / UNEXPECTED_EOF_WHILE_READING). "
+            "Usually transient network, VPN, proxy, or antivirus HTTPS inspection."
+        )
+    elif "max retries exceeded" in lower:
+        reason = (
+            "Could not reach api.vidu.com after multiple connection attempts "
+            "(Max retries exceeded)."
+        )
+    elif "timed out" in lower or "timeout" in lower:
+        reason = "Timed out talking to api.vidu.com."
+    elif isinstance(exc, SSLError) or "ssl" in lower:
+        reason = "SSL/TLS error talking to api.vidu.com."
+    else:
+        reason = f"Network error talking to api.vidu.com ({exc.__class__.__name__})."
+    # Keep a compact raw snippet for support/debug (full text is in app.log).
+    snippet = raw.replace("\n", " ")
+    if len(snippet) > 220:
+        snippet = snippet[:217] + "..."
+    return f"{where}: {reason} Detail: {snippet}"
+
+
+def _request_with_retries(
+    method: str,
+    url: str,
+    *,
+    retries: int = CREATE_NETWORK_RETRIES,
+    timeout: float | Tuple[float, float] = 120,
+    label: str = "Vidu request",
+    **kwargs: Any,
+) -> requests.Response:
+    """
+    Retry transient SSL/connection failures. Does not retry HTTP 4xx/5xx bodies —
+    those are returned so callers can raise domain-specific errors.
+
+    DNS failures fail fast (no multi-second retry storm) and log without stack traces.
+    """
+    last_exc: Optional[BaseException] = None
+    attempts = max(1, int(retries))
+    for attempt in range(1, attempts + 1):
+        try:
+            logger.info(
+                "%s · %s %s · attempt=%d/%d",
+                label,
+                method.upper(),
+                url,
+                attempt,
+                attempts,
+            )
+            resp = requests.request(method, url, timeout=timeout, **kwargs)
+            return resp
+        except RequestException as exc:
+            last_exc = exc
+            transient = is_transient_vidu_network_error(exc)
+            dns_fail = is_dns_vidu_network_error(exc)
+            # DNS / expected connect blips: one-line warning (no traceback spam).
+            # Unexpected errors keep a traceback on the final attempt only.
+            logger.warning(
+                "%s network failure · attempt=%d/%d · transient=%s · dns=%s · type=%s · %s",
+                label,
+                attempt,
+                attempts,
+                transient,
+                dns_fail,
+                exc.__class__.__name__,
+                format_vidu_network_error(exc, where=label),
+                exc_info=(not dns_fail and not transient and attempt >= attempts),
+            )
+            # DNS won't heal in 1.5s — stop immediately.
+            if dns_fail or not transient or attempt >= attempts:
+                break
+            sleep_for = min(30.0, 1.5 * (2 ** (attempt - 1)))
+            logger.info("%s retrying in %.1fs …", label, sleep_for)
+            time.sleep(sleep_for)
+    assert last_exc is not None
+    raise last_exc
 
 
 class ResumableViduError(RuntimeError):
@@ -140,22 +294,23 @@ class ViduEngine(BaseVideoEngine):
     def build_vidu_prompt(
         self, character_id: str, scene_action: str = "", script_text: str = ""
     ) -> str:
-        return get_vidu_character_persona_prompt(character_id, script_text)[
-            : self.prompt_max_chars
-        ]
+        # Never mid-string truncate — return the full persona prompt.
+        return get_vidu_character_persona_prompt(character_id, script_text)
 
     def build_scene_prompt(self, scene_data: Dict[str, Any]) -> str:
         # Editable source prompts are sent complete (no strip / no truncate).
         source = (scene_data.get("source_prompt") or "").strip()
         if source:
             return source
-        cast = characters_in_scene(scene_data)
+        cast = ordered_cast_for_vidu(scene_data)
         prompt = prepare_api_prompt(
             scene_data, cast=cast, max_chars=self.prompt_max_chars
         ) or scene_data.get("vidu_prompt") or build_scene_prompt(
             scene_data, cast=cast, max_chars=self.prompt_max_chars
         )
-        return prompt[: self.prompt_max_chars]
+        # Never mid-string slice with [:N] / "…". Over-budget prompts must already
+        # have been rebuilt via whole-section omit in build_scene_prompt.
+        return prompt or ""
 
     def _resolve_character_image(self, character_id: str) -> Optional[str]:
         cid = character_id.lower()
@@ -185,9 +340,9 @@ class ViduEngine(BaseVideoEngine):
         if not cid:
             return None
         try:
-            from app.studio.characters import get_character
+            from app.studio.characters import find_character
 
-            entry = get_character(cid) or {}
+            entry = find_character(cid) or {}
             sample = str((entry.get("voice") or {}).get("sample_file") or "").strip()
             if sample:
                 path = sample if os.path.isabs(sample) else os.path.join(CHAR_DIR, sample)
@@ -266,20 +421,55 @@ class ViduEngine(BaseVideoEngine):
         encoded = base64.b64encode(raw).decode("ascii")
         return f"data:video/mp3;base64,{encoded}"
 
-    def _collect_reference_images(self, scene_data: Dict[str, Any]) -> List[str]:
-        """Attach characters present in this ~10s scene (order = prompt bindings)."""
-        ordered = ordered_cast_for_vidu(scene_data, max_images=MAX_REFERENCE_IMAGES)
+    def _resolve_height_ref_path(self) -> Optional[str]:
+        """Prefer lean JPEG for POST size; fall back to master PNG."""
+        for path in (HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH):
+            if path and os.path.isfile(path) and os.path.getsize(path) > 1000:
+                return path
+        return None
+
+    def _collect_reference_images(
+        self, scene_data: Dict[str, Any]
+    ) -> Tuple[List[str], List[str], int]:
+        """Attach speakers first, then optional height chart (order = prompt bindings).
+
+        Returns (image_data_uris, cast_ids_in_image_order, cast_image_count) where
+        cast_image_count is the number of face/clothes slots before any height chart.
+        """
+        # Reserve one slot for the scale chart when ≥2 speakers share the clip.
+        reserve = 1 if should_attach_height_ref(ordered_cast_for_vidu(scene_data)) else 0
+        max_cast = max(1, MAX_REFERENCE_IMAGES - reserve)
+        ordered = ordered_cast_for_vidu(
+            scene_data, max_images=min(MAX_VIDU_SOUNDS, max_cast)
+        )
         images: List[str] = []
+        attached_cast: List[str] = []
         for cid in ordered:
             path = self._resolve_character_image(cid)
             if path:
                 images.append(self._image_to_data_uri(path))
+                attached_cast.append(cid)
+        cast_image_count = len(images)
+        if (
+            cast_image_count >= 2
+            and should_attach_height_ref(attached_cast)
+            and len(images) < MAX_REFERENCE_IMAGES
+        ):
+            height_path = self._resolve_height_ref_path()
+            if height_path:
+                images.append(self._image_to_data_uri(height_path))
+                logger.info(
+                    "Vidu height ref attached · file=%s · slot=%d",
+                    os.path.basename(height_path),
+                    len(images),
+                )
         logger.info(
-            "Vidu reference images · cast=%s · attached=%d",
-            ordered,
-            len(images),
+            "Vidu reference images · cast=%s · attached=%d · height=%s",
+            attached_cast,
+            cast_image_count,
+            len(images) > cast_image_count,
         )
-        return images
+        return images, attached_cast, cast_image_count
 
     def _collect_reference_sounds(
         self, scene_data: Dict[str, Any]
@@ -360,15 +550,43 @@ class ViduEngine(BaseVideoEngine):
             len(sounds or []),
             len(prompt),
         )
-        resp = requests.post(endpoint, headers=headers, json=payload, timeout=120)
+        try:
+            resp = _request_with_retries(
+                "POST",
+                endpoint,
+                headers=headers,
+                json=payload,
+                timeout=120,
+                retries=CREATE_NETWORK_RETRIES,
+                label="Vidu create reference2video",
+            )
+        except RequestException as exc:
+            friendly = format_vidu_network_error(
+                exc, where="Vidu create /ent/v2/reference2video"
+            )
+            logger.error(
+                "Vidu create aborted after retries · %s · raw=%r",
+                friendly,
+                exc,
+                exc_info=True,
+            )
+            raise RuntimeError(friendly) from exc
+
         if resp.status_code not in (200, 201):
+            body = (resp.text or "")[:800]
+            logger.error(
+                "Vidu create HTTP %s · body=%s",
+                resp.status_code,
+                body,
+            )
             raise RuntimeError(
-                f"Vidu {mode} create failed HTTP {resp.status_code}: {resp.text[:500]}"
+                f"Vidu {mode} create failed HTTP {resp.status_code}: {body[:500]}"
             )
 
         data = resp.json()
         task_id = data.get("task_id") or data.get("id")
         if not task_id:
+            logger.error("Vidu create response missing task_id · payload=%s", data)
             raise RuntimeError(f"Vidu create response missing task_id: {data}")
         logger.info("Vidu task created · task_id=%s", task_id)
         data["_mode"] = mode
@@ -420,11 +638,13 @@ class ViduEngine(BaseVideoEngine):
                 # Keep waiting until the overall deadline — this is what lost Scene 3 before.
                 sleep_for = min(45, POLL_INTERVAL_SEC * max(1, min(network_failures, 6)))
                 logger.warning(
-                    "Vidu poll network error · task_id=%s · streak=%d · retry_in=%ss · %s",
+                    "Vidu poll network error · task_id=%s · streak=%d · retry_in=%ss · type=%s · %s",
                     task_id,
                     network_failures,
                     sleep_for,
-                    exc,
+                    exc.__class__.__name__,
+                    format_vidu_network_error(exc, where="Vidu poll"),
+                    exc_info=True,
                 )
                 time.sleep(sleep_for)
                 continue
@@ -491,7 +711,13 @@ class ViduEngine(BaseVideoEngine):
             task_id=task_id,
         )
 
-    def _download_video(self, remote_url: str, output_filename: str) -> str:
+    def _download_video(
+        self,
+        remote_url: str,
+        output_filename: str,
+        *,
+        expected_duration_sec: Optional[int] = None,
+    ) -> str:
         # Supports nested episode paths like "ep_123/scene_1.mp4".
         rel = output_filename.replace("\\", "/").lstrip("/")
         local_path = os.path.join(OUTPUT_DIR, rel.replace("/", os.sep))
@@ -499,27 +725,73 @@ class ViduEngine(BaseVideoEngine):
         if parent:
             os.makedirs(parent, exist_ok=True)
 
+        from app.media.browser_mp4 import ensure_browser_playable
+        from app.media.captions import probe_media_duration_sec
+
         last_err: Optional[Exception] = None
+        min_ok_dur = (
+            float(expected_duration_sec) * 0.95 if expected_duration_sec else None
+        )
         for attempt in range(1, DOWNLOAD_RETRIES + 1):
             try:
                 with requests.get(remote_url, stream=True, timeout=180) as resp:
                     resp.raise_for_status()
+                    expected_bytes = resp.headers.get("Content-Length")
+                    written = 0
                     with open(local_path, "wb") as fh:
                         for chunk in resp.iter_content(chunk_size=1024 * 256):
                             if chunk:
                                 fh.write(chunk)
-                if os.path.getsize(local_path) < 10000:
+                                written += len(chunk)
+                if written < 10000:
                     raise RuntimeError(f"Downloaded Vidu video looks empty: {local_path}")
-                try:
-                    from app.media.browser_mp4 import ensure_browser_playable
+                if expected_bytes:
+                    try:
+                        want = int(expected_bytes)
+                    except (TypeError, ValueError):
+                        want = 0
+                    # Allow tiny header/chunk variance; flag clear shortfalls.
+                    if want > 0 and written < int(want * 0.98):
+                        raise RuntimeError(
+                            f"Incomplete Vidu download ({written}/{want} bytes)"
+                        )
 
+                raw_dur = probe_media_duration_sec(local_path)
+                if min_ok_dur and raw_dur > 0 and raw_dur < min_ok_dur:
+                    raise RuntimeError(
+                        f"Downloaded clip too short ({raw_dur:.2f}s < "
+                        f"{expected_duration_sec}s requested)"
+                    )
+
+                try:
                     remux = ensure_browser_playable(local_path, replace=True)
                     if not remux.get("success"):
                         logger.warning(
                             "Vidu browser remux skipped · %s", remux.get("error")
                         )
+                    else:
+                        remux_dur = remux.get("duration_sec")
+                        if (
+                            min_ok_dur
+                            and remux_dur
+                            and float(remux_dur) < min_ok_dur
+                        ):
+                            raise RuntimeError(
+                                f"Browser remux shortened clip to {float(remux_dur):.2f}s "
+                                f"(expected ~{expected_duration_sec}s)"
+                            )
+                except RuntimeError:
+                    raise
                 except Exception as remux_exc:
                     logger.warning("Vidu browser remux skipped · %s", remux_exc)
+
+                final_dur = probe_media_duration_sec(local_path)
+                logger.info(
+                    "Vidu download ok · bytes=%d · duration=%.2fs · expected=%ss",
+                    written,
+                    final_dur or raw_dur or 0.0,
+                    expected_duration_sec if expected_duration_sec is not None else "?",
+                )
                 return local_path
             except Exception as exc:
                 last_err = exc
@@ -559,7 +831,7 @@ class ViduEngine(BaseVideoEngine):
             duration,
             output_filename,
         )
-        images = self._collect_reference_images(scene_data)
+        images, attached_cast, cast_image_count = self._collect_reference_images(scene_data)
         sounds, sound_cast = self._collect_reference_sounds(scene_data)
         raw_prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
         from app.core.prompts import apply_simplicity_lock
@@ -568,8 +840,19 @@ class ViduEngine(BaseVideoEngine):
             sid = int(scene_data.get("scene_id") or 1)
         except (TypeError, ValueError):
             sid = 1
+        # Align stored prompts with the appended height-chart image slot.
+        raw_prompt = ensure_height_ref_in_prompt(
+            raw_prompt,
+            cast=attached_cast or ordered_cast_for_vidu(scene_data),
+            cast_image_count=cast_image_count,
+        )
+        stored_prompt = raw_prompt
         raw_prompt = apply_simplicity_lock(raw_prompt, scene_id=sid, max_chars=self.prompt_max_chars)
         guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
+        if len(guarded.cleaned) > self.prompt_max_chars:
+            # Send-time rewrites overflowed — fall back to the stored text (still audited).
+            raw_prompt = stored_prompt
+            guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
         prompt = guarded.cleaned
         self._last_raw_prompt = raw_prompt
         self._last_guarded_prompt = prompt
@@ -626,7 +909,11 @@ class ViduEngine(BaseVideoEngine):
             remote_url = creations[0]["url"]
             logger.info("Vidu downloading · scene=%s · task_id=%s", scene_id, task_id)
             try:
-                local_path = self._download_video(remote_url, rel_output)
+                local_path = self._download_video(
+                    remote_url,
+                    rel_output,
+                    expected_duration_sec=duration,
+                )
             except Exception as dl_exc:
                 raise ResumableViduError(
                     f"Vidu download interrupted for task {task_id}: {dl_exc}",
@@ -675,7 +962,8 @@ class ViduEngine(BaseVideoEngine):
                     "reference_sound_cast": sound_cast,
                     "prompt_chars": len(prompt),
                     "prompt_max_chars": self.prompt_max_chars,
-                    "prompt_preview": prompt[:280],
+                    # Full prompt for debug — never a truncated preview slice.
+                    "prompt_full": prompt,
                     "cast": characters_in_scene(scene_data),
                     "speakers": speakers_in_scene(scene_data),
                     "resumed": bool(resume_task_id),
@@ -711,14 +999,21 @@ class ViduEngine(BaseVideoEngine):
                 },
             )
         except Exception as exc:
+            transient = is_transient_vidu_network_error(exc)
+            err_text = (
+                format_vidu_network_error(exc, where=f"Vidu scene {scene_id}")
+                if transient
+                else str(exc)
+            )
             logger.exception(
-                "Vidu scene failed · scene=%s · task_id=%s · error=%s",
+                "Vidu scene failed · scene=%s · task_id=%s · transient_network=%s · error=%s",
                 scene_id,
                 task_id,
-                exc,
+                transient,
+                err_text,
             )
             # Only mid-flight failures are resumable — never permanent Vidu rejects.
-            err_l = str(exc).lower()
+            err_l = err_text.lower()
             hard_fail = any(
                 token in err_l
                 for token in (
@@ -729,18 +1024,20 @@ class ViduEngine(BaseVideoEngine):
                     "content audit",
                 )
             )
-            resumable = bool(task_id) and not hard_fail
+            # SSL/create blips have no task_id yet — still mark retryable so worker re-queues.
+            resumable = (bool(task_id) or transient) and not hard_fail
             return VideoJobResult(
                 engine=self.name,
                 job_id=str(task_id) if task_id else f"failed_{int(time.time())}",
                 status="failed",
                 latency_sec=round(time.time() - start, 2),
-                error=str(exc),
+                error=err_text,
                 metadata={
                     "model": self.reference_model,
                     "native_audio": True,
                     "duration_sec": duration,
                     "resolution": self.resolution,
+                    "transient_network": transient,
                     "reference_image_count": len(images),
                     "reference_sound_count": len(sounds),
                     "prompt_chars": len(prompt),
@@ -789,11 +1086,15 @@ class ViduEngine(BaseVideoEngine):
                 "error": "VIDU_API_KEY is missing.",
             }
         try:
-            res = requests.get(
+            # Sidebar poll: short timeout, 2 attempts max; DNS fails on attempt 1.
+            res = _request_with_retries(
+                "GET",
                 f"{self.base_url}/ent/v2/credits",
                 headers=self._get_headers(),
                 params={"show_detail": "true" if show_detail else "false"},
-                timeout=4,
+                timeout=8,
+                retries=2,
+                label="Vidu credits",
             )
             if res.status_code in (401, 403):
                 return {
@@ -847,5 +1148,5 @@ class ViduEngine(BaseVideoEngine):
                 "remaining": None,
                 "remains": [],
                 "packages": [],
-                "error": str(exc),
+                "error": format_vidu_network_error(exc, where="Vidu credits"),
             }

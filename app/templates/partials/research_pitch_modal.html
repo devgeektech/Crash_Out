@@ -8,6 +8,8 @@
 {% set is_approved = is_approved if is_approved is defined else false %}
 {% set sid = signal_id or concept.source_signal_id or '' %}
 {% set eid = episode_id or (ep.id if ep else '') %}
+{% set nav = pitch_nav if pitch_nav is defined else {} %}
+{% set show_arrows = nav.show_arrows if nav.show_arrows is defined else false %}
 
 <div class="research-pitch-modal" role="dialog" aria-modal="true" aria-label="Episode Pitch" data-signal-id="{{ sid }}" data-episode-id="{{ eid }}">
     <div class="research-pitch-modal-backdrop" onclick="window.closeResearchPitchModal && window.closeResearchPitchModal()"></div>
@@ -23,6 +25,42 @@
                 <p class="research-pitch-modal-kicker">Agent 0 · Gate 1</p>
                 <h3 class="research-pitch-modal-title">Episode Pitch</h3>
             </div>
+            {% if show_arrows %}
+            <div
+                class="research-pitch-modal-nav"
+                data-pitch-nav
+                data-signal-id="{{ sid }}"
+                data-episode-id="{{ eid }}"
+                data-nav-index="{{ nav.index }}"
+                data-nav-total="{{ nav.total }}"
+                data-prev-episode-id="{{ nav.prev_episode_id }}"
+                data-next-episode-id="{{ nav.next_episode_id }}"
+            >
+                <button
+                    type="button"
+                    class="research-pitch-modal-nav-btn"
+                    aria-label="Previous approved pitch"
+                    data-pitch-nav-prev
+                    onclick="window.navigateResearchPitchModal && window.navigateResearchPitchModal(this.closest('[data-pitch-nav]').dataset.signalId, this.closest('[data-pitch-nav]').dataset.prevEpisodeId)"
+                >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6"></path>
+                    </svg>
+                </button>
+                <span class="research-pitch-modal-nav-label" aria-live="polite">{{ (nav.index|int) + 1 }} / {{ nav.total }}</span>
+                <button
+                    type="button"
+                    class="research-pitch-modal-nav-btn"
+                    aria-label="Next approved pitch"
+                    data-pitch-nav-next
+                    onclick="window.navigateResearchPitchModal && window.navigateResearchPitchModal(this.closest('[data-pitch-nav]').dataset.signalId, this.closest('[data-pitch-nav]').dataset.nextEpisodeId)"
+                >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6"></path>
+                    </svg>
+                </button>
+            </div>
+            {% endif %}
             <button type="button" class="research-pitch-modal-close" onclick="window.closeResearchPitchModal && window.closeResearchPitchModal()" aria-label="Close">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
                     <path d="M18 6 6 18"></path>
@@ -61,7 +99,21 @@
 
         <div class="research-pitch-modal-actions {% if not is_approved %}research-pitch-modal-actions-hitl{% endif %}">
             {% if is_approved %}
-            <button type="button" class="btn btn-primary" disabled>✓ Pitch Approved</button>
+            <div class="rpm-approved-row">
+                {% if eid %}
+                <button
+                    type="button"
+                    class="btn btn-ghost"
+                    data-view-episode
+                    hx-post="/ui/episodes/{{ eid }}/studio"
+                    hx-target="#workspace"
+                    hx-swap="outerHTML"
+                    hx-indicator="#busy"
+                    hx-on::after-request="window.closeResearchPitchModal && window.closeResearchPitchModal()"
+                >View</button>
+                {% endif %}
+                <button type="button" class="btn btn-primary" disabled>✓ Pitch Approved</button>
+            </div>
             {% else %}
             <div class="rpm-regen" data-pitch-hitl>
                 <textarea

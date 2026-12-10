@@ -2,7 +2,8 @@
 Agent 1: Scriptwriter Agent.
 Transforms approved Gate 1 concept/pitch into a 5-scene (~55s) episodic script
 with active character roster, embedding the dynamic merch hook naturally across scenes
-and synthesizing Vidu Q4 multi-character prompts (<= 2000 chars per scene).
+and synthesizing Vidu Q4 multi-character prompts (≤1980 target / 2000 hard chars per scene).
+Scriptwriter OpenAI SYSTEM prompt stays within ~2900–3000 tokens (user pitch message separate).
 
 Each clip is ~10–11s so Vidu reference2video can attach up to 3 character voice samples.
 Zero static catalog fallbacks. Automated 3-attempt retry loop with Agent M incident logging.
@@ -20,8 +21,28 @@ import requests
 
 from app.agents.agent_m_orchestrator import orchestrator
 from app.config import config
-from app.core.personas import CHARACTERS, MAX_VIDU_SOUNDS, SCENE_COUNT, SCENE_DURATION_SEC
-from app.core.prompts import build_scene_prompt, prompt_char_count
+from app.core.personas import (
+    PERSONA_DIRECTIVES,
+    VISIBLE_GESTURE_SHORT,
+    get_visible_gesture_short,
+    CHARACTERS,
+    MAX_VIDU_SOUNDS,
+    SCENE_COUNT,
+    SCENE_DURATION_SEC,
+    SCRIPTWRITER_PROMPT_MAX_TOKENS,
+    SCRIPTWRITER_PROMPT_TARGET_TOKENS,
+    VIDU_PROMPT_MAX_CHARS,
+)
+from app.studio.characters import (
+    craft_profile,
+    resolve_visible_gesture,
+    vidu_voice_tag,
+)
+from app.core.prompts import (
+    build_scene_prompt,
+    estimate_prompt_tokens,
+    prompt_char_count,
+)
 from app.db import log_system_incident
 
 logger = logging.getLogger(__name__)
@@ -30,6 +51,12 @@ logger = logging.getLogger(__name__)
 _TARGET_TOTAL_MIN = 50
 _TARGET_TOTAL_MAX = 58
 _DEFAULT_CLIP_SEC = SCENE_DURATION_SEC  # 11
+# Agent 1 OpenAI SYSTEM prompt budget (tokens); user pitch message is separate.
+_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 3000
+_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2900
+# Per-scene Vidu prompt stays character-budgeted.
+_SCENE_PROMPT_MAX_CHARS = VIDU_PROMPT_MAX_CHARS  # 2000 hard
+_SCENE_PROMPT_TARGET_CHARS = 1980
 
 # Script quality scorecard shown on Scriptwriter title card (0–10).
 SCRIPT_QA_RATING_AREAS: Tuple[Tuple[str, str], ...] = (
@@ -47,11 +74,25 @@ def _fmt_mmss(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
-def _truncate_roster_field(text: str, limit: int) -> str:
+def _clean_roster_field(text: str, *, max_len: int = 0) -> str:
+    """
+    Collapse whitespace. For token budget, prefer a whole first clause that fits;
+    otherwise omit the field — never mid-string truncate with "…".
+    """
     cleaned = " ".join((text or "").split()).strip()
-    if len(cleaned) <= limit:
+    if not max_len or len(cleaned) <= max_len:
         return cleaned
-    return cleaned[: max(0, limit - 1)].rstrip() + "…"
+    for sep in (". ", "; ", " — ", " – ", " - ", ", "):
+        if sep in cleaned:
+            first = cleaned.split(sep, 1)[0].strip()
+            if first and len(first) <= max_len:
+                return first
+    # Whole field does not fit — omit rather than slice.
+    return ""
+
+
+def _estimate_tokens(text: str) -> int:
+    return estimate_prompt_tokens(text or "")
 
 
 def _clamp_score(value: Any) -> float:
@@ -97,11 +138,71 @@ def normalize_script_qa_ratings(
     }
 
 
-def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, Any]]] = None) -> Tuple[str, List[str]]:
+def _build_roster_lines(
+    chars: List[Dict[str, Any]],
+    *,
+    detail_budget: int = 150,
+) -> Tuple[List[str], List[str], List[str]]:
+    """Compact roster lines from Character Library craft (non-visual SoT)."""
+    roster_lines: List[str] = []
+    valid_ids: List[str] = []
+    display_names: List[str] = []
+    for c in chars:
+        cid = str(c.get("id") or "").lower().strip()
+        if not cid:
+            continue
+        try:
+            craft = craft_profile(cid)
+        except Exception:
+            craft = dict(c)
+        cname = str(craft.get("name") or c.get("name") or cid.capitalize()).strip()
+        archetype = _clean_roster_field(craft.get("archetype") or c.get("archetype") or "", max_len=36)
+        behavior = _clean_roster_field(
+            craft.get("behavior") or c.get("personality") or "",
+            max_len=40,
+        )
+        conflict = _clean_roster_field(craft.get("inner_conflict") or "", max_len=36)
+        tone = _clean_roster_field(
+            craft.get("tone") or (c.get("voice") or {}).get("tone") or "",
+            max_len=28,
+        )
+        pacing = _clean_roster_field(craft.get("pacing") or "", max_len=28)
+        lex = craft.get("lexicon") or c.get("lexicon") or []
+        if isinstance(lex, (list, tuple)):
+            lex_bit = _clean_roster_field(", ".join(str(x) for x in lex[:3]), max_len=28)
+        else:
+            lex_bit = _clean_roster_field(str(lex), max_len=28)
+        bits = [
+            b
+            for b in (
+                archetype,
+                behavior,
+                f"Conflict: {conflict}" if conflict else "",
+                (
+                    f"Tone/pace: {tone}" + (f" / {pacing}" if pacing else "")
+                    if (tone or pacing)
+                    else ""
+                ),
+                f"Say: {lex_bit}" if lex_bit else "",
+            )
+            if b
+        ]
+        summary = _clean_roster_field("; ".join(bits) or "CRASH OUT cast", max_len=detail_budget)
+        roster_lines.append(f'- {cname} ("{cid}"): {summary}')
+        valid_ids.append(cid)
+        display_names.append(cname)
+    return roster_lines, valid_ids, display_names
+
+
+def build_scriptwriter_system_prompt(
+    cast_characters: Optional[List[Dict[str, Any]]] = None,
+    *,
+    roster_detail_budget: int = 150,
+) -> Tuple[str, List[str]]:
     """
-    Build a dynamic system prompt synchronized with the Character Library.
-    Pulls character details (archetype, mannerisms, psychological profile, voice)
-    so newly added or edited characters in the UI are immediately respected.
+    Agent 1 system prompt (~2900–3000 tokens target, system-only).
+    Synced to Character Library; enforces full-cast presence and bans named one-off extras.
+    EVAL QUALITY is additive craft guidance — does not change Vidu JSON / field budgets.
     """
     from app.studio.characters import list_characters
 
@@ -111,117 +212,88 @@ def build_scriptwriter_system_prompt(cast_characters: Optional[List[Dict[str, An
         chars = []
 
     if not chars:
-        from app.core.personas import CHARACTERS
         chars = list(CHARACTERS.values())
 
-    roster_lines = []
-    valid_ids = []
-    display_names = []
-
-    for c in chars:
-        cid = str(c.get("id") or "").lower().strip()
-        cname = str(c.get("name") or cid.capitalize()).strip()
-        role = str(c.get("role") or "").strip()
-        archetype = str(c.get("archetype") or "").strip()
-        desc = str(c.get("description") or "").strip()
-        mannerisms = str(c.get("personality") or "").strip()
-        voice_tone = str((c.get("voice") or {}).get("tone") or "").strip()
-
-        detail_parts = []
-        if archetype:
-            detail_parts.append(archetype)
-        if role:
-            detail_parts.append(f"Role: {role}")
-        if desc:
-            detail_parts.append(_truncate_roster_field(desc, 140))
-        if mannerisms:
-            detail_parts.append(f"Mannerisms: {_truncate_roster_field(mannerisms, 100)}")
-        if voice_tone:
-            detail_parts.append(f"Voice: {_truncate_roster_field(voice_tone, 48)}")
-
-        summary = ". ".join(detail_parts) if detail_parts else "Suburban character in CRASH OUT universe."
-        roster_lines.append(f'- {cname.upper()} [character_id: "{cid}"]: {summary}')
-        valid_ids.append(cid)
-        display_names.append(cname)
-
+    roster_lines, valid_ids, display_names = _build_roster_lines(
+        chars, detail_budget=roster_detail_budget
+    )
     roster_text = "\n".join(roster_lines)
     valid_ids_formatted = ", ".join(f'"{cid}"' for cid in valid_ids)
     names_formatted = ", ".join(display_names)
+    cast_csv = ", ".join(valid_ids)
+    persona_rules = "\n".join(f"- {rule}" for rule in PERSONA_DIRECTIVES)
+    gesture_bits: List[str] = []
+    for cid in valid_ids:
+        g = resolve_visible_gesture(cid) or VISIBLE_GESTURE_SHORT.get(cid) or get_visible_gesture_short(cid)
+        if g:
+            gesture_bits.append(f"{cid}={g}")
+    gesture_line = " | ".join(gesture_bits)
 
-    # Keep the static instruction body near ~2000 tokens; roster is appended separately.
-    prompt = f"""You write CRASH OUT scripts: satirical stylized 2D/3D cartoon sitcom (cel-shaded only; never photoreal/live-action). Output JSON only.
+    prompt = f"""You write CRASH OUT: satirical 2D/3D cartoon sitcom (cel-shaded only). Output JSON only.
 
-SAFETY / VIDU AUDIT (override pitch/roster): Never write ages, "adult", NSFW, real living public figures/parties/artists, real brand names/logos, graphic violence, or audit-trip words (sexy, nude, kill, dead, shoot, attack, blood, drugs, consent, manhood). Prefer embarrassment/HOA/phone satire. Soften ego jokes ("pride" not "manhood"). Gary rants = "grievance-rally cadence".
+SAFETY: No ages/"adult"/NSFW; no real public figures/brands; no audit-trip words (sexy,nude,kill,dead,shoot,attack,blood,drugs,consent,manhood) except the exact merch hook phrase. Soften ego jokes. Gary rants = "grievance-rally cadence".
 
-EXCEPTION: only the exact supplied merch hook phrase is exempt from the audit-trip word list. Keep it word for word. Every other use of an audit-trip word anywhere in the script is forbidden.
-
-CAST (IDs only: {valid_ids_formatted}; names: {names_formatted}):
+CAST (only these IDs may speak or be named as individuals): {valid_ids_formatted}
+Names: {names_formatted}
 {roster_text}
-Lead = first CHARACTERS INVOLVED id (else first roster id). Engage every involved character across the episode.
 
-LOOK / SET / PACE:
-- Cartoon only. Screens = blank glow/icons (never photos/footage). Exactly 2 hands + 2 eyes/1 pupil each. No invented glasses; no pupils on glass. No wardrobe descriptions; reference outfits only.
-- One `location` string for all scenes. One episode `set_lock` (220-320 chars): architecture, materials, colors, key light, floor, 1-2 blank fixed props. Soft "same background" lines fail; Vidu is per-clip, so `set_lock` must be specific enough to reuse verbatim. No crowds/signage.
-- No on-screen text of any kind. Props are blank/abstract. Speak numbers/fees/hook aloud. Captions come later via FFmpeg.
-- Fill each {_DEFAULT_CLIP_SEC}s clip: exactly 3 spoken lines (2 only if one is the long hook); 7-10 words/line (max 12; hook may be 14); voice_tag starts with "clear"; short beats only.
-- Every camera_cue (scene + per-line) needs a move verb (push-in/pan/tilt/dolly/track/orbit/whip). Scenes 2-5 stay mid-action in the same set. <={MAX_VIDU_SOUNDS} unique speakers/clip; others silent.
+PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in gestures; VISUAL SoT = reference PNGs only — never narrate clothes/outfit):
+{persona_rules}
+Library gestures (hands on arms+torso — for dialogue[].action / scene_action ONLY): {gesture_line}.
+dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; use Say:/lexicon from roster. Vidu keeps PNG clothes — never restate outfits in JSON fields.
 
-EPISODIC STRUCTURE (EXACTLY {SCENE_COUNT} SCENES, {_DEFAULT_CLIP_SEC}s EACH, ~55s TOTAL):
-- Scene 1 (Hook & Setup): EXACTLY {_DEFAULT_CLIP_SEC}s. Establish one simple primary location and introduce the central problem immediately. The trigger arrives, and the lead gives an initially reasonable reaction that hints at their underlying flaw. Introduce the merch hook's idea through dialogue or a physical prop (blank/unlabeled is fine).
-- Scene 2 (Conflict & Escalation): EXACTLY {_DEFAULT_CLIP_SEC}s. Develop conflict through disagreements, flawed decisions, and escalating consequences. Reveal the comedy mechanism with spoken numbers, props, or demonstrations. ADD something new vs Scene 1; never repeat it.
-- Scene 3 (The Crack / Breakdown): EXACTLY {_DEFAULT_CLIP_SEC}s. The lead's composure visibly breaks in a public/socially exposed situation, matching their personality, voice, mannerisms, and weakness. Bystanders/others react. Situation gets worse, never stays calm. Someone MUST say the merch hook's key word aloud.
-- Scene 4 (Spiral / Reversal): EXACTLY {_DEFAULT_CLIP_SEC}s. A reversal that feels surprising but earned: it changes the situation, exposes hypocrisy, or makes the existing problem worse, and it grows out of something set up in Scenes 1-3. At least one character is exposed, blocked, or contradicted. Never end with everyone satisfied. Chloe may monetize/poll/brand only when it fits.
-- Scene 5 (Crash Out & Climax): EXACTLY {_DEFAULT_CLIP_SEC}s. Deliver the pitch's final comedic beat as clear visual action/consequence. A speaker MUST deliver the exact merch hook inside a natural joke near the end, tied to the central conflict. End on a visual punchline (reaction, prop gag, or physical action).
-Total episode MUST be {_TARGET_TOTAL_MIN}-{_TARGET_TOTAL_MAX}s (prefer 55s).
+CAST PRESENCE (mandatory):
+- Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action).
+- Lead = first CHARACTERS INVOLVED id (else first roster id); lead on-screen every scene; speaks ≥3 scenes.
+- ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
+- NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
 
-GLOBAL STORY RULES:
-- Every scene advances the same central storyline with clear cause-and-effect.
-- Every scene has a distinct comedic development, not more talk about the same joke.
-- Behavior stays consistent with registered personalities; adapt Scene 3 breakdown and Scene 4 reversal to this lead/story. Do not reuse prior-episode formulas, voices, or gestures.
-- Preserve approved pitch roles, beats, and payoff. Integrate the merch hook into the story, never as an ad.
-- Visual comedy first; dialogue supports visuals and never narrates what the camera already shows.
-- Avoid repetitive endings and predictable punchlines.
-- Dramatize pitch storyline + CHARACTER INVOLVEMENT + COMEDY ANGLE (show the contradiction; don't state the theme). Exact merch phrase in Scene 5; key word by Scene 3.
-- Lead on screen every scene and speaks in >=3 scenes; every involved character speaks >=1; no one silent >2 scenes in a row.
-- Last line of each scene is the sharpest. In Scene 5, the hook line comes near the end and the final beat is visual. Non-cast voices only in sfx (<=10 words quoted).
-- Character jobs: Gary starts reasonable, then rants in grievance-rally cadence when pushed, but vary the trigger and gesture each episode; Linda wellness that excuses self-interest; Chris deadpan/doomer shrug; Chloe monetizes/polls/brands without narrating the picture.
+LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). GLOBAL: NEVER write outfit/wardrobe/clothing/hair/makeup/shoes or "outfit unchanged" in camera_cue, action, scene_action, set_lock, or dialogue staging — face+clothes come ONLY from Vidu reference PNGs (Refs line). Describe motion/face beats only. One location for the episode. Episode `set_lock` = concrete set bible (180–320 chars): name wall color, floor, furniture pieces, window/light side, 0–1 fixed bg prop — NO words like "same as scene 1/2/3", "identical", or "every clip" (each Vidu job is a fresh prompt). Pipeline writes a unique Set lock heading per scene that restates those nouns with different framing. No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. CAMERA: write natural sitcom coverage that serves EACH beat — vary across the episode (wide establish, medium two-shot, over-shoulder, doorway/profile with set props, brisk push-in on speaker, closer face for punchline). scene camera_cue + every dialogue[].camera_cue MUST differ when the blocking differs; NEVER stamp the same framing (esp. "Medium upper-body") on every line/scene. Ban hand-only inserts, whip pans, orbits, and ECU on isolated hands. Aspect is API-owned — do not write 9:16. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves.
 
-FIELD BUDGET (each scene -> Vidu <=2000 chars; never drop dialogue):
-location=same short name; set_lock=220-320 chars technical bible; scene_action<=120; scene camera_cue<=90 w/ move; scene sfx<=80; per-line camera<=70 w/ move; action<=80; voice_tag<=48; sfx<=40 or "". Every turn needs camera_cue, action, voice_tag, sfx.
+GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
 
-SELF-CHECK: {SCENE_COUNT}x{_DEFAULT_CLIP_SEC}s; <={MAX_VIDU_SOUNDS} speakers/scene; every "dialogue" is an array of line objects; pitch beats + involvement + comedy contradiction; hook key word by S3 + exact hook in a joke in S5; no ages/public figures/brands and no audit-trip words except inside the exact supplied hook; no clothing/text/footage on screens; set_lock identical all scenes.
+MERCH: `merch_punchline_trigger` MUST copy the user MERCH PUNCHLINE verbatim (hoodie title, usually 2–6 words). Never invent a new slogan, never replace it with a plot summary / punchline description.
 
-Return ONLY JSON. Every "dialogue" value MUST be an array of line objects like the one in scene 1:
-{{
-  "location": "Locked set name",
-  "set_lock": "220-320 char technical set bible (architecture/materials/colors/light/floor/1-2 blank fixed props)",
-  "merch_punchline_trigger": "Exact proposed_merch_hook phrase",
-  "scenes": [
-    {{
-      "scene_id": 1,
-      "title": "Scene 1: ...",
-      "duration_sec": {_DEFAULT_CLIP_SEC},
-      "location": "...",
-      "camera_cue": "...",
-      "scene_action": "...",
-      "sfx": "...",
-      "dialogue": [
-        {{
-          "character": "<id from {valid_ids_formatted}>",
-          "text": "7-10 words (max 12)",
-          "voice_tag": "clear ...",
-          "action": "...",
-          "camera_cue": "...",
-          "sfx": ""
-        }}
-      ]
-    }},
-    {{ "scene_id": 2, "title": "Scene 2: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
-    {{ "scene_id": 3, "title": "Scene 3: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
-    {{ "scene_id": 4, "title": "Scene 4: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }},
-    {{ "scene_id": 5, "title": "Scene 5: ...", "duration_sec": {_DEFAULT_CLIP_SEC}, "location": "...", "camera_cue": "...", "scene_action": "...", "sfx": "...", "dialogue": [{{"character": "<id>", "text": "...", "voice_tag": "clear ...", "action": "...", "camera_cue": "...", "sfx": ""}}] }}
-  ]
-}}
+FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
+
+EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
+1. Topic Relevance — S1 opens on pitch's everyday trigger; later jokes stay on that live topic.
+2. Audience Resonance — Gen Z/millennial suburban status anxiety, meme sarcasm, parent panic; group-chat specific, not PSA.
+3. Generational Connection — Gary/Linda worldview vs Chris/Chloe internet logic; both sides briefly "right".
+4. Comedy Potential — Every scene has a clear gag (verbal/body/status/visual); plantable toppers.
+5. Pitch Fidelity — Keep EPISODE NAME / STORYLINE / INVOLVEMENT / COMEDY ANGLE / POTENTIAL / MERCH; no parallel plot. Mid-storyline nouns from POSSIBLE STORYLINE (kiosk/machine, upgrade gag, vouchers/chaos, non-entrant winner, etc.) MUST be spoken in S2–S4 by swapping abstract filler — same 3 lines/scene + word caps; never add lines/sections.
+6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
+7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
+8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only (Gary nod/jaw/open hands; Linda smile/palms; Chris shrug/earbuds; Chloe finger/phone). cast_behavior = non-visual vibe/talk only. Simple one-beat gestures; no thrash/accordion.
+9. Dialogue Quality — Distinct spoken voices; word budgets; concrete > abstract; no interchangeable quips.
+10. Dialogue→Story — Each line escalates, reveals, or pushes climax; cut pure reaction filler.
+11. Humour Development — Plant → callback → topper; S3–S5 funnier because of S1–S2.
+12. Escalation — S1 trigger → S2 pressure → S3/S4 crack → S5 peak; no early peak/flatline.
+13. Meaningful Climax — S4/S5 earned by earlier plants (polls/papers/claims); no random twist.
+14. Punchline Strength — Exact MERCH HOOK as S5 joke twist (key word by S3; plant S1–4); sharpest laugh last.
+15. Merchandise Potential — Hook short, hoodie-ready, story-earned; copy verbatim into merch_punchline_trigger + S5 line.
+
+APPLY WHILE WRITING:
+- S1: on-pitch trigger + plant; speaker lexicon + Library gesture in action.
+- S2: raise stakes; name 1 concrete STORYLINE prop/machine beat (kiosk/raffle gear/upgrade) inside an existing line — swap filler, do not add a 4th line.
+- S3: merch key-word + callback; plant mid-plot consequence noun (voucher/odds glitch/chaos) in ≤1 line.
+- S4: escalate exposure; speak the pitch payoff setup (prize refused / non-entrant wins / display car) in existing word caps.
+- S5: strongest punchline + exact MERCH HOOK (no new subplot nouns that bloat the line).
+- Across: Pitch Fidelity = roles + trigger + mid-storyline nouns + refuse/winner beat + merch; Consistency (voice_tag + action gestures; cast_behavior non-visual); Escalation; compounding jokes.
+- Self-check: all 15 EVAL ≥8 inside 5-scene/field budgets — no new scenes/props/named extras; Vidu section order + char cap unchanged.
+- Avoid: off-topic S1; one-generation-only; joke-vending cast; unearned climax; rewritten merch; flat S3–S5; skipping STORYLINE mid-beats for generic quips.
+
+FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase.
+
+PROP / PACE / CAMERA FOOTER / CAST BEHAVIOR (AI-owned — appear in the Vidu prompt):
+- prop_lock: 1 short clause for THIS clip. Prefer empty hands; at most ONE simple fixed bg prop already in set_lock (door, counter, orchid display, mic, chair). Ban juggling, stacking, flying/floating props, ring lights, tumblers/cups/bottles, multi-prop gags. Start with "Prop lock:".
+- pace: 1 short clause for THIS clip (continuous dialogue, no dead air, brisk cuts). Start with "Pace:".
+- camera_footer: clip-wide filming grammar for THIS scene (cut-to-speaker, listeners in frame, locked set, beat-specific push-in/hold). Ban whip/orbit/hand-only inserts. Do NOT write 9:16 or "Medium upper-body" as a blanket default. Start with coverage words only (pipeline prefixes "Camera:").
+- cast_behavior: one NON-VISUAL line for speakers in THIS clip only (≤{MAX_VIDU_SOUNDS}). MUST follow Character Library non-visual SoT (style/archetype comedy vibe + tone + pacing / how they talk). Format: `Cast behavior: Name: comic vibe; how they talk | Name: ...`. Ban on-screen gestures (nods, jaw, hands, palms, shrugs, smiles, eyes, finger, phone-at-chest) — those belong ONLY in dialogue[].action / scene_action. No outfit/wardrobe words. Silent extras omitted.
+
+Return ONLY JSON:
+{{"location":"...","set_lock":"...","merch_punchline_trigger":"<exact MERCH HOOK verbatim>","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","prop_lock":"Prop lock: ...","pace":"Pace: ...","camera_footer":"...","cast_behavior":"Cast behavior: ...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
+Repeat scenes 2–{SCENE_COUNT} with the same shape. dialogue[].character MUST be one of {valid_ids_formatted}.
 """
     return prompt, valid_ids
 
@@ -230,8 +302,54 @@ class Agent1Scriptwriter:
     def __init__(self):
         self.name = "Agent 1 (OpenAI Scriptwriter)"
 
-    def _cap_speakers_per_scene(self, scenes: List[Dict[str, Any]], default_char: str) -> None:
-        """Keep ≤ MAX_VIDU_SOUNDS unique speakers per clip (Vidu sounds limit)."""
+    def _fit_scriptwriter_system_prompt(
+        self,
+        cast_characters: Optional[List[Dict[str, Any]]],
+        *,
+        max_tokens: int,
+        target_tokens: int,
+    ) -> Tuple[str, List[str]]:
+        """
+        Build system prompt and shrink roster detail only if SYSTEM tokens exceed max_tokens.
+        Target band is ~2900–3000 system-only (user pitch message is separate).
+        """
+        system_budget = max(900, int(max_tokens))
+        detail_budgets = (150, 120, 90, 64, 40, 28)
+        prompt = ""
+        valid_ids: List[str] = []
+        for budget in detail_budgets:
+            prompt, valid_ids = build_scriptwriter_system_prompt(
+                cast_characters, roster_detail_budget=budget
+            )
+            toks = _estimate_tokens(prompt)
+            if toks <= system_budget:
+                if toks < int(target_tokens) - 200 or toks > int(target_tokens):
+                    logger.info(
+                        "Agent 1 system prompt tokens=%d (target=%d max=%d, roster_detail=%d)",
+                        toks,
+                        target_tokens,
+                        system_budget,
+                        budget,
+                    )
+                return prompt, valid_ids
+        logger.warning(
+            "Agent 1 system prompt still large · tokens=%d budget=%d",
+            _estimate_tokens(prompt),
+            system_budget,
+        )
+        return prompt, valid_ids
+
+    def _cap_speakers_per_scene(
+        self,
+        scenes: List[Dict[str, Any]],
+        default_char: str,
+        *,
+        valid_ids: Optional[List[str]] = None,
+    ) -> None:
+        """Keep ≤ MAX_VIDU_SOUNDS unique speakers per clip; drop unknown/non-cast ids."""
+        allowed = {str(x).lower().strip() for x in (valid_ids or []) if str(x).strip()}
+        if not allowed:
+            allowed = {default_char}
         for sc in scenes:
             lines = sc.get("dialogue") or []
             if not lines:
@@ -240,6 +358,9 @@ class Agent1Scriptwriter:
             seen: List[str] = []
             for d in lines:
                 cid = str(d.get("character") or default_char).lower().strip()
+                # Named one-off extras are forbidden — remap unknown ids to lead.
+                if cid not in allowed:
+                    cid = default_char
                 if cid not in seen:
                     if len(seen) >= MAX_VIDU_SOUNDS:
                         continue
@@ -247,7 +368,134 @@ class Agent1Scriptwriter:
                 d["character"] = cid
                 keep.append(d)
             sc["dialogue"] = keep
+            # Speakers only here; full visual cast stamped in _ensure_full_cast_presence.
             sc["characters"] = list(seen)
+
+    def _ensure_full_cast_presence(
+        self,
+        scenes: List[Dict[str, Any]],
+        valid_ids: List[str],
+    ) -> None:
+        """
+        Every roster character is listed as present each scene and named in scene_action
+        when missing, so the episode never drops a cast member (silent = OK).
+        """
+        roster = [str(x).lower().strip() for x in (valid_ids or []) if str(x).strip()]
+        if not roster:
+            return
+        name_map = {
+            cid: str((CHARACTERS.get(cid) or {}).get("name") or cid).lower()
+            for cid in roster
+        }
+        for sc in scenes:
+            speakers = {
+                str(d.get("character") or "").lower().strip()
+                for d in (sc.get("dialogue") or [])
+                if d.get("character")
+            }
+            # characters[] is the presence SoT for QA / Vidu cast binding.
+            present = list(dict.fromkeys([*speakers, *roster]))
+            sc["characters"] = present
+            action = str(sc.get("scene_action") or "").strip()
+            lower = action.lower()
+            missing = [
+                cid
+                for cid in roster
+                if cid not in lower and name_map.get(cid, cid) not in lower
+            ]
+            if missing:
+                # Keep full presence line — never mid-string truncate scene_action for UI/Vidu.
+                suffix = " Full cast reacting (silent OK); leads follow involvement; arms attached."
+                sc["scene_action"] = (action.rstrip(".") + "." + suffix).strip()
+        self._ensure_persona_visible_actions(scenes, roster)
+
+    def _ensure_persona_visible_actions(
+        self,
+        scenes: List[Dict[str, Any]],
+        roster: List[str],
+    ) -> None:
+        """
+        Stamp signature on-screen gestures into empty/weak dialogue.action and scene_action
+        so Vidu frames show bible traits (not generic nodding).
+        Never mid-string truncates scene_action / action with "…" or hard char slices.
+        """
+        weak = ("nod", "stands", "looks", "react", "listening", "watches", "present")
+        for sc in scenes:
+            present = [
+                str(c).lower().strip()
+                for c in (sc.get("characters") or roster or [])
+                if str(c).strip()
+            ] or list(roster)
+            action = str(sc.get("scene_action") or "").strip()
+            # Detect prior mid-word cuts from old [:160] slices (e.g. "soft nod sna").
+            truncated = bool(
+                action
+                and (
+                    (not action.endswith((".", "!", "?")) and len(action) >= 80)
+                    or re.search(r"(?i)\b(?:soft nod sn|snaps to\.?|accord|dim chest-phon)\b", action)
+                    or re.search(r"(?i)(?:Gary|Linda|Chris|Chloe):\s*\S{0,12}$", action)
+                )
+            )
+            if truncated:
+                # Rebuild a complete blocking line from library gestures — never keep a sliced stub.
+                bits: List[str] = []
+                for cid in present:
+                    gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                    if not gesture:
+                        continue
+                    name = (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
+                    clauses = [c.strip() for c in gesture.split(";") if c.strip()][:2]
+                    if clauses:
+                        bits.append(f"{name}: " + "; ".join(clauses))
+                action = ("; ".join(bits) + ".") if bits else action
+                sc["scene_action"] = action
+            lower = action.lower()
+            missing_gestures: List[str] = []
+            for cid in present:
+                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                if not gesture:
+                    continue
+                # Heuristic: if none of the gesture keywords appear, append a short beat.
+                keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:3]
+                if keys and not any(k in lower for k in keys):
+                    name = (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
+                    clauses = [c.strip() for c in gesture.split(";") if c.strip()][:2]
+                    missing_gestures.append(f"{name}: " + "; ".join(clauses))
+            if missing_gestures and not truncated:
+                addon = " " + "; ".join(missing_gestures[:4]) + "."
+                sc["scene_action"] = (action.rstrip(".") + "." + addon).strip() if action else addon.strip()
+            elif action:
+                sc["scene_action"] = action
+
+            for d in sc.get("dialogue") or []:
+                if not isinstance(d, dict):
+                    continue
+                cid = str(d.get("character") or "").lower().strip()
+                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                if not gesture:
+                    continue
+                act = str(d.get("action") or d.get("vidu_action") or "").strip()
+                act_l = act.lower()
+                keys = [w for w in re.split(r"[^a-z0-9]+", gesture.lower()) if len(w) > 3][:2]
+                has_trait = bool(keys) and any(k in act_l for k in keys)
+                weak_only = (not act) or (len(act) < 18 and any(w in act_l for w in weak))
+                if weak_only and not has_trait:
+                    d["action"] = gesture
+                # Stamp Library tone into weak/generic voice_tags so Vidu delivery differs by cast.
+                vtag = str(d.get("voice_tag") or d.get("emotion") or "").strip()
+                lib_tag = vidu_voice_tag(cid)
+                generic = (
+                    not vtag
+                    or vtag.lower() in {
+                        "rapid brisk energetic",
+                        "rapid brisk energetic, lips sync",
+                        "energetic",
+                        "lips sync",
+                    }
+                )
+                if generic and lib_tag:
+                    d["voice_tag"] = lib_tag
+                    d["emotion"] = lib_tag
 
     def _flatten_scenes(
         self,
@@ -266,13 +514,14 @@ class Agent1Scriptwriter:
             sc["scene_id"] = sc_id
             sc["duration_sec"] = _DEFAULT_CLIP_SEC
 
-        self._cap_speakers_per_scene(scenes, default_char)
+        self._cap_speakers_per_scene(scenes, default_char, valid_ids=valid_ids)
+        self._ensure_full_cast_presence(scenes, valid_ids or [default_char])
 
-        # One technical Set bible for the whole episode — stamped onto every scene
-        # so each independent Vidu job gets the same background specification.
+        # One concrete set bible for the episode; each scene gets a UNIQUE Set lock
+        # heading (shared prop/background nouns, different framing — no "same as scene N").
         from app.core.prompts import stamp_set_lock_on_scenes
 
-        canonical_set_lock = stamp_set_lock_on_scenes(
+        canonical_set_bible = stamp_set_lock_on_scenes(
             scenes,
             set_lock=str(episode_meta.get("set_lock") or ""),
             location=str(episode_meta.get("location") or ""),
@@ -286,7 +535,7 @@ class Agent1Scriptwriter:
             sc["time_start_sec"] = int(round(t0))
             sc["time_end_sec"] = int(round(t1))
             sc["time_range"] = f"{_fmt_mmss(t0)}–{_fmt_mmss(t1)}"
-            sc["set_lock"] = canonical_set_lock
+            # Do not overwrite per-scene set_lock with the shared bible.
 
             lines = sc.get("dialogue", []) or []
             sub_step = duration / max(len(lines), 1)
@@ -321,18 +570,19 @@ class Agent1Scriptwriter:
         elif total_duration > _TARGET_TOTAL_MAX:
             total_duration = _TARGET_TOTAL_MAX
 
-        from app.core.personas import VIDU_PROMPT_MAX_CHARS
         from app.core.prompts import assert_prompt_budget
 
         enriched_scenes = []
         for sc in scenes:
-            prompt = build_scene_prompt(sc, prefer_source=False)
-            # Hard guarantee: every generated scene prompt stays within the Vidu cap.
-            assert_prompt_budget(prompt, VIDU_PROMPT_MAX_CHARS)
+            prompt = build_scene_prompt(sc, prefer_source=False, max_chars=_SCENE_PROMPT_TARGET_CHARS)
+            # Hard guarantee: every generated scene prompt stays within the Vidu char cap.
+            assert_prompt_budget(prompt, _SCENE_PROMPT_MAX_CHARS)
             enriched = dict(sc)
+            # Keep textarea + API in sync with the complete composed prompt (no separate truncated cache).
             enriched["vidu_prompt"] = prompt
+            enriched["source_prompt"] = prompt
             enriched["vidu_prompt_chars"] = prompt_char_count(prompt)
-            enriched["prompt_budget_chars"] = VIDU_PROMPT_MAX_CHARS
+            enriched["prompt_budget_chars"] = _SCENE_PROMPT_MAX_CHARS
             enriched["vidu_duration_sec"] = max(3, min(int(sc.get("duration_sec", _DEFAULT_CLIP_SEC)), 16))
             enriched_scenes.append(enriched)
 
@@ -354,7 +604,7 @@ class Agent1Scriptwriter:
             "total_duration_sec": total_duration,
             "scene_count": len(enriched_scenes),
             "location": episode_meta.get("location", "Suburban Setting"),
-            "set_lock": canonical_set_lock,
+            "set_lock": canonical_set_bible,
             "merch_punchline_trigger": merch_trigger,
             "merch_context": f"Scene {merch_scene} delivers '{merch_trigger}'.",
             "source": episode_meta.get("source", "openai_gpt6_luna"),
@@ -362,7 +612,7 @@ class Agent1Scriptwriter:
             "notes": ["Generated by Agent 1 Scriptwriter via OpenAI JSON Mode"],
             "scenes": enriched_scenes,
             "dialogue_lines": flat_lines,
-            "prompt_budget_chars": VIDU_PROMPT_MAX_CHARS,
+            "prompt_budget_chars": _SCENE_PROMPT_MAX_CHARS,
             "script_mode": "ai_generated",
         }
 
@@ -513,35 +763,55 @@ class Agent1Scriptwriter:
         c = concept or {}
         # Prefer real studio episode id — never attribute usage to pitch ids.
         resolved_episode_id = str(episode_id or "").strip() or None
-        headline = str(c.get("headline") or c.get("title") or "Suburban Crash Out").strip()
-        angle = str(c.get("crash_out_angle") or c.get("premise") or c.get("conflict") or "").strip()
-        merch_hook = str(
-            c.get("proposed_merch_hook")
-            or c.get("suggested_merch")
-            or c.get("merch_punchline")
-            or "Capitalism broke my dad"
+        # Final Agent 0 pitch-card fields (OpenAI result + HITL edits) — canonical keys first.
+        episode_name = str(
+            c.get("episode_name") or c.get("headline") or c.get("title") or "Suburban Crash Out"
         ).strip()
-        youth_take = str(c.get("youth_sentiment_summary") or c.get("cultural_hook") or "").strip()
-        character_involvement = str(c.get("character_involvement") or "").strip()
-        comedy_angle = str(c.get("comedy_angle") or c.get("cultural_hook") or youth_take or "").strip()
+        # Merch punchline must equal episode name (Agent 0 card rule), hoodie-clamped.
+        from app.trends.schema import clamp_hoodie_title
+
+        episode_name = clamp_hoodie_title(episode_name, fallback="Crash Out")
+        merch_hook = episode_name
         episode_potential = str(c.get("episode_potential") or "").strip()
-        storyline = str(
-            c.get("possible_storyline") or c.get("synopsis") or c.get("premise") or angle or ""
+        character_involvement = str(
+            c.get("character_involvement") or c.get("characters_blurb") or ""
         ).strip()
-        characters_involved_raw = c.get("characters_involved") or []
-        if isinstance(characters_involved_raw, str):
-            characters_involved = characters_involved_raw.strip()
-        elif isinstance(characters_involved_raw, (list, tuple)):
-            characters_involved = ", ".join(str(x).strip() for x in characters_involved_raw if str(x).strip())
-        else:
-            characters_involved = ""
-        if not characters_involved:
-            characters_involved = "gary, linda, chris, chloe"
-        sources = c.get("sources") or {}
+        possible_storyline = str(
+            c.get("possible_storyline")
+            or c.get("crash_out_angle")
+            or c.get("premise")
+            or c.get("synopsis")
+            or ""
+        ).strip()
+        comedy_angle = str(
+            c.get("comedy_angle")
+            or c.get("youth_sentiment_summary")
+            or c.get("cultural_hook")
+            or ""
+        ).strip()
+        sources = c.get("sources") if isinstance(c.get("sources"), dict) else {}
+        mainstream = list(sources.get("mainstream") or [])[:6]
+        youth_social = list(sources.get("youth_social") or [])[:6]
+        sources_line = (
+            f"mainstream={', '.join(str(x) for x in mainstream) or '—'}; "
+            f"youth_social={', '.join(str(x) for x in youth_social) or '—'}"
+        )
+        consensus_score = c.get("consensus_score")
+        sensitivity_flag = str(c.get("sensitivity_flag") or "").strip()
         model = (config.openai_model or "gpt-6-luna").strip()
 
-        system_prompt, valid_ids = build_scriptwriter_system_prompt(cast_characters)
-        valid_ids_str = ", ".join(valid_ids)
+        max_tokens = int(
+            getattr(config, "scriptwriter_prompt_max_tokens", None) or _SCRIPT_PROMPT_MAX_TOKENS
+        )
+        target_tokens = int(
+            getattr(config, "scriptwriter_prompt_target_tokens", None)
+            or _SCRIPT_PROMPT_TARGET_TOKENS
+        )
+        system_prompt, valid_ids = self._fit_scriptwriter_system_prompt(
+            cast_characters, max_tokens=max_tokens, target_tokens=target_tokens
+        )
+        # Full Character Library roster always on screen (pitch involvement is story guidance).
+        full_cast_csv = ", ".join(valid_ids)
 
         max_retries = 3
         last_error = ""
@@ -549,44 +819,61 @@ class Agent1Scriptwriter:
         for attempt in range(1, max_retries + 1):
             logger.info("Agent 1: Scriptwriter generating script via OpenAI (%s) — attempt %d/%d...", model, attempt, max_retries)
 
+            # User message = final pitch card after Agent 0 OpenAI (+ any HITL edits).
+            meta_bits = []
+            if consensus_score is not None and str(consensus_score).strip() != "":
+                meta_bits.append(f"consensus_score={consensus_score}")
+            if sensitivity_flag:
+                meta_bits.append(f"sensitivity={sensitivity_flag}")
+            meta_line = (" | ".join(meta_bits) + "\n") if meta_bits else ""
             user_prompt = (
-                f"Write a full {SCENE_COUNT}-scene (~55 second) CRASH OUT episodic script based on this approved concept:\n\n"
-                f"HEADLINE: {headline}\n"
-                f"CRASH-OUT NARRATIVE ANGLE: {angle}\n"
-                f"PROPOSED MERCH HOOK: {merch_hook}\n"
-                f"YOUTH TAKE: {youth_take}\n"
-                f"SOURCES: {sources}\n\n"
-                f"CHARACTERS INVOLVED: {characters_involved}\n"
-                f"CHARACTER INVOLVEMENT: {character_involvement}\n"
-                f"COMEDY ANGLE: {comedy_angle}\n"
-                f"EPISODE POTENTIAL: {episode_potential}\n"
-                f"STORYLINE (beats in order): {storyline}\n\n"
-                f"TIMING & SCENE DURATIONS: Exactly {SCENE_COUNT} scenes totaling ~55 seconds "
-                f"({_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}s). Every scene: {_DEFAULT_CLIP_SEC}s (~10s Vidu clip).\n"
-                f"DIALOGUE LENGTH: Each spoken line 7-10 words (max 12; merch hook line may be 14). "
-                f"Prefer exactly 3 lines per scene to fill the {_DEFAULT_CLIP_SEC}s — no dead air. "
-                f"voice_tag starts with 'clear'. "
-                f"camera_cue must include a move verb (push-in/pan/tilt/dolly/track/orbit/whip). "
-                f"Short beats only. Same speaker may talk more than once when funny.\n"
-                f"LOOK / SET: One location + one set_lock for all {SCENE_COUNT} scenes. "
-                f"Never describe clothes. No crowds/signage/on-screen text. "
-                f"Scenes 2-5 continue mid-action in the same set. "
-                f"CARTOON ONLY — screens stay blank cartoon glow; exactly two hands per character.\n"
-                f"VOICE LIMIT: At most {MAX_VIDU_SOUNDS} unique speaking characters per scene. "
-                f"Lead speaks in at least 3 scenes; spread CHARACTERS INVOLVED ({characters_involved}) / cast ({valid_ids_str}); "
-                f"no character silent for more than 2 scenes in a row.\n"
-                f"CINEMATIC CUES: scene_action<=120, scene camera_cue<=90, scene sfx<=80; "
-                f"every dialogue turn needs camera_cue, action, voice_tag, sfx. "
-                f"dialogue must be an array of line objects in every scene.\n"
-                f"MERCH HOOK: Keep exact phrase '{merch_hook}' word-for-word (audit exception applies only to this phrase). "
-                f"Say the key word aloud by Scene 3. Deliver the exact hook inside a joke in Scene 5 "
-                f"(near the end; final beat visual). Never as a bare slogan or ad."
+                f"Write {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s CRASH OUT script JSON from this approved pitch card.\n"
+                f"EPISODE NAME: {_clean_roster_field(episode_name, max_len=160)}\n"
+                f"MERCH PUNCHLINE (exact — copy into merch_punchline_trigger verbatim; same as EPISODE NAME): "
+                f"{_clean_roster_field(merch_hook, max_len=80)}\n"
+                f"EPISODE POTENTIAL: {_clean_roster_field(episode_potential, max_len=280)}\n"
+                f"CHARACTER INVOLVEMENT: {_clean_roster_field(character_involvement, max_len=400)}\n"
+                f"POSSIBLE STORYLINE: {_clean_roster_field(possible_storyline, max_len=520)}\n"
+                f"COMEDY ANGLE: {_clean_roster_field(comedy_angle, max_len=280)}\n"
+                f"SOURCES: {_clean_roster_field(sources_line, max_len=180)}\n"
+                f"{meta_line}"
+                f"FULL CAST REQUIRED ON SCREEN: {full_cast_csv}\n"
+                f"Rules: stay faithful to POSSIBLE STORYLINE + COMEDY ANGLE; lead/comic beats follow "
+                f"CHARACTER INVOLVEMENT while every cast id stays visible each scene; "
+                f"≤{MAX_VIDU_SOUNDS} speakers/scene; no named extras (anonymous crowd only); "
+                f"speak mid-STORYLINE nouns in S2–S4 (machine/kiosk/upgrade, voucher/chaos, "
+                f"non-entrant/refuse-prize payoff) by swapping filler inside existing 3 lines/"
+                f"7–10 words — do not add lines or change Vidu section structure; "
+                f"merch key-word by S3, exact MERCH PUNCHLINE joke in S5; "
+                f"merch_punchline_trigger MUST equal MERCH PUNCHLINE exactly (no rewrite/summary); "
+                f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars (fixed Style/Refs/"
+                f"Cast behavior/Lock/Dialogue/Camera/SFX).\n"
             )
             if attempt > 1 and last_error:
                 user_prompt += (
-                    f"\n\nCRITICAL FIX REQUIRED (Previous attempt failed QA):\n"
-                    f"{last_error}\n"
-                    f"Please correct this exact issue in this attempt!"
+                    f"\nFIX PREVIOUS QA FAILURE:\n"
+                    f"{_clean_roster_field(last_error, max_len=400)}\n"
+                )
+
+            system_tokens = _estimate_tokens(system_prompt)
+            user_tokens = _estimate_tokens(user_prompt)
+            combined_tokens = system_tokens + user_tokens
+            if system_tokens > max_tokens:
+                logger.warning(
+                    "Agent 1 SYSTEM prompt over budget · system=%d max=%d (user=%d total=%d)",
+                    system_tokens,
+                    max_tokens,
+                    user_tokens,
+                    combined_tokens,
+                )
+            else:
+                logger.info(
+                    "Agent 1 prompt tokens · system=%d (target %d–%d) user=%d total=%d",
+                    system_tokens,
+                    target_tokens,
+                    max_tokens,
+                    user_tokens,
+                    combined_tokens,
                 )
 
             payload: Dict[str, Any] = {
@@ -613,9 +900,14 @@ class Agent1Scriptwriter:
                 if resp.status_code != 200:
                     last_error = f"OpenAI HTTP {resp.status_code}: {resp.text[:250]}"
                     logger.warning("Agent 1 attempt %d failed: %s", attempt, last_error)
-                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "60"))
+                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "8"))
                     if attempt < max_retries:
-                        logger.info("Agent 1: Waiting %ds (1 min) before retry attempt %d/%d...", retry_delay_sec, attempt + 1, max_retries)
+                        logger.info(
+                            "Agent 1: Waiting %ds before retry attempt %d/%d...",
+                            retry_delay_sec,
+                            attempt + 1,
+                            max_retries,
+                        )
                         time.sleep(retry_delay_sec)
                     continue
 
@@ -637,21 +929,27 @@ class Agent1Scriptwriter:
                 if not parsed or not parsed.get("scenes"):
                     last_error = f"OpenAI returned unparseable script JSON: {content[:150]}"
                     logger.warning("Agent 1 attempt %d parse failed: %s", attempt, last_error)
-                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "60"))
+                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "8"))
                     if attempt < max_retries:
-                        logger.info("Agent 1: Waiting %ds (1 min) before retry attempt %d/%d...", retry_delay_sec, attempt + 1, max_retries)
+                        logger.info(
+                            "Agent 1: Waiting %ds before retry attempt %d/%d...",
+                            retry_delay_sec,
+                            attempt + 1,
+                            max_retries,
+                        )
                         time.sleep(retry_delay_sec)
                     continue
 
+                # Always keep the pitch hoodie hook — models often invent a long plot summary here.
                 meta = {
                     "episode_id": resolved_episode_id or c.get("id") or "ep_generated",
-                    "episode_title": headline,
+                    "episode_title": episode_name,
                     "location": parsed.get("location") or "Suburban Setting",
                     "set_lock": parsed.get("set_lock")
                     or parsed.get("set_bible")
                     or parsed.get("background_lock")
                     or "",
-                    "merch_punchline_trigger": parsed.get("merch_punchline_trigger") or merch_hook,
+                    "merch_punchline_trigger": merch_hook,
                     "source": f"openai_{model}",
                 }
                 candidate_script = self._flatten_scenes(parsed.get("scenes", []), meta, valid_ids=valid_ids)
@@ -661,25 +959,14 @@ class Agent1Scriptwriter:
                     or ((candidate_script.get("scenes") or [{}])[0].get("set_lock") if candidate_script.get("scenes") else "")
                     or ""
                 )
+                # Ensure merch trigger survives flatten + equals episode name.
+                candidate_script["merch_punchline_trigger"] = merch_hook
 
                 passed, qa_msg = orchestrator.validate_script_qa(candidate_script)
                 if passed:
                     logger.info("Agent 1: Script QA Passed successfully on attempt %d! (%s)", attempt, qa_msg)
-                    try:
-                        live_ratings = self.score_script_quality(
-                            candidate_script,
-                            merch_hook=str(meta.get("merch_punchline_trigger") or merch_hook),
-                            episode_id=resolved_episode_id,
-                            user_id=user_id,
-                        )
-                        if live_ratings:
-                            candidate_script["qa_ratings"] = live_ratings
-                        else:
-                            candidate_script.pop("qa_ratings", None)
-                            logger.warning("Agent 1: live script quality ratings unavailable; UI will omit tags")
-                    except Exception as score_exc:
-                        candidate_script.pop("qa_ratings", None)
-                        logger.warning("Agent 1: script quality scoring skipped: %s", score_exc)
+                    # Live QA ratings are deferred to script_job after the UI is unblocked.
+                    candidate_script.pop("qa_ratings", None)
                     try:
                         from types import SimpleNamespace
 
@@ -721,9 +1008,14 @@ class Agent1Scriptwriter:
                 last_error = f"Execution exception: {exc}"
                 logger.warning("Agent 1 attempt %d error: %s", attempt, exc)
 
-            retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "60"))
+            retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "8"))
             if attempt < max_retries:
-                logger.info("Agent 1: Waiting %ds (1 min) before retry attempt %d/%d...", retry_delay_sec, attempt + 1, max_retries)
+                logger.info(
+                    "Agent 1: Waiting %ds before retry attempt %d/%d...",
+                    retry_delay_sec,
+                    attempt + 1,
+                    max_retries,
+                )
                 time.sleep(retry_delay_sec)
 
         incident_msg = f"Agent 1 Scriptwriter failed after {max_retries} attempts: {last_error}"
@@ -736,7 +1028,7 @@ class Agent1Scriptwriter:
                 "task_name": "OpenAI Script Generation",
                 "error": incident_msg,
                 "episode_id": episode_id or c.get("id"),
-                "episode_title": headline,
+                "episode_title": episode_name,
                 "retry_count": max_retries,
                 "max_retries": 3,
                 "requires_manual_retry": True,

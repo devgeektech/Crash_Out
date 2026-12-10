@@ -153,10 +153,19 @@ def collect_all_trends() -> List[Dict[str, Any]]:
             item.setdefault("outlet", "Web")
             bucket.append(item)
 
+    try:
+        from app.trends.filter import is_us_relevant_trend
+    except Exception:
+        is_us_relevant_trend = None  # type: ignore
+
     collected: List[Dict[str, Any]] = []
+    dropped_non_us = 0
     for item in bucket:
         title = (item.get("title") or "").strip()
         if not title:
+            continue
+        if is_us_relevant_trend is not None and not is_us_relevant_trend(item):
+            dropped_non_us += 1
             continue
         row = dict(item)
         if not row.get("layer"):
@@ -166,8 +175,9 @@ def collect_all_trends() -> List[Dict[str, Any]]:
     # Preserve scrape order richness; light score sort only for readability.
     collected.sort(key=lambda x: float(x.get("score") or 0), reverse=True)
     logger.info(
-        "Agent 0 collected %s raw items (ingest_order=%s, no scrape-time title dedupe)",
+        "Agent 0 collected %s raw items (ingest_order=%s, dropped_non_us=%s, no scrape-time title dedupe)",
         len(collected),
         ",".join(ingest_order),
+        dropped_non_us,
     )
     return collected
