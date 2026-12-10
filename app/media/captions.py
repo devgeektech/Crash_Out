@@ -25,14 +25,16 @@ except Exception:  # pragma: no cover
 _PLAY_RES_X = 1080
 _PLAY_RES_Y = 1920
 
-# Soft speaker accent colours (ASS &HAABBGGRR).
+# Kinetic caption fill colour (ASS &HAABBGGRR) — fixed white for every speaker.
+_CAPTION_COLOR_WHITE = "&H00FFFFFF"
+# Legacy map kept for reference; burn-in always uses white.
 _SPEAKER_COLORS: Dict[str, str] = {
-    "gary": "&H00FFFFFF",
-    "linda": "&H00FFD9B3",
-    "chris": "&H00B8F0C8",
-    "chloe": "&H00F0C8FF",
+    "gary": _CAPTION_COLOR_WHITE,
+    "linda": _CAPTION_COLOR_WHITE,
+    "chris": _CAPTION_COLOR_WHITE,
+    "chloe": _CAPTION_COLOR_WHITE,
 }
-_DEFAULT_COLOR = "&H00FFFFFF"
+_DEFAULT_COLOR = _CAPTION_COLOR_WHITE
 
 
 def _ass_time(seconds: float) -> str:
@@ -81,11 +83,11 @@ def _escape_ass_text(text: str) -> str:
 
 
 def _kinetic_override(character: str) -> str:
-    """Pop-in bounce + fade for TikTok-style kinetic captions."""
-    color = _SPEAKER_COLORS.get((character or "").lower().strip(), _DEFAULT_COLOR)
+    """Pop-in bounce + fade for TikTok-style kinetic captions (white fill)."""
+    _ = character  # Speaker accent colours retired — always white.
     return (
         r"{\an2\bord5\shad0\fsp0"
-        f"\\c{color}"
+        f"\\c{_CAPTION_COLOR_WHITE}"
         r"\fad(90,110)"
         r"\t(0,140,\fscx112\fscy112)"
         r"\t(140,280,\fscx100\fscy100)}"

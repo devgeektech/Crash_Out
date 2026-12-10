@@ -46,6 +46,7 @@ from app.studio.characters import (
     save_character_image,
     update_character,
 )
+from app.studio.character_media import height_ref_status, save_height_ref_image
 from app.studio.audio import (
     sync_dialogue_timing_from_script,
     update_dialogue_timing_row,
@@ -5235,9 +5236,44 @@ def ui_characters_page(
             characters=list_characters(),
             active=get_character(cid),
             library_characters=list_characters(),
+            height_ref=height_ref_status(),
             toast=toast,
             toast_kind=toast_kind or "info",
         ),
+    )
+
+
+@router.post("/ui/characters/height-ref", response_class=HTMLResponse)
+async def ui_characters_height_ref(
+    request: Request,
+    image: UploadFile = File(...),
+    char_id: str = Form("gary"),
+):
+    """Replace the cast height comparison chart used as a Vidu scale-only ref."""
+    import tempfile
+    from urllib.parse import quote
+
+    suffix = os.path.splitext(image.filename or "")[1] or ".png"
+    raw = await image.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty image file")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(raw)
+        tmp_path = tmp.name
+    try:
+        meta = save_height_ref_image(tmp_path)
+        note = meta.get("message") or "Height reference saved."
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+    cid = (char_id or "gary").lower().strip() or "gary"
+    return RedirectResponse(
+        url=f"/characters?char_id={cid}&toast={quote(note)}&toast_kind=ok",
+        status_code=303,
     )
 
 
@@ -5317,6 +5353,7 @@ async def ui_characters_create(
                 characters=list_characters(),
                 active=get_character("gary"),
                 library_characters=list_characters(),
+                height_ref=height_ref_status(),
                 toast=f"{exc}",
                 toast_kind="error",
             ),

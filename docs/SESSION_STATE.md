@@ -7,6 +7,138 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — Fixed Vidu prompt structure (always ≤2000, no omit ladder)
+
+**Completed**
+- Every scene Vidu prompt now uses the **same fixed 7 sections**: Style → Refs → Cast behavior → Lock → Dialogue → Camera → SFX.
+- Removed the per-scene omit/restructure ladder (no dropping Cast behavior / SFX / turn cameras differently per clip).
+- No mid-string truncation; oversized set bibles drop trailing **whole clauses**; oversized AI cast_behavior falls back to lean Library vibe/tone seeds.
+- Compact defaults: shorter style/frame/camera/pace; set_lock soft band 180–240; cast_behavior lean seeds.
+- Validated on `Good Deed Bad Title`: all 5 scenes 1860–1920 chars, identical section order, no `…`.
+
+Files: `app/core/prompts.py`, `app/studio/characters.py`, `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Remove mid-string truncation from Vidu prompts + debug
+
+**Completed**
+- Removed hard `[:N]` / `"…"` cuts on Vidu prompts and related debug/history paths.
+- `ViduEngine.build_scene_prompt` / `build_vidu_prompt` no longer slice to max chars; over-budget handled only by whole-section omit upstream.
+- Prop / Pace / Camera sanitizers keep full clauses (no soft char slices).
+- Clip history stores full prompt; job metadata uses `prompt_full` (not a 280-char preview).
+- Roster field cleaner omits or takes a whole first clause — never appends `"…"`.
+- Visible gesture resolver uses short map or full clause — never `raw[:110]`.
+
+Files: `app/engines/vidu_engine.py`, `app/core/prompts.py`, `app/studio/generation.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Cast behavior NON-VISUAL only + system prompt 3000
+
+**Completed**
+- `Cast behavior` is now comedy vibe + how they talk (Library style/tone/pacing) only — no nods/hands/palms/smiles/phone gestures (those stay in `dialogue[].action` / `scene_action`).
+- Library builder (`vidu_behavior_brief` / `build_cast_behavior_line`) + AI sanitizer (`strip_visual_gesture_language`) enforce the split; visual-only AI lines fall back to Library non-visual craft.
+- Agent 1 system prompt budget raised to **2900–3000** tokens; EVAL QUALITY compacted so the prompt fits.
+- Regenerated + validated `Good Deed Bad Title`: 0 FAIL / 1 soft WARN (`set_lock` 324 vs 320 soft cap); all scene prompts ≤2000; cast_behavior non-visual in JSON + rebuilt prompts.
+
+Files: `app/studio/characters.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`
+
+### 2026-12-10 — AI cast_behavior (Library-grounded) + white kinetic captions
+
+**Completed**
+- Agent 1 JSON per scene now emits `cast_behavior` (speakers only, ≤220 chars) that must follow Character Library gesture + tone/pacing SoT from the roster prompt.
+- `resolve_cast_behavior` prefers AI when it names the clip cast and stays budget-safe; otherwise falls back to `build_cast_behavior_line` (Library). Outfit/prop bait stripped; oversize AI rejected (no mid-string `…`).
+- Vidu prompt hard cap remains **2000**; Cast behavior still in the omit ladder (`behavior_gesture` → `behavior`).
+- Kinetic captions: fill color fixed to white for every speaker (`_CAPTION_COLOR_WHITE`).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/media/captions.py`
+
+### 2026-12-10 — AI owns Prop / Pace / Camera footer (simple props, ≤2000)
+
+**Completed**
+- Agent 1 JSON per scene now emits `prop_lock`, `pace`, `camera_footer` (AI-authored Lock + Camera sections).
+- Simple-prop rule: ≤1 fixed bg prop / empty hands; complicated juggling/tumblers/ring-lights stripped or replaced with safe fallback.
+- `build_scene_prompt` prefers AI fields; falls back only when missing/unsafe. Hard cap remains **2000** (`assert_prompt_budget` / omit loop).
+- Re-run Scriptwriter to populate new fields on episodes.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`
+
+### 2026-12-10 — Natural script cameras (no Medium upper-body stamp)
+
+**Completed**
+- Agent 1 LOOK: removed hard `Medium upper-body framing` default; require varied beat-driven `camera_cue` (wide / two-shot / OTS / doorway / push-in); ban stamping the same framing on every line.
+- Sanitizer fallbacks no longer rewrite risky cameras to Medium upper-body — use “Hold on the speaker with set visible…”.
+- Dropped “prefer/medium upper-body” from `STYLE_SHORT`, simplicity Style lock, anatomy lock, and Vidu guardrail template.
+- Existing episodes keep old cues until Scriptwriter re-run / prompt rebuild.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/core/vidu_guardrails.py`
+
+### 2026-12-10 — Height ref UI + root image cleanup
+
+**Completed**
+- Moved root portraits → `characters/sources/{gary,linda,chris,chloe}.png`; height chart → `assets/height-ref.png` (+ lean `.vidu.jpg`). Root PNGs cleared.
+- Mounted `/assets` (public) for height-chart preview.
+- Characters Library: height chart icon beside **Cast Roster** opens a modal (preview + Replace). `POST /ui/characters/height-ref`.
+- `save_height_ref_image` / `height_ref_status` in `character_media.py`.
+
+Files: `app/paths.py`, `app/studio/character_media.py`, `app/main.py`, `app/auth/middleware.py`, `app/ui.py`, `app/templates/characters.html`, `app/static/css/app.css`, `characters/sources/`, `assets/height-ref*`
+
+### 2026-12-10 — Quieter Vidu credits DNS / network failures
+
+**Completed**
+- Detect DNS/`getaddrinfo` failures for `api.vidu.com`; fail fast (no retry storm).
+- Credits/network warnings log a one-line friendly message instead of full stack traces.
+- `get_account_credits` returns `format_vidu_network_error(...)`; sidebar poll uses 2 attempts max.
+
+Files: `app/engines/vidu_engine.py`, `app/engines/vidu_credits.py`
+
+### 2026-12-10 — Character Library full-body refs updated
+
+**Completed**
+- Replaced `characters/{gary,linda,chris,chloe}_9x16.png` with cleaned full-body portraits (`Gary_.png` / `Linda_.png` / `Chris_.png` / `Chloe_.png`, Gemini watermark removed).
+- All four stored via `save_character_image` → Vidu-ready RGB PNG **1512×2688** (true 9:16); library `image_file` / `image_meta` refreshed.
+- Prior refs backed up under `temp/char_refs_backup/`.
+
+Files: `characters/*_9x16.png`, `characters/library.json`
+
+### 2026-12-10 — Height chart reference (`assets/height-ref.png`)
+
+**Completed**
+- Canonical cast height lineup installed at `assets/height-ref.png` (Chris / Chloe / Gary / Linda with guide lines).
+- Lean Vidu sibling `assets/height-ref.vidu.jpg` (~140KB) used for POST body; master PNG kept for editing.
+- When a clip has ≥2 speakers: append image-only `[@reference_image_N]=Height chart(Gary>Chris>Linda>Chloe,scale only)` after face/clothes refs; engine attaches the chart as the next `images[]` slot (no voice).
+- Solo-speaker clips skip the chart. Send path injects the binding into older stored prompts.
+- Scale order from the sheet: **Gary > Chris > Linda > Chloe**.
+
+Files: `assets/height-ref.png`, `assets/height-ref.vidu.jpg`, `app/paths.py`, `app/core/prompts.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-10 — Cast hardening (no silent Gary remap)
+
+**Completed**
+- `is_known_character` respects Character Library `deleted_ids`; founding IDs stay known unless deleted.
+- `find_character` returns `None` for unknown/deleted (no remap); `get_character` keeps UI-only fallback to first available cast.
+- Prompt Refs / speakers / `ordered_cast_for_vidu` skip unknown IDs; empty/unknown-only cast uses `default_cast_id()` instead of hard-coded `["gary"]`.
+- Prop lock: Chloe phone + `Chloe=2 eyes` (and regen face-lock) only when Chloe is in speaking cast; Gary watch clause only when Gary speaks.
+- Vidu voice resolve uses `find_character` so unknown ids cannot pull another character's sample.
+
+Files: `app/core/personas.py`, `app/studio/characters.py`, `app/core/prompts.py`, `app/engines/vidu_engine.py`
+
+### 2026-12-10 — No outfit text + drop Action section
+
+**Completed**
+- Vidu prompts never narrate wardrobe/outfit (refs own face/clothes). Clothing hits rewrite to `Hold on the speaker.` / `small attached-arm gesture` — no more `outfit unchanged`.
+- Removed top-level `Action:` from built prompts (redundant with Dialogue gestures + Cast behavior + Prop lock).
+- Agent 1 LOOK rule: never write outfit/wardrobe/clothing/hair/makeup/shoes in camera_cue/action/scene_action/set_lock/dialogue staging.
+
+Files: `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-10 — Energetic but Vidu-safe gestures
+
+**Completed**
+- Rewrote `VISIBLE_GESTURE_SHORT` + Character Library ON-SCREEN traits: firm nod / jaw set / open hands near chest; smile tightens / palms on chest; small shrug; one finger up / sharp smile — no accordion, pause-finger thrash, or snap choreography.
+- Builder sanitizer `_vidu_safe_energetic_gesture`: rewrites glitchy verbs, caps **2 clauses/turn**, stops stacking full library onto real beats.
+- Agent 1 consistency line updated to match.
+- Rebuilt *Kindness Has a Copay* prompts.
+
+Files: `app/core/personas.py`, `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `characters/library.seed.json`, `characters/library.json`, `outputs/episodes/ep_1796883060_…`
+
 ### 2026-12-10 — Global Camera footer (no aspect/framing in prompt)
 
 **Completed**

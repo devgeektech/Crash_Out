@@ -18,6 +18,13 @@ TEMP_EPISODES_DIR = os.path.join(TEMP_DIR, "episodes")
 CHARACTERS_DIR = os.path.join(PROJECT_ROOT, "characters")
 # Optional reusable intro/outro bumpers for final assembly.
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
+# Cast height comparison chart (scale-only Vidu reference — not a face/voice slot).
+# Master PNG stays high-res; Vidu POST uses the lean JPEG sibling to stay under body limits.
+HEIGHT_REF_SOURCE_PATH = os.path.join(ASSETS_DIR, "height-ref.png")
+HEIGHT_REF_PATH = os.path.join(ASSETS_DIR, "height-ref.vidu.jpg")
+# Optional archival masters (watermark-cleaned full-bodies) before Vidu flatten.
+CHARACTER_SOURCES_DIR = os.path.join(CHARACTERS_DIR, "sources")
+os.makedirs(CHARACTER_SOURCES_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(EPISODES_DIR, exist_ok=True)
 os.makedirs(TEMP_DIR, exist_ok=True)

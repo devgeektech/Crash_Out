@@ -3,7 +3,7 @@ Agent 1: Scriptwriter Agent.
 Transforms approved Gate 1 concept/pitch into a 5-scene (~55s) episodic script
 with active character roster, embedding the dynamic merch hook naturally across scenes
 and synthesizing Vidu Q4 multi-character prompts (≤1980 target / 2000 hard chars per scene).
-Scriptwriter OpenAI SYSTEM prompt stays within ~2500–2600 tokens (user pitch message separate).
+Scriptwriter OpenAI SYSTEM prompt stays within ~2900–3000 tokens (user pitch message separate).
 
 Each clip is ~10–11s so Vidu reference2video can attach up to 3 character voice samples.
 Zero static catalog fallbacks. Automated 3-attempt retry loop with Agent M incident logging.
@@ -52,8 +52,8 @@ _TARGET_TOTAL_MIN = 50
 _TARGET_TOTAL_MAX = 58
 _DEFAULT_CLIP_SEC = SCENE_DURATION_SEC  # 11
 # Agent 1 OpenAI SYSTEM prompt budget (tokens); user pitch message is separate.
-_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 2600
-_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2500
+_SCRIPT_PROMPT_MAX_TOKENS = SCRIPTWRITER_PROMPT_MAX_TOKENS  # 3000
+_SCRIPT_PROMPT_TARGET_TOKENS = SCRIPTWRITER_PROMPT_TARGET_TOKENS  # 2900
 # Per-scene Vidu prompt stays character-budgeted.
 _SCENE_PROMPT_MAX_CHARS = VIDU_PROMPT_MAX_CHARS  # 2000 hard
 _SCENE_PROMPT_TARGET_CHARS = 1980
@@ -75,12 +75,20 @@ def _fmt_mmss(sec: float) -> str:
 
 
 def _clean_roster_field(text: str, *, max_len: int = 0) -> str:
-    """Collapse whitespace; optionally soft-cap length for token budget."""
+    """
+    Collapse whitespace. For token budget, prefer a whole first clause that fits;
+    otherwise omit the field — never mid-string truncate with "…".
+    """
     cleaned = " ".join((text or "").split()).strip()
-    if max_len and len(cleaned) > max_len:
-        cut = cleaned[: max(0, max_len - 1)].rsplit(" ", 1)[0].rstrip(" ,.;:")
-        return (cut or cleaned[: max_len - 1]).rstrip() + "…"
-    return cleaned
+    if not max_len or len(cleaned) <= max_len:
+        return cleaned
+    for sep in (". ", "; ", " — ", " – ", " - ", ", "):
+        if sep in cleaned:
+            first = cleaned.split(sep, 1)[0].strip()
+            if first and len(first) <= max_len:
+                return first
+    # Whole field does not fit — omit rather than slice.
+    return ""
 
 
 def _estimate_tokens(text: str) -> int:
@@ -192,7 +200,7 @@ def build_scriptwriter_system_prompt(
     roster_detail_budget: int = 150,
 ) -> Tuple[str, List[str]]:
     """
-    Agent 1 system prompt (~2500–2600 tokens target, system-only).
+    Agent 1 system prompt (~2900–3000 tokens target, system-only).
     Synced to Character Library; enforces full-cast presence and bans named one-off extras.
     EVAL QUALITY is additive craft guidance — does not change Vidu JSON / field budgets.
     """
@@ -229,10 +237,10 @@ CAST (only these IDs may speak or be named as individuals): {valid_ids_formatted
 Names: {names_formatted}
 {roster_text}
 
-PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in action/scene_action; VISUAL SoT = reference PNGs only):
+PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in gestures; VISUAL SoT = reference PNGs only — never narrate clothes/outfit):
 {persona_rules}
-Library gestures (hands on arms+torso): {gesture_line}.
-dialogue[].action = that speaker's Library gesture/behavior (distinct per character); voice_tag encodes Library tone/pacing (not generic energetic); silent cast still show their beat in scene_action; use Say:/lexicon from roster. Vidu keeps PNG clothes — behavior must still differ by character.
+Library gestures (hands on arms+torso — for dialogue[].action / scene_action ONLY): {gesture_line}.
+dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; use Say:/lexicon from roster. Vidu keeps PNG clothes — never restate outfits in JSON fields.
 
 CAST PRESENCE (mandatory):
 - Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action).
@@ -240,7 +248,7 @@ CAST PRESENCE (mandatory):
 - ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
 - NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
 
-LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). No wardrobe text / no new outfits vs refs. One location for the episode. Episode `set_lock` = concrete set bible (180–320 chars): name wall color, floor, furniture pieces, window/light side, 0–1 fixed bg prop — NO words like "same as scene 1/2/3", "identical", or "every clip" (each Vidu job is a fresh prompt). Pipeline writes a unique Set lock heading per scene that restates those nouns with different framing. No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. Medium upper-body framing. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves.
+LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). GLOBAL: NEVER write outfit/wardrobe/clothing/hair/makeup/shoes or "outfit unchanged" in camera_cue, action, scene_action, set_lock, or dialogue staging — face+clothes come ONLY from Vidu reference PNGs (Refs line). Describe motion/face beats only. One location for the episode. Episode `set_lock` = concrete set bible (180–320 chars): name wall color, floor, furniture pieces, window/light side, 0–1 fixed bg prop — NO words like "same as scene 1/2/3", "identical", or "every clip" (each Vidu job is a fresh prompt). Pipeline writes a unique Set lock heading per scene that restates those nouns with different framing. No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. CAMERA: write natural sitcom coverage that serves EACH beat — vary across the episode (wide establish, medium two-shot, over-shoulder, doorway/profile with set props, brisk push-in on speaker, closer face for punchline). scene camera_cue + every dialogue[].camera_cue MUST differ when the blocking differs; NEVER stamp the same framing (esp. "Medium upper-body") on every line/scene. Ban hand-only inserts, whip pans, orbits, and ECU on isolated hands. Aspect is API-owned — do not write 9:16. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves.
 
 GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
 
@@ -248,38 +256,43 @@ MERCH: `merch_punchline_trigger` MUST copy the user MERCH PUNCHLINE verbatim (ho
 
 FRAME: Exactly {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s (~55s, {_TARGET_TOTAL_MIN}–{_TARGET_TOTAL_MAX}). S1 Hook; S2 Escalation; S3/S4 = Crack + Reversal (any order); S5 climax + hook. Plant-before-payoff; Scene1 promise paid off by S5. Body/face comedy over prop gags. Stay faithful to pitch CHARACTER INVOLVEMENT / COMEDY ANGLE / quoted phrases when natural.
 
-EVAL QUALITY (craft the episode to score high on all 15; do NOT print these labels in JSON / Vidu fields / dialogue):
-1. Topic Relevance — Scene 1 must open on the pitch's everyday trigger from current events / youth conversation / suburban pressure in the user pitch. Keep later jokes tethered to that same live topic (SOURCES, POSSIBLE STORYLINE, EPISODE NAME). Do not swap in a generic family spat that could belong to any week.
-2. Target Audience Resonance — Write for Crash Out's audience: Gen Z + millennial suburban status anxiety, meme-fluent sarcasm, parent panic, monetized family drama. Jokes should feel like something they'd send in a group chat — specific frustrations, soft-power flexes, algorithm / HOA / wellness / tech absurdity — never dated stand-up or lecture-y PSA tone.
-3. Generational Connection — Make the comedy engine a real generation clash: Gary/Linda worldview vs Chris/Chloe internet-native logic (or sibling rivalry). Each side should feel subjectively "right" for a beat so the collision is funny. Avoid one generation as pure punchline dummy.
-4. Comedy Potential — Every scene needs a clear gag opportunity (verbal twist, body/face reaction, status flip, or visual sitcom beat). Prefer plantable bits that can top later. Thin talky scenes with no comic angle fail this parameter.
-5. Pitch Fidelity — Stay faithful to the approved pitch card: EPISODE NAME, POSSIBLE STORYLINE, CHARACTER INVOLVEMENT, COMEDY ANGLE, EPISODE POTENTIAL, and MERCH PUNCHLINE. Keep the pitch's key events / roles / intended payoff. Do not invent a parallel plot, rename the conflict, or ignore who the pitch says drives which beat.
-6. Story Progression — S1→S5 is cause-and-effect: each scene changes the situation (new pressure, reveal, mistake, or public stakes). No reset-to-zero, no filler reaction-only scenes, no repeating the same argument with new wording.
-7. Character Contribution — Every roster character must meaningfully affect the storyline (raises stakes, reframes the conflict, forces a choice, or delivers a plot-moving reveal) — not only drop an isolated joke then vanish. Silent presence still reacts in scene_action when not speaking.
-8. Character Consistency — Gary: soft therapist → grievance-rally suburban dad panic + accordion palms/watch flash. Linda: faux-zen wellness / optics control that cracks + palms-to-sternum (empty hands — never tumbler/cup/sleeve-wipe thrash). Chris: flat techno-doomer / first-principles shrug at walls + tech-neck. Chloe: sugary momager / content monetizer + pause-finger/phone-at-chest. Motives, lexicon, and ON-SCREEN gestures must match across all five scenes.
-9. Dialogue Quality — Lines must sound spoken aloud: distinctive voice per speaker, brisk rhythm, specific word choice. No interchangeable generic quips that any character could say. Keep within word budgets; prefer sharp concrete images over abstract commentary.
-10. Dialogue-to-Story Progression — Each spoken line should escalate conflict, deepen the joke engine, reveal information, or push toward the climax. Cut "just reacting" filler dialogue that does not change power, stakes, or understanding.
-11. Humour Development — Build jokes across scenes: plant → callback → topper. Let earlier lines set up later twists. Avoid a string of disconnected one-liners that never compound. Scene 3–5 should feel funnier because of what Scenes 1–2 established.
-12. Escalation — Absurdity, social stakes, and character intensity rise scene-to-scene. S1 small trigger → S2 pressure → S3/S4 crack/reversal → S5 peak consequence. Do not peak early then coast; do not stay flat.
-13. Meaningful Climax — The S4/S5 consequence must feel earned by earlier plants (props, claims, polls, petitions, bots, votes, etc. set up before payoff). Random twist endings fail this parameter.
-14. Climax & Punchline Strength — End on a satisfying, memorable comedic payoff. The exact MERCH HOOK lands as the joke twist in Scene 5 (key word by Scene 3; plant in S1–4). The final beat should be the episode's sharpest laugh, not a soft fade-out.
-15. Merchandise Potential — The MERCH HOOK phrase must remain short, distinctive, hoodie-printable, and story-earned. Copy it verbatim into merch_punchline_trigger and into the Scene 5 joke line. Never rewrite it into a long plot summary.
+EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
+1. Topic Relevance — S1 opens on pitch's everyday trigger; later jokes stay on that live topic.
+2. Audience Resonance — Gen Z/millennial suburban status anxiety, meme sarcasm, parent panic; group-chat specific, not PSA.
+3. Generational Connection — Gary/Linda worldview vs Chris/Chloe internet logic; both sides briefly "right".
+4. Comedy Potential — Every scene has a clear gag (verbal/body/status/visual); plantable toppers.
+5. Pitch Fidelity — Keep EPISODE NAME / STORYLINE / INVOLVEMENT / COMEDY ANGLE / POTENTIAL / MERCH; no parallel plot.
+6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
+7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
+8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only (Gary nod/jaw/open hands; Linda smile/palms; Chris shrug/earbuds; Chloe finger/phone). cast_behavior = non-visual vibe/talk only. Simple one-beat gestures; no thrash/accordion.
+9. Dialogue Quality — Distinct spoken voices; word budgets; concrete > abstract; no interchangeable quips.
+10. Dialogue→Story — Each line escalates, reveals, or pushes climax; cut pure reaction filler.
+11. Humour Development — Plant → callback → topper; S3–S5 funnier because of S1–S2.
+12. Escalation — S1 trigger → S2 pressure → S3/S4 crack → S5 peak; no early peak/flatline.
+13. Meaningful Climax — S4/S5 earned by earlier plants (polls/papers/claims); no random twist.
+14. Punchline Strength — Exact MERCH HOOK as S5 joke twist (key word by S3; plant S1–4); sharpest laugh last.
+15. Merchandise Potential — Hook short, hoodie-ready, story-earned; copy verbatim into merch_punchline_trigger + S5 line.
 
-APPLY WHILE WRITING (same JSON shape; no extra keys):
-- S1: on-pitch everyday trigger + plant; prove Topic Relevance/Audience Resonance; show each speaker's gesture/lexicon.
-- S2: raise stakes; another cast member redirects (Character Contribution); top S1 joke.
+APPLY WHILE WRITING:
+- S1: on-pitch trigger + plant; speaker lexicon + Library gesture in action.
+- S2: raise stakes; another cast redirects; top S1 joke.
 - S3: merch key-word + callback; lines change power/info.
-- S4: escalate absurdity/exposure; earn the consequence; no new subplot.
-- S5: strongest punchline + exact MERCH HOOK; hoodie-ready Merchandise Potential.
-- Across: Pitch Fidelity; Character Consistency in voice_tag/action gestures; Escalation never flattens; jokes compound.
-- Self-check: would all 15 EVAL score ≥8? If not, revise inside 5-scene/field budgets — no new scenes/props/named extras.
-- Avoid: off-topic S1; one-generation-only comedy; joke-vending cast; unearned climax; rewritten merch summary; flat S3–S5.
-- Tradeoffs: Pitch Fidelity + Character Consistency + Escalation + exact MERCH HOOK beat digressions; keep LOOK/PACE + FIELD BUDGET fixed.
+- S4: escalate exposure; earn consequence; no new subplot.
+- S5: strongest punchline + exact MERCH HOOK.
+- Across: Pitch Fidelity; Consistency (voice_tag + action gestures; cast_behavior non-visual); Escalation; compounding jokes.
+- Self-check: all 15 EVAL ≥8 inside 5-scene/field budgets — no new scenes/props/named extras.
+- Avoid: off-topic S1; one-generation-only; joke-vending cast; unearned climax; rewritten merch; flat S3–S5.
 
-FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}): episode set_lock bible 180-320 concrete nouns (no "same as scene N"); scene_action complete (no mid-word cuts; pipeline may omit whole Action section for Vidu budget); camera≤90; sfx≤80; per-line camera≤70 action≤80 voice_tag≤48 sfx≤40. 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx.
+FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase.
+
+PROP / PACE / CAMERA FOOTER / CAST BEHAVIOR (AI-owned — appear in the Vidu prompt):
+- prop_lock: 1 short clause for THIS clip. Prefer empty hands; at most ONE simple fixed bg prop already in set_lock (door, counter, orchid display, mic, chair). Ban juggling, stacking, flying/floating props, ring lights, tumblers/cups/bottles, multi-prop gags. Start with "Prop lock:".
+- pace: 1 short clause for THIS clip (continuous dialogue, no dead air, brisk cuts). Start with "Pace:".
+- camera_footer: clip-wide filming grammar for THIS scene (cut-to-speaker, listeners in frame, locked set, beat-specific push-in/hold). Ban whip/orbit/hand-only inserts. Do NOT write 9:16 or "Medium upper-body" as a blanket default. Start with coverage words only (pipeline prefixes "Camera:").
+- cast_behavior: one NON-VISUAL line for speakers in THIS clip only (≤{MAX_VIDU_SOUNDS}). MUST follow Character Library non-visual SoT (style/archetype comedy vibe + tone + pacing / how they talk). Format: `Cast behavior: Name: comic vibe; how they talk | Name: ...`. Ban on-screen gestures (nods, jaw, hands, palms, shrugs, smiles, eyes, finger, phone-at-chest) — those belong ONLY in dialogue[].action / scene_action. No outfit/wardrobe words. Silent extras omitted.
 
 Return ONLY JSON:
-{{"location":"...","set_lock":"...","merch_punchline_trigger":"<exact MERCH HOOK verbatim>","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
+{{"location":"...","set_lock":"...","merch_punchline_trigger":"<exact MERCH HOOK verbatim>","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","prop_lock":"Prop lock: ...","pace":"Pace: ...","camera_footer":"...","cast_behavior":"Cast behavior: ...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
 Repeat scenes 2–{SCENE_COUNT} with the same shape. dialogue[].character MUST be one of {valid_ids_formatted}.
 """
     return prompt, valid_ids
@@ -298,7 +311,7 @@ class Agent1Scriptwriter:
     ) -> Tuple[str, List[str]]:
         """
         Build system prompt and shrink roster detail only if SYSTEM tokens exceed max_tokens.
-        Target band is ~2500–2600 system-only (user pitch message is separate).
+        Target band is ~2900–3000 system-only (user pitch message is separate).
         """
         system_budget = max(900, int(max_tokens))
         detail_budgets = (150, 120, 90, 64, 40, 28)

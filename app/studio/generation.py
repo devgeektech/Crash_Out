@@ -314,7 +314,8 @@ def archive_clip_before_regen(
 
     entry = {
         "version": version_num,
-        "prompt": (prompt or "")[:4000],
+        # Full Vidu prompt — never mid-string truncate for clip history / debug.
+        "prompt": prompt or "",
         "path": archived_rel,
         "created_at": time.time(),
         "engine": engine,

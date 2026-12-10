@@ -327,7 +327,7 @@ def guardrail_system_instructions() -> str:
         "snappy energetic delivery ~10% faster (no slow lethargic speech); mouths lip-sync spoken words.\n"
         "- Anatomy: exactly two hands attached to visible arms+torso and exactly two eyes per character "
         "(one pupil each; Chloe never has four eyeballs); never floating/orphan hands or hand-only "
-        "overlays on mouse/controller/keyboard; prefer medium upper-body framing; no pupils on eyeglasses.\n"
+        "overlays on mouse/controller/keyboard; no pupils on eyeglasses.\n"
     )
 
 

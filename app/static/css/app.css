@@ -3568,6 +3568,110 @@ a {
     font-size: 0.85rem;
 }
 
+.char-roster-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.char-roster-head h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.char-height-ref-btn {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--pink, #ff007f);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.char-height-ref-btn:hover {
+    background: rgba(255, 0, 127, 0.08);
+    border-color: rgba(255, 0, 127, 0.35);
+    color: #e1006f;
+}
+
+.height-ref-modal-card {
+    max-width: min(680px, 96vw);
+    max-height: min(92vh, 780px);
+    overflow: hidden;
+    padding: 1.15rem 1.35rem 1.25rem;
+}
+
+.height-ref-modal-card .char-modal-head {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+    padding-bottom: 0.65rem;
+}
+
+.height-ref-modal-preview {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--ghost);
+    padding: 0.45rem;
+    margin: 0.55rem 0 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.height-ref-modal-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: min(42vh, 320px);
+    object-fit: contain;
+    object-position: center center;
+    border-radius: 4px;
+    background: #f4f4f2;
+}
+
+.height-ref-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100px;
+    padding: 0.75rem;
+    text-align: center;
+    font-size: 0.9rem;
+    font-weight: 400;
+}
+
+.height-ref-form {
+    flex: 0 0 auto;
+    display: grid;
+    gap: 0.55rem;
+}
+
+.height-ref-form label {
+    display: grid;
+    gap: 0.3rem;
+    font-weight: 600;
+    font-size: 0.88rem;
+}
+
+.height-ref-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    border-top: 1px solid var(--border);
+    padding-top: 0.65rem;
+}
+
 .characters-layout {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);

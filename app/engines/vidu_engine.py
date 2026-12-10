@@ -21,7 +21,7 @@ from requests.exceptions import RequestException, SSLError
 
 from app.config import config
 from app.engines.base import BaseVideoEngine, VideoJobResult
-from app.paths import CHARACTERS_DIR, OUTPUT_DIR, public_url
+from app.paths import CHARACTERS_DIR, HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH, OUTPUT_DIR, public_url
 from app.core.personas import (
     CHARACTERS,
     MAX_VIDU_SOUNDS,
@@ -32,8 +32,10 @@ from app.core.personas import (
 )
 from app.core.prompts import (
     build_scene_prompt,
+    ensure_height_ref_in_prompt,
     ordered_cast_for_vidu,
     prepare_api_prompt,
+    should_attach_height_ref,
     speakers_in_scene,
 )
 from app.core.vidu_guardrails import apply_vidu_prompt_guardrails, audit_rejection_help
@@ -69,8 +71,30 @@ _TRANSIENT_NET_MARKERS = (
     "timeout",
     "temporarily unavailable",
     "name resolution",
+    "nameresolutionerror",
+    "getaddrinfo failed",
+    "failed to resolve",
+    "name or service not known",
+    "nodename nor servname",
     "failed to establish a new connection",
 )
+
+_DNS_NET_MARKERS = (
+    "nameresolutionerror",
+    "getaddrinfo failed",
+    "failed to resolve",
+    "name or service not known",
+    "nodename nor servname",
+    "name resolution",
+)
+
+
+def is_dns_vidu_network_error(exc: BaseException | str) -> bool:
+    """True when api.vidu.com cannot be resolved (offline / DNS / VPN blip)."""
+    text = str(exc or "").lower()
+    if not text:
+        return False
+    return any(m in text for m in _DNS_NET_MARKERS)
 
 
 def is_transient_vidu_network_error(exc: BaseException | str) -> bool:
@@ -97,7 +121,12 @@ def format_vidu_network_error(exc: BaseException, *, where: str = "Vidu API") ->
     """
     raw = str(exc).strip() or exc.__class__.__name__
     lower = raw.lower()
-    if "unexpected_eof_while_reading" in lower or "ssleoferror" in lower:
+    if is_dns_vidu_network_error(exc):
+        reason = (
+            "DNS could not resolve api.vidu.com "
+            "(check internet, VPN, or DNS settings)."
+        )
+    elif "unexpected_eof_while_reading" in lower or "ssleoferror" in lower:
         reason = (
             "TLS connection to api.vidu.com dropped mid-handshake "
             "(SSLEOFError / UNEXPECTED_EOF_WHILE_READING). "
@@ -133,6 +162,8 @@ def _request_with_retries(
     """
     Retry transient SSL/connection failures. Does not retry HTTP 4xx/5xx bodies —
     those are returned so callers can raise domain-specific errors.
+
+    DNS failures fail fast (no multi-second retry storm) and log without stack traces.
     """
     last_exc: Optional[BaseException] = None
     attempts = max(1, int(retries))
@@ -151,17 +182,22 @@ def _request_with_retries(
         except RequestException as exc:
             last_exc = exc
             transient = is_transient_vidu_network_error(exc)
+            dns_fail = is_dns_vidu_network_error(exc)
+            # DNS / expected connect blips: one-line warning (no traceback spam).
+            # Unexpected errors keep a traceback on the final attempt only.
             logger.warning(
-                "%s network failure · attempt=%d/%d · transient=%s · type=%s · error=%s",
+                "%s network failure · attempt=%d/%d · transient=%s · dns=%s · type=%s · %s",
                 label,
                 attempt,
                 attempts,
                 transient,
+                dns_fail,
                 exc.__class__.__name__,
-                exc,
-                exc_info=True,
+                format_vidu_network_error(exc, where=label),
+                exc_info=(not dns_fail and not transient and attempt >= attempts),
             )
-            if not transient or attempt >= attempts:
+            # DNS won't heal in 1.5s — stop immediately.
+            if dns_fail or not transient or attempt >= attempts:
                 break
             sleep_for = min(30.0, 1.5 * (2 ** (attempt - 1)))
             logger.info("%s retrying in %.1fs …", label, sleep_for)
@@ -258,9 +294,8 @@ class ViduEngine(BaseVideoEngine):
     def build_vidu_prompt(
         self, character_id: str, scene_action: str = "", script_text: str = ""
     ) -> str:
-        return get_vidu_character_persona_prompt(character_id, script_text)[
-            : self.prompt_max_chars
-        ]
+        # Never mid-string truncate — return the full persona prompt.
+        return get_vidu_character_persona_prompt(character_id, script_text)
 
     def build_scene_prompt(self, scene_data: Dict[str, Any]) -> str:
         # Editable source prompts are sent complete (no strip / no truncate).
@@ -273,7 +308,9 @@ class ViduEngine(BaseVideoEngine):
         ) or scene_data.get("vidu_prompt") or build_scene_prompt(
             scene_data, cast=cast, max_chars=self.prompt_max_chars
         )
-        return prompt[: self.prompt_max_chars]
+        # Never mid-string slice with [:N] / "…". Over-budget prompts must already
+        # have been rebuilt via whole-section omit in build_scene_prompt.
+        return prompt or ""
 
     def _resolve_character_image(self, character_id: str) -> Optional[str]:
         cid = character_id.lower()
@@ -303,9 +340,9 @@ class ViduEngine(BaseVideoEngine):
         if not cid:
             return None
         try:
-            from app.studio.characters import get_character
+            from app.studio.characters import find_character
 
-            entry = get_character(cid) or {}
+            entry = find_character(cid) or {}
             sample = str((entry.get("voice") or {}).get("sample_file") or "").strip()
             if sample:
                 path = sample if os.path.isabs(sample) else os.path.join(CHAR_DIR, sample)
@@ -384,20 +421,55 @@ class ViduEngine(BaseVideoEngine):
         encoded = base64.b64encode(raw).decode("ascii")
         return f"data:video/mp3;base64,{encoded}"
 
-    def _collect_reference_images(self, scene_data: Dict[str, Any]) -> List[str]:
-        """Attach characters present in this ~10s scene (order = prompt bindings)."""
-        ordered = ordered_cast_for_vidu(scene_data, max_images=MAX_REFERENCE_IMAGES)
+    def _resolve_height_ref_path(self) -> Optional[str]:
+        """Prefer lean JPEG for POST size; fall back to master PNG."""
+        for path in (HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH):
+            if path and os.path.isfile(path) and os.path.getsize(path) > 1000:
+                return path
+        return None
+
+    def _collect_reference_images(
+        self, scene_data: Dict[str, Any]
+    ) -> Tuple[List[str], List[str], int]:
+        """Attach speakers first, then optional height chart (order = prompt bindings).
+
+        Returns (image_data_uris, cast_ids_in_image_order, cast_image_count) where
+        cast_image_count is the number of face/clothes slots before any height chart.
+        """
+        # Reserve one slot for the scale chart when ≥2 speakers share the clip.
+        reserve = 1 if should_attach_height_ref(ordered_cast_for_vidu(scene_data)) else 0
+        max_cast = max(1, MAX_REFERENCE_IMAGES - reserve)
+        ordered = ordered_cast_for_vidu(
+            scene_data, max_images=min(MAX_VIDU_SOUNDS, max_cast)
+        )
         images: List[str] = []
+        attached_cast: List[str] = []
         for cid in ordered:
             path = self._resolve_character_image(cid)
             if path:
                 images.append(self._image_to_data_uri(path))
+                attached_cast.append(cid)
+        cast_image_count = len(images)
+        if (
+            cast_image_count >= 2
+            and should_attach_height_ref(attached_cast)
+            and len(images) < MAX_REFERENCE_IMAGES
+        ):
+            height_path = self._resolve_height_ref_path()
+            if height_path:
+                images.append(self._image_to_data_uri(height_path))
+                logger.info(
+                    "Vidu height ref attached · file=%s · slot=%d",
+                    os.path.basename(height_path),
+                    len(images),
+                )
         logger.info(
-            "Vidu reference images · cast=%s · attached=%d",
-            ordered,
-            len(images),
+            "Vidu reference images · cast=%s · attached=%d · height=%s",
+            attached_cast,
+            cast_image_count,
+            len(images) > cast_image_count,
         )
-        return images
+        return images, attached_cast, cast_image_count
 
     def _collect_reference_sounds(
         self, scene_data: Dict[str, Any]
@@ -759,7 +831,7 @@ class ViduEngine(BaseVideoEngine):
             duration,
             output_filename,
         )
-        images = self._collect_reference_images(scene_data)
+        images, attached_cast, cast_image_count = self._collect_reference_images(scene_data)
         sounds, sound_cast = self._collect_reference_sounds(scene_data)
         raw_prompt = options.get("prompt") or self.build_scene_prompt(scene_data)
         from app.core.prompts import apply_simplicity_lock
@@ -768,6 +840,12 @@ class ViduEngine(BaseVideoEngine):
             sid = int(scene_data.get("scene_id") or 1)
         except (TypeError, ValueError):
             sid = 1
+        # Align stored prompts with the appended height-chart image slot.
+        raw_prompt = ensure_height_ref_in_prompt(
+            raw_prompt,
+            cast=attached_cast or ordered_cast_for_vidu(scene_data),
+            cast_image_count=cast_image_count,
+        )
         stored_prompt = raw_prompt
         raw_prompt = apply_simplicity_lock(raw_prompt, scene_id=sid, max_chars=self.prompt_max_chars)
         guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
@@ -884,7 +962,8 @@ class ViduEngine(BaseVideoEngine):
                     "reference_sound_cast": sound_cast,
                     "prompt_chars": len(prompt),
                     "prompt_max_chars": self.prompt_max_chars,
-                    "prompt_preview": prompt[:280],
+                    # Full prompt for debug — never a truncated preview slice.
+                    "prompt_full": prompt,
                     "cast": characters_in_scene(scene_data),
                     "speakers": speakers_in_scene(scene_data),
                     "resumed": bool(resume_task_id),
@@ -1007,13 +1086,14 @@ class ViduEngine(BaseVideoEngine):
                 "error": "VIDU_API_KEY is missing.",
             }
         try:
+            # Sidebar poll: short timeout, 2 attempts max; DNS fails on attempt 1.
             res = _request_with_retries(
                 "GET",
                 f"{self.base_url}/ent/v2/credits",
                 headers=self._get_headers(),
                 params={"show_detail": "true" if show_detail else "false"},
                 timeout=8,
-                retries=3,
+                retries=2,
                 label="Vidu credits",
             )
             if res.status_code in (401, 403):
@@ -1068,5 +1148,5 @@ class ViduEngine(BaseVideoEngine):
                 "remaining": None,
                 "remains": [],
                 "packages": [],
-                "error": str(exc),
+                "error": format_vidu_network_error(exc, where="Vidu credits"),
             }

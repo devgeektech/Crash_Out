@@ -6,13 +6,29 @@
     <div class="page-head">
         <div>
             <h1>Characters Library</h1>
-            <p class="muted">Visual SoT = reference PNG sent to Vidu. Non-visual SoT = identity, psychology, behavior, tone/pacing, relationships (edited here). Never upload photoreal / live-action photos.</p>
         </div>
     </div>
 
     <div class="characters-layout">
         <aside class="char-nav panel">
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 0.25rem;">Cast Roster</h3>
+            <div class="char-roster-head">
+                <h3>Cast Roster</h3>
+                <button
+                    type="button"
+                    class="char-height-ref-btn"
+                    onclick="openHeightRefModal()"
+                    title="Height reference"
+                    aria-label="Open height reference"
+                >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 20V10"></path>
+                        <path d="M10 20V4"></path>
+                        <path d="M16 20v-7"></path>
+                        <path d="M22 20V8"></path>
+                        <path d="M2 20h20"></path>
+                    </svg>
+                </button>
+            </div>
             <p class="muted" style="font-size: 0.85rem; margin-bottom: 0.85rem;">Select character to edit</p>
 
             <button type="button" class="char-list-add" onclick="openAddCharacterModal()" aria-label="Add new character" style="margin-bottom: 0.85rem;">
@@ -142,6 +158,35 @@
     </div>
 </section>
 
+<!-- Height Reference Modal -->
+<div id="height-ref-modal" class="char-modal-backdrop" onclick="handleHeightRefBackdropClick(event)">
+    <div class="char-modal-card height-ref-modal-card">
+        <div class="char-modal-head">
+            <div>
+                <h2>Height reference</h2>
+            </div>
+            <button type="button" class="char-modal-close" onclick="closeHeightRefModal()" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="height-ref-modal-preview">
+            {% if height_ref and height_ref.available and height_ref.url %}
+            <img src="{{ height_ref.url }}" alt="Cast height comparison chart">
+            {% else %}
+            <div class="height-ref-empty muted">No height chart yet — upload a side-by-side lineup with guide lines.</div>
+            {% endif %}
+        </div>
+        <form method="post" action="/ui/characters/height-ref" enctype="multipart/form-data" class="height-ref-form">
+            <input type="hidden" name="char_id" value="{{ active.id }}">
+            <label class="full">Replace height chart
+                <input class="input" type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
+            </label>
+            <div class="height-ref-form-actions">
+                <button type="button" class="btn btn-ghost" onclick="closeHeightRefModal()">Cancel</button>
+                <button class="btn btn-primary" type="submit">Replace</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Add New Character Modal -->
 <div id="add-character-modal" class="char-modal-backdrop" onclick="handleBackdropClick(event)">
     <div class="char-modal-card">
@@ -244,6 +289,28 @@ function handleBackdropClick(e) {
     }
 }
 
+function openHeightRefModal() {
+    var modal = document.getElementById('height-ref-modal');
+    if (modal) {
+        modal.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+}
+
+function closeHeightRefModal() {
+    var modal = document.getElementById('height-ref-modal');
+    if (modal) {
+        modal.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+}
+
+function handleHeightRefBackdropClick(e) {
+    if (e.target.id === 'height-ref-modal') {
+        closeHeightRefModal();
+    }
+}
+
 function confirmDeleteCharacter(charId, charName) {
     var modal = document.getElementById('delete-character-modal');
     var form = document.getElementById('delete-character-form');
@@ -272,6 +339,7 @@ function handleDeleteBackdropClick(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         closeAddCharacterModal();
+        closeHeightRefModal();
         closeDeleteCharacterModal();
     }
 });

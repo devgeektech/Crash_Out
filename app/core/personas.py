@@ -14,8 +14,9 @@ VIDU_PROMPT_TARGET_CHARS = 1980
 VIDU_PROMPT_MAX_TOKENS = 500
 VIDU_PROMPT_TARGET_TOKENS = 480
 # Agent 1 OpenAI scriptwriter SYSTEM prompt budget (tokens) — user pitch message is separate.
-SCRIPTWRITER_PROMPT_MAX_TOKENS = 2600
-SCRIPTWRITER_PROMPT_TARGET_TOKENS = 2500
+# Raised to 3000 so non-visual cast_behavior rules + Library craft fit without aggressive roster trim.
+SCRIPTWRITER_PROMPT_MAX_TOKENS = 3000
+SCRIPTWRITER_PROMPT_TARGET_TOKENS = 2900
 # ~10s Vidu clips (API duration 3–16). Five clips → ~55s master after FFmpeg merge.
 # Vidu reference2video allows max 3 audio refs per request — keep ≤3 speakers per clip.
 SCENE_DURATION_SEC = 11
@@ -34,8 +35,7 @@ CARTOON_STYLE_LOCK = (
 STYLE_SHORT = (
     f"{CARTOON_STYLE_LOCK} "
     "Exactly 2 hands+2 eyes/character(1 pupil/eye—never 4). "
-    "No on-screen text; screens=matte charcoal/soft dim UI(never bright glow/photos); "
-    "lip-sync every spoken word; minimal props; medium upper-body framing."
+    "No on-screen text; screens=matte/dim; lip-sync; minimal props."
 )
 
 
@@ -65,12 +65,13 @@ PERSONA_DIRECTIVES: Tuple[str, ...] = (
     "Props: ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban tumbler/ring-light juggling / orphan hands.",
 )
 
-# Short gesture strings injected into Vidu Action / empty dialogue.action (must stay prop-safe).
+# Short gesture strings injected into Vidu Action / empty dialogue.action.
+# Energetic but Vidu-safe: face + one simple hand/head beat — no accordion/snap/thrash.
 VISIBLE_GESTURE_SHORT: Dict[str, str] = {
-    "gary": "soft nod snaps to jaw-clench; accordion palms; wrist watch flashes red",
-    "linda": "forced zen smile cracks; palms press flat to sternum; deer-in-headlights eyes; empty hands attached",
-    "chris": "tech-neck hunch; flat deadpan mouth; shrugs at wall not faces; earbuds stay on",
-    "chloe": "pause-finger silences adults; phone at chest matte dim UI; sugary smile flips icy",
+    "gary": "firm nod; jaw set; open hands near chest",
+    "linda": "smile tightens; eyes widen; palms on chest",
+    "chris": "small shrug; flat stare aside; earbuds stay on",
+    "chloe": "one finger up; sharp smile; phone still at chest",
 }
 
 
@@ -510,15 +511,37 @@ EPISODE_HOA_VIOLATION: Dict[str, Any] = {
 
 
 def is_known_character(char_id: str) -> bool:
+    """True if id exists in the active Character Library (respects deleted_ids)."""
     cid = (char_id or "").lower().strip()
-    if cid in CHARACTERS:
-        return True
-    try:
-        from app.studio.characters import load_library
-        chars = load_library().get("characters") or {}
-        return cid in chars
-    except Exception:
+    if not cid:
         return False
+    try:
+        from app.studio.characters import CHAR_IDS, load_library
+
+        lib = load_library()
+        deleted = {str(x).lower().strip() for x in (lib.get("deleted_ids") or [])}
+        if cid in deleted:
+            return False
+        chars = lib.get("characters") or {}
+        if cid in chars:
+            return True
+        # Founding IDs remain known unless deleted.
+        return cid in CHAR_IDS
+    except Exception:
+        return cid in CHARACTERS
+
+
+def default_cast_id() -> str:
+    """First available library character — never force a deleted Gary."""
+    try:
+        from app.studio.characters import list_characters
+
+        available = list_characters() or []
+        if available:
+            return str(available[0].get("id") or "").lower().strip() or "gary"
+    except Exception:
+        pass
+    return "gary"
 
 
 def characters_in_scene(scene: Dict[str, Any]) -> List[str]:
@@ -535,7 +558,7 @@ def characters_in_scene(scene: Dict[str, Any]) -> List[str]:
         c = str(line.get("character", "")).lower().strip()
         if c and is_known_character(c) and c not in ordered:
             ordered.append(c)
-    return ordered or ["gary"]
+    return ordered or [default_cast_id()]
 
 
 def get_vidu_system_style_prefix() -> str:

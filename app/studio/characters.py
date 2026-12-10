@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from typing import Any, Dict, List, Optional, Sequence
@@ -263,14 +264,16 @@ def resolve_visible_gesture(char_id: str) -> str:
         raw = str(entry.get(key) or "").strip()
         if not raw:
             continue
-        # Prefer the compact ON-SCREEN / first clause for Vidu budgets.
+        # Prefer the compact ON-SCREEN clause for Vidu budgets.
         if raw.upper().startswith("ON-SCREEN:"):
             raw = raw.split(":", 1)[-1].strip()
-        # Keep prop-safe short form when library has a long bible paragraph.
+        raw = _clause(raw)
+        # Prefer dedicated short gesture when library text is a long bible paragraph.
+        # Never mid-string truncate with [:N] / "…".
         short = VISIBLE_GESTURE_SHORT.get(cid) or ""
         if short and len(raw) > 110:
             return short
-        return raw[:110]
+        return raw or short
     return str(VISIBLE_GESTURE_SHORT.get(cid) or "").strip()
 
 
@@ -305,15 +308,80 @@ def _clause(text: Any) -> str:
     return " ".join(str(text or "").split()).strip()
 
 
+# On-screen gesture / body cues — must NOT appear in Cast behavior (they live in
+# dialogue[].action / scene_action only, to avoid clashing with Library gestures).
+_VISUAL_GESTURE_PHRASE_RE = re.compile(
+    r"(?i)\b(?:"
+    r"firm\s+nods?|nods?\s+firm(?:ly)?|jaw\s+sets?|sets?\s+(?:his\s+|her\s+)?jaw|"
+    r"open\s+hands?(?:\s+near\s+(?:his\s+|her\s+|the\s+)?chest)?|"
+    r"hands?\s+near\s+(?:his\s+|her\s+|the\s+)?chest|"
+    r"palms?(?:\s+press(?:\s+flat)?|\s+lift|\s+stay|\s+rest)?(?:\s+(?:flat\s+)?(?:to|on|at|near))?"
+    r"(?:\s+(?:her\s+|his\s+|the\s+)?)?(?:sternum|chest)?|"
+    r"one\s+finger\s+up|raises?\s+one\s+finger|finger\s+up|"
+    r"sharp\s+smile|tight\s+smile|smile\s+tightens|smile\s+eases|"
+    r"eyes?\s+widen(?:s|ing)?|tech[- ]?neck|watch\s+flashes|"
+    r"phone\s+(?:still\s+)?(?:held\s+)?(?:at|to|near)\s+(?:her\s+|his\s+)?chest|"
+    r"small\s+shrug|shrugs?\s+small|flat\s+stare(?:\s+aside)?|stares?\s+aside|"
+    r"earbuds?\s+(?:stay\s+)?on|visible[_ ]traits|on[- ]screen(?:\s+gesture)?"
+    r")\b"
+)
+
+
+def _first_clause(text: Any, *, max_chars: int = 90) -> str:
+    """First complete clause only — drop whole clause if still over budget (no '…')."""
+    t = _clause(text)
+    if not t:
+        return ""
+    for sep in (". ", "; ", " — ", " – ", " - "):
+        if sep in t:
+            t = t.split(sep, 1)[0].strip()
+            break
+    t = _VISUAL_GESTURE_PHRASE_RE.sub("", t)
+    t = re.sub(r"\s{2,}", " ", t)
+    t = re.sub(r"\s*[,;:|/]+\s*", "; ", t).strip(" ,;:|/.")
+    if not t or len(t) > max_chars:
+        return ""
+    return t
+
+
+def strip_visual_gesture_language(text: str) -> str:
+    """Remove on-screen gesture/body phrases from Cast behavior strings."""
+    raw = _clause(text)
+    if not raw:
+        return ""
+    out = _VISUAL_GESTURE_PHRASE_RE.sub("", raw)
+    out = re.sub(r"\s{2,}", " ", out)
+    out = re.sub(r"(?:\s*[,;:|/]\s*){2,}", "; ", out)
+    out = re.sub(r"\s*;\s*", "; ", out)
+    return out.strip(" ,;:|/")
+
+
+# Lean non-visual delivery seeds for Vidu Cast behavior (fixed ≤2000 structure).
+_VIDU_TONE_SHORT: Dict[str, str] = {
+    "gary": "soft therapist to grievance-rally",
+    "linda": "breathy faux-zen to shrill panic",
+    "chris": "flat deadpan monotone",
+    "chloe": "sugary fry to cold PR",
+}
+_VIDU_VIBE_SHORT: Dict[str, str] = {
+    "gary": "cracking gentle-parent comedy",
+    "linda": "faux-zen wellness hypocrite",
+    "chris": "deadpan techno-doomer",
+    "chloe": "momager monetization shark",
+}
+
+
 def vidu_behavior_brief(char_id: str, *, max_len: int = 0, detail: str = "full") -> str:
     """
-    NON-VISUAL performance cue for Vidu prompts (no mid-string ellipsis truncation).
-    Looks/clothes stay on the reference PNG; this drives acting, face, gesture, delivery.
+    NON-VISUAL Cast behavior cue for Vidu (comedy vibe + how they talk).
+
+    Gestures / face / hands / props stay in dialogue[].action + scene_action only —
+    Cast behavior must not restate them (avoids gesture clashes).
 
     detail:
-      - "full": gesture + voice + visible traits + tone (complete clauses)
-      - "core": gesture + voice only
-      - "gesture": gesture (or short visible beat) only
+      - "full": short vibe + tone
+      - "core": short vibe + tone (Vidu default)
+      - "gesture": tone/delivery only (leanest)
     Whole optional fields may be omitted for budget — never slice mid-clause with "…".
     `max_len` ignored (call-site compat).
     """
@@ -322,28 +390,18 @@ def vidu_behavior_brief(char_id: str, *, max_len: int = 0, detail: str = "full")
     if mode not in {"full", "core", "gesture"}:
         mode = "full"
     cid = (char_id or "").lower().strip()
-    try:
-        craft = craft_profile(cid)
-    except Exception:
-        craft = CHARACTERS.get(cid) or {}
-    gesture = _clause(
-        resolve_visible_gesture(cid)
-        or VISIBLE_GESTURE_SHORT.get(cid)
-        or craft.get("behavior")
-        or ""
+    tone = _VIDU_TONE_SHORT.get(cid) or _first_clause(
+        (craft_profile(cid).get("tone") if cid else "") or "", max_chars=48
+    ) or _clause(vidu_voice_tag(cid))
+    vibe = _VIDU_VIBE_SHORT.get(cid) or _first_clause(
+        (craft_profile(cid).get("style") if cid else "") or "", max_chars=40
     )
-    voice = _clause(vidu_voice_tag(cid))
-    traits = _clause(craft.get("visible_traits") or "")
-    tone = _clause(craft.get("tone") or "")
     if mode == "gesture":
-        bits = [b for b in (gesture,) if b]
+        bits = [b for b in (tone,) if b]
     elif mode == "core":
-        bits = [b for b in (gesture, voice) if b]
+        bits = [b for b in (vibe, tone) if b]
     else:
-        bits = [b for b in (gesture, voice, traits) if b]
-        if tone and tone.lower() not in " ".join(bits).lower():
-            bits.append(tone)
-    # Dedupe overlapping fragments (whole clauses only — never slice mid-clause).
+        bits = [b for b in (vibe, tone) if b]
     out: List[str] = []
     seen = set()
     for b in bits:
@@ -389,7 +447,8 @@ def build_cast_behavior_line(
     detail: str = "full",
 ) -> str:
     """
-    One Vidu prompt section: non-visual behavior per cast member.
+    One Vidu prompt section: NON-VISUAL vibe + delivery per cast member.
+    Gestures stay out of this line (dialogue action / scene_action only).
     Never mid-string truncates with "…". Optional craft fields may be dropped
     via detail=full|core|gesture to fit the Vidu 2000 budget.
     `max_chars` ignored (call-site compat).
@@ -403,12 +462,7 @@ def build_cast_behavior_line(
     for cid_l in ids:
         brief = vidu_behavior_brief(cid_l, detail=detail)
         if not brief:
-            brief = _clause(
-                resolve_visible_gesture(cid_l)
-                or VISIBLE_GESTURE_SHORT.get(cid_l)
-                or vidu_voice_tag(cid_l)
-                or ""
-            )
+            brief = _clause(vidu_voice_tag(cid_l) or "")
         if not brief:
             continue
         try:
@@ -554,17 +608,32 @@ def list_characters() -> List[Dict[str, Any]]:
     return out
 
 
-def get_character(char_id: str) -> Dict[str, Any]:
-    cid = (char_id or "").lower()
+def find_character(char_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Return the character if present and not deleted.
+    No silent remapping to another cast member (avoids wrong Vidu refs).
+    """
+    cid = (char_id or "").lower().strip()
+    if not cid:
+        return None
     lib = load_library()
     chars = lib.get("characters") or {}
-    deleted = set(lib.get("deleted_ids") or [])
-    if cid not in deleted:
-        if cid in chars:
-            return _with_media_urls(_persona_overlay(cid, dict(chars[cid])))
-        if cid in CHAR_IDS:
-            return _with_media_urls(_seed_entry(cid))
-    # Fallback to first available character
+    deleted = {str(x).lower().strip() for x in (lib.get("deleted_ids") or [])}
+    if cid in deleted:
+        return None
+    if cid in chars:
+        return _with_media_urls(_persona_overlay(cid, dict(chars[cid])))
+    if cid in CHAR_IDS:
+        return _with_media_urls(_seed_entry(cid))
+    return None
+
+
+def get_character(char_id: str) -> Dict[str, Any]:
+    """Resolve a character for UI / helpers. Falls back only when id is missing/deleted."""
+    hit = find_character(char_id)
+    if hit:
+        return hit
+    # Fallback to first available character (UI pages that always need *a* persona).
     available = list_characters()
     if available:
         return available[0]
