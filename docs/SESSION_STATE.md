@@ -7,6 +7,41 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — Agent 1 OpenAI read timeout 90s → 180s
+
+**Completed**
+- Raised `generate_script` `requests.post` timeout to **180s** to reduce `Read timed out` failures on large plan+5-scene JSON completions.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Fix temp archive missing SCRIPT section
+
+**Completed**
+- Root cause: Agent 1 archived via `from app.state import store` / `store.get_episode` (does not exist → always fell back to a bare namespace), and `episode_temp_dir` reused video `output_folder` still named `EP_YYYY-Mon-DD…`. Pitch-only files landed in the stamp folder with `(No script on this episode.)` while the script (when written) went under a different pitch-titled folder.
+- Agent 1 now resolves episodes with `state_manager.episodes.get`.
+- Temp archives now key off the approved pitch `episode_name` (not `output_folder` / studio stamp), so pitch + script share one `temp/episodes/ep_<id>_<Pitch>/` folder.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/episode_text_archive.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Agent 1: storyline clamp fix + plan-first prompts
+
+**Completed**
+- Replaced `app/agents/agent_1_scriptwriter.py` with the updated scriptwriter (from temp `agent_1_scriptwriter (1).py`), then deleted the temp file.
+- Fixed thin scripts caused by storyline clamp (520 chars) + `_clean_roster_field` dropping after the first sentence; storyline now uses `_clean_pitch_field` with an 1100-char whole-sentence budget (also for involvement / potential / comedy angle).
+- Removed leaked cross-episode nouns from the user prompt; lead character now comes from the pitch’s characters list when present.
+- System prompt: plan-first JSON (`plan` with 5 beats, reveal scenes, hook plant, chaos move, gags), no prop narration, soft screen icons OK, line word counts 8–11 (hook ≤14); duplicate GOALS/EVAL/APPLY blocks removed for token budget.
+- Confirmed `validate_script_qa` only checks flattened script fields — extra model `plan` key is ignored by `_flatten_scenes` and not rejected.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Agent 1 system prompt: merge missing v3 story/joke rules
+
+**Completed**
+- Updated `build_scriptwriter_system_prompt` with previously missing pieces from the v3-style system paste: **STORY ENGINE** (beats/nouns/reveal/no raffle invent), **VISUAL BEAT** S2–S5, **CHAOS MOVE** S5, **JOKE RULES** (catchphrase cap, line formula, no repeats), **CAST REFS** presence (with fallback), empty `cast_behavior` (pipeline fills), FIXED SET PROP in set_lock/prop_lock, richer MERCH HOOK / APPLY self-check.
+- Kept Library roster + Vidu section/field budgets; fitted system prompt ~2747 tokens (≤3000).
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
 ### 2026-12-10 — View Pitch: body-mounted modal + blur overlay
 
 **Completed**

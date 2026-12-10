@@ -51,10 +51,37 @@ _LEGACY_SPLIT_FILES = (
 )
 
 
-def episode_temp_dir(ep: Any) -> str:
-    folder = getattr(ep, "output_folder", None) or build_episode_folder_name(
+def _temp_archive_pitch_title(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
+    """
+    Human pitch title for temp/episodes folders + .txt names.
+    Prefer the approved pitch episode_name — never the studio stamp
+    (EP_YYYY-Mon-DD) or video output_folder, which split pitch vs script archives.
+    """
+    c = concept if isinstance(concept, dict) else None
+    if c is None:
+        raw = getattr(ep, "selected_concept", None) or {}
+        c = raw if isinstance(raw, dict) else {}
+    pitch = str(c.get("episode_name") or c.get("headline") or c.get("title") or "").strip()
+    if pitch:
+        return pitch
+    try:
+        from app.studio.naming import pitch_name_only
+
+        stripped = pitch_name_only(getattr(ep, "title", None))
+        if stripped:
+            return stripped
+    except Exception:
+        pass
+    return str(getattr(ep, "title", "") or getattr(ep, "id", "") or "Untitled Episode").strip()
+
+
+def episode_temp_dir(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
+    # Do NOT reuse ep.output_folder (outputs/episodes video path) — it often stays on the
+    # pre-pitch EP_ stamp name, so pitch-only archives land there with "(No script…)" while
+    # Agent 1 writes the real script under a different pitch-titled folder.
+    folder = build_episode_folder_name(
         str(getattr(ep, "id", "") or "ep_unknown"),
-        str(getattr(ep, "title", "") or "Untitled"),
+        _temp_archive_pitch_title(ep, concept),
     )
     path = os.path.join(TEMP_EPISODES_DIR, folder)
     os.makedirs(path, exist_ok=True)
@@ -62,12 +89,7 @@ def episode_temp_dir(ep: Any) -> str:
 
 
 def _episode_display_name(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
-    c = concept or getattr(ep, "selected_concept", None) or {}
-    title = (
-        str(getattr(ep, "title", "") or "").strip()
-        or str(c.get("episode_name") or c.get("headline") or c.get("title") or "").strip()
-        or str(getattr(ep, "id", "") or "Untitled Episode")
-    )
+    title = _temp_archive_pitch_title(ep, concept)
     return sanitize_episode_folder_name(title) or "Untitled Episode"
 
 
@@ -78,7 +100,7 @@ def _next_archive_path(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str
       Name (2).txt
       Name (3).txt
     """
-    folder = episode_temp_dir(ep)
+    folder = episode_temp_dir(ep, concept)
     base = _episode_display_name(ep, concept)
     candidate = os.path.join(folder, f"{base}.txt")
     if not os.path.exists(candidate):
@@ -98,8 +120,8 @@ def _write_txt(path: str, body: str) -> str:
     return path
 
 
-def _cleanup_legacy_split_files(ep: Any) -> None:
-    folder = episode_temp_dir(ep)
+def _cleanup_legacy_split_files(ep: Any, concept: Optional[Dict[str, Any]] = None) -> None:
+    folder = episode_temp_dir(ep, concept)
     for name in _LEGACY_SPLIT_FILES:
         path = os.path.join(folder, name)
         if os.path.isfile(path):
@@ -405,8 +427,9 @@ def write_episode_archive(
     Write one combined archive txt for this generation.
     New pitch/script runs for the same episode create Name (2).txt, Name (3).txt, ...
     """
-    _cleanup_legacy_split_files(ep)
     pitch = concept if concept is not None else getattr(ep, "selected_concept", None)
+    pitch_dict = pitch if isinstance(pitch, dict) else None
+    _cleanup_legacy_split_files(ep, pitch_dict)
     body = build_combined_archive_text(
         ep,
         concept=pitch,
@@ -415,7 +438,7 @@ def write_episode_archive(
         user_prompt=user_prompt,
         model=model,
     )
-    path = _next_archive_path(ep, pitch if isinstance(pitch, dict) else None)
+    path = _next_archive_path(ep, pitch_dict)
     return _write_txt(path, body)
 
 
