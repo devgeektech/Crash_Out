@@ -1424,6 +1424,47 @@ def _episode_pitch_approved(ep: Optional[Episode]) -> bool:
     return status not in {"", "DRAFT", "WAITING_GATEWAY_1"}
 
 
+def _script_pending_script_approval(ep: Optional[Episode]) -> bool:
+    """True when a script exists but Gate 2 (Approve Script) has not passed yet."""
+    if not ep or not getattr(ep, "script", None):
+        return False
+    gw = int(getattr(ep, "current_gateway", 1) or 1)
+    status = str(getattr(ep, "status", "") or "").upper()
+    if gw >= 3 or status in {"SCRIPT_APPROVED", "WAITING_GATEWAY_3", "COMPLETED"}:
+        return False
+    prod = str(getattr(ep, "production_status", "") or "").lower()
+    if prod in {"generating", "review", "published"}:
+        return False
+    return True
+
+
+def _show_new_pitch_for_selection(
+    selected_ids: list,
+    user_id: Optional[int] = None,
+) -> bool:
+    """Research detail: New Pitch beside View Pitch when script is pending approval."""
+    if _pitch_btn_mode_for_selection(selected_ids, user_id=user_id) != "view":
+        return False
+    sid = str((selected_ids or [None])[0] or "").strip()
+    if not sid:
+        return False
+    return _script_pending_script_approval(_episode_for_pitch_signal(sid, user_id=user_id))
+
+
+def _reset_episode_for_new_pitch(ep: Episode) -> None:
+    """Drop pending script and roll Gate 1 back so a fresh pitch can be approved again."""
+    ep.script = None
+    ep.current_gateway = 1
+    ep.status = "WAITING_GATEWAY_1"
+    set_production_status(ep, "draft")
+    try:
+        ep.scene_videos = []
+        ep.merged_video_url = None
+        ep.scenes_merged = False
+    except Exception:
+        pass
+
+
 def _signal_ids_for_episode(ep: Optional[Episode]) -> list[str]:
     if not ep:
         return []
@@ -1575,6 +1616,12 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
     mode = _pitch_btn_mode_for_selection(display_selected, user_id=user_id)
     ctx["pitch_btn_mode"] = mode
     ctx["has_pitch_for_selection"] = mode == "view"
+    selected_sid = str((display_selected or [None])[0] or "").strip()
+    pitch_ep = (
+        _episode_for_pitch_signal(selected_sid, user_id=user_id) if selected_sid and mode == "view" else None
+    )
+    ctx["show_new_pitch"] = bool(pitch_ep and _script_pending_script_approval(pitch_ep))
+    ctx["pitch_episode_id"] = getattr(pitch_ep, "id", "") if pitch_ep else ""
     return ctx
 
 
@@ -1631,6 +1678,8 @@ def build_context(
         "pitch_btn_mode": "disabled",
         "selected_signal_id": "",
         "has_pitch_for_selection": False,
+        "show_new_pitch": False,
+        "pitch_episode_id": "",
         "total_count": 0,
         "filter_bucket": "all",
         "query": "",
@@ -2823,6 +2872,8 @@ def _render_research_panel(request: Request, *, toast: Optional[str] = None, toa
             "pitch_btn_mode": "disabled",
             "selected_signal_id": "",
             "has_pitch_for_selection": False,
+            "show_new_pitch": False,
+            "pitch_episode_id": "",
             "total_count": 0,
             "filter_bucket": get_research_filter(request.session, "all"),
             "query": get_research_query(request.session, ""),
@@ -2924,6 +2975,13 @@ def ui_agent0_toggle_signal(request: Request, signal_id: str):
             kind = "error"
 
     mode = _pitch_btn_mode_for_selection(after, user_id=user_id)
+    show_new_pitch = _show_new_pitch_for_selection(after, user_id=user_id)
+    selected_sid = str((after or [None])[0] or "").strip()
+    pitch_ep = (
+        _episode_for_pitch_signal(selected_sid, user_id=user_id)
+        if selected_sid and mode == "view"
+        else None
+    )
     response = HTMLResponse(content="")
     response.headers["HX-Trigger"] = json.dumps(
         {
@@ -2932,6 +2990,8 @@ def ui_agent0_toggle_signal(request: Request, signal_id: str):
                 "max": MAX_SELECTED_SIGNALS,
                 "toggled": str(signal_id),
                 "pitch_btn_mode": mode,
+                "show_new_pitch": show_new_pitch,
+                "pitch_episode_id": getattr(pitch_ep, "id", "") if pitch_ep else "",
                 "toast": toast,
                 "toast_kind": kind,
             }
@@ -3059,6 +3119,8 @@ def ui_agent0_create_pitches(request: Request):
             "researchPitchReady": {
                 "signal_id": signal_id,
                 "pitch_btn_mode": "view",
+                "show_new_pitch": False,
+                "pitch_episode_id": ep.id,
                 "toast": "Pitch ready",
                 "toast_kind": "success",
                 "episode_id": ep.id,
@@ -3174,8 +3236,23 @@ def _apply_regenerated_pitch(
 
     if not ep:
         ep = _ensure_episode(user_id=user_id)
-    if int(getattr(ep, "current_gateway", 1) or 1) >= 2:
-        raise HTTPException(status_code=400, detail="Pitch already approved — regenerate is locked.")
+
+    gw = int(getattr(ep, "current_gateway", 1) or 1)
+    status = str(getattr(ep, "status", "") or "").upper()
+    script_locked = (
+        gw >= 3
+        or status in {"SCRIPT_APPROVED", "WAITING_GATEWAY_3", "COMPLETED"}
+        or str(getattr(ep, "production_status", "") or "").lower()
+        in {"generating", "review", "published"}
+    )
+    if script_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Script already approved — regenerate is locked.",
+        )
+    # Pitch approved / script pending Gate 2: New Pitch rolls episode back to Gate 1.
+    if gw >= 2 or getattr(ep, "script", None):
+        _reset_episode_for_new_pitch(ep)
 
     ep.available_concepts = [concept]
     ep.selected_concept = concept
@@ -3259,6 +3336,30 @@ def ui_agent0_regenerate_pitch(
             status_code=400,
         )
 
+    # Prefer the episode that owns this signal (New Pitch from research after script gen).
+    if sid:
+        owned = _episode_for_pitch_signal(sid, user_id=user_id)
+        if owned:
+            ep = owned
+            state_manager.set_active(ep.id)
+
+    try:
+        from app.studio.script_job import get_script_job
+
+        running = get_script_job(user_id=user_id)
+        if running.get("running"):
+            response = HTMLResponse(content="")
+            response.headers["HX-Trigger"] = json.dumps(
+                {
+                    "researchPitchError": {
+                        "message": "Script is still generating — wait, then try New Pitch.",
+                    }
+                }
+            )
+            return response
+    except Exception:
+        pass
+
     try:
         result = create_pitches_from_signal_ids(
             [sid],
@@ -3298,6 +3399,8 @@ def ui_agent0_regenerate_pitch(
             "researchPitchReady": {
                 "signal_id": sid,
                 "pitch_btn_mode": "view",
+                "show_new_pitch": False,
+                "pitch_episode_id": ep.id,
                 "toast": toast,
                 "toast_kind": "success",
                 "episode_id": ep.id,
