@@ -300,33 +300,50 @@ def craft_profile(char_id: str) -> Dict[str, Any]:
     }
 
 
-def _clip_clause(text: Any, max_len: int) -> str:
-    raw = " ".join(str(text or "").split()).strip()
-    if not raw or max_len <= 0:
-        return ""
-    if len(raw) <= max_len:
-        return raw
-    cut = raw[: max(0, max_len - 1)].rsplit(" ", 1)[0].rstrip(" ,.;:")
-    return (cut or raw[: max_len - 1]).rstrip() + "…"
+def _clause(text: Any) -> str:
+    """Collapse whitespace only — never mid-string truncate with ellipsis."""
+    return " ".join(str(text or "").split()).strip()
 
 
-def vidu_behavior_brief(char_id: str, *, max_len: int = 78) -> str:
+def vidu_behavior_brief(char_id: str, *, max_len: int = 0, detail: str = "full") -> str:
     """
-    Compact NON-VISUAL performance cue for Vidu prompts.
+    NON-VISUAL performance cue for Vidu prompts (no mid-string ellipsis truncation).
     Looks/clothes stay on the reference PNG; this drives acting, face, gesture, delivery.
+
+    detail:
+      - "full": gesture + voice + visible traits + tone (complete clauses)
+      - "core": gesture + voice only
+      - "gesture": gesture (or short visible beat) only
+    Whole optional fields may be omitted for budget — never slice mid-clause with "…".
+    `max_len` ignored (call-site compat).
     """
+    del max_len
+    mode = str(detail or "full").strip().lower()
+    if mode not in {"full", "core", "gesture"}:
+        mode = "full"
     cid = (char_id or "").lower().strip()
     try:
         craft = craft_profile(cid)
     except Exception:
         craft = CHARACTERS.get(cid) or {}
-    gesture = resolve_visible_gesture(cid)
-    tone = _clip_clause(craft.get("tone") or "", 34)
-    style = _clip_clause(craft.get("style") or craft.get("archetype") or "", 36)
-    behavior = _clip_clause(craft.get("behavior") or "", 40)
-    act = _clip_clause(gesture or behavior, 44)
-    bits = [b for b in (tone, style, act) if b]
-    # Dedupe overlapping fragments.
+    gesture = _clause(
+        resolve_visible_gesture(cid)
+        or VISIBLE_GESTURE_SHORT.get(cid)
+        or craft.get("behavior")
+        or ""
+    )
+    voice = _clause(vidu_voice_tag(cid))
+    traits = _clause(craft.get("visible_traits") or "")
+    tone = _clause(craft.get("tone") or "")
+    if mode == "gesture":
+        bits = [b for b in (gesture,) if b]
+    elif mode == "core":
+        bits = [b for b in (gesture, voice) if b]
+    else:
+        bits = [b for b in (gesture, voice, traits) if b]
+        if tone and tone.lower() not in " ".join(bits).lower():
+            bits.append(tone)
+    # Dedupe overlapping fragments (whole clauses only — never slice mid-clause).
     out: List[str] = []
     seen = set()
     for b in bits:
@@ -335,11 +352,12 @@ def vidu_behavior_brief(char_id: str, *, max_len: int = 78) -> str:
             continue
         seen.add(key)
         out.append(b)
-    return _clip_clause("; ".join(out), max_len)
+    return "; ".join(out)
 
 
-def vidu_voice_tag(char_id: str, *, max_len: int = 48) -> str:
-    """Library tone/pacing compressed into a Vidu dialogue voice_tag."""
+def vidu_voice_tag(char_id: str, *, max_len: int = 0) -> str:
+    """Library tone/pacing for Vidu dialogue voice_tag (no ellipsis truncation)."""
+    del max_len
     cid = (char_id or "").lower().strip()
     try:
         craft = craft_profile(cid)
@@ -361,63 +379,46 @@ def vidu_voice_tag(char_id: str, *, max_len: int = 48) -> str:
     if "shrill" in tone or "panic" in pacing:
         if "shrill" not in tag:
             tag = f"{tag}, shrill"
-    return _clip_clause(tag, max_len)
+    return tag
 
 
-def build_cast_behavior_line(cast_ids: Sequence[str], *, max_chars: int = 380) -> str:
+def build_cast_behavior_line(
+    cast_ids: Sequence[str],
+    *,
+    max_chars: int = 0,
+    detail: str = "full",
+) -> str:
     """
     One Vidu prompt section: non-visual behavior per cast member.
-    Prefix makes clear refs keep wardrobe; act these traits.
-    Prefers keeping ALL cast ids (shrink text) over dropping a character.
+    Never mid-string truncates with "…". Optional craft fields may be dropped
+    via detail=full|core|gesture to fit the Vidu 2000 budget.
+    `max_chars` ignored (call-site compat).
     """
+    del max_chars
     ids = [str(c or "").lower().strip() for c in cast_ids if str(c or "").strip()]
     if not ids:
         return ""
-    prefix = "Cast behavior (PNG refs keep face/clothes; act these traits): "
-
-    def _parts(*, mode: str, blen: int) -> List[str]:
-        out: List[str] = []
-        for cid_l in ids:
-            if mode == "gesture":
-                brief = resolve_visible_gesture(cid_l) or VISIBLE_GESTURE_SHORT.get(cid_l) or ""
-                brief = _clip_clause(brief, blen)
-            elif mode == "voice":
-                brief = _clip_clause(vidu_voice_tag(cid_l), blen)
-            else:
-                brief = vidu_behavior_brief(cid_l, max_len=blen)
-            if not brief:
-                continue
-            try:
-                name = str(craft_profile(cid_l).get("name") or cid_l).strip()
-            except Exception:
-                name = cid_l.capitalize()
-            # Short names in tight budgets.
-            if blen <= 28:
-                name = name[:1] if False else name  # keep full first name
-            out.append(f"{name}: {brief}")
-        return out
-
-    # Full briefs → shorter briefs → gesture-only → voice-tag-only (still all cast).
-    attempts = [
-        ("full", 58 if len(ids) >= 4 else 68),
-        ("full", 46),
-        ("full", 36),
-        ("gesture", 40),
-        ("gesture", 28),
-        ("voice", 36),
-        ("voice", 28),
-    ]
-    line = ""
+    prefix = "Cast behavior: "
     parts: List[str] = []
-    for mode, blen in attempts:
-        parts = _parts(mode=mode, blen=blen)
-        line = prefix + " | ".join(parts)
-        if len(line) <= max_chars:
-            return line
-    # Absolute last resort: still try to keep everyone with tiny voice tags.
-    parts = _parts(mode="voice", blen=22)
-    line = prefix + " | ".join(parts)
-    return line if len(line) <= max_chars else line[:max_chars]
+    for cid_l in ids:
+        brief = vidu_behavior_brief(cid_l, detail=detail)
+        if not brief:
+            brief = _clause(
+                resolve_visible_gesture(cid_l)
+                or VISIBLE_GESTURE_SHORT.get(cid_l)
+                or vidu_voice_tag(cid_l)
+                or ""
+            )
+        if not brief:
+            continue
+        try:
+            name = str(craft_profile(cid_l).get("name") or cid_l).strip()
+        except Exception:
+            name = cid_l.capitalize()
+        parts.append(f"{name}: {brief}")
+    if not parts:
+        return ""
+    return prefix + " | ".join(parts)
 
 
 def _default_library() -> Dict[str, Any]:

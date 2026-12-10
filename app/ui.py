@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -846,6 +847,47 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
         active = ids[0]
     active_scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == active), None)
     if active_scene is not None:
+        # Heal mid-truncated Scene Action & Blocking (old [:160] slices like "soft nod sna").
+        try:
+            from app.agents.agent_1_scriptwriter import Agent1Scriptwriter
+
+            before_action = str(active_scene.get("scene_action") or "")
+            looks_cut = bool(
+                before_action
+                and (
+                    (not before_action.endswith((".", "!", "?")) and len(before_action) >= 80)
+                    or re.search(
+                        r"(?i)\b(?:soft nod sn|snaps to\.?|accord|dim chest-phon)\b",
+                        before_action,
+                    )
+                    or re.search(
+                        r"(?i)(?:Gary|Linda|Chris|Chloe):\s*\S{0,12}$",
+                        before_action,
+                    )
+                )
+            )
+            if looks_cut or any(
+                str((sc or {}).get("scene_action") or "").endswith((" sna", " sn", " f", " accord"))
+                for sc in scenes
+            ):
+                roster = [
+                    str(c).lower().strip()
+                    for c in (
+                        active_scene.get("characters")
+                        or (ep.script or {}).get("characters_involved")
+                        or ["gary", "linda", "chris", "chloe"]
+                    )
+                    if str(c).strip()
+                ]
+                Agent1Scriptwriter()._ensure_persona_visible_actions(scenes, roster)
+                if str(active_scene.get("scene_action") or "") != before_action:
+                    try:
+                        state_manager.save_episode(ep.id)
+                    except Exception:
+                        pass
+        except Exception as heal_exc:
+            logger.warning("scene_action truncation heal failed: %s", heal_exc)
+
         # Debug .txt archives the structured script fields (complete). The Vidu textarea
         # must be rebuilt from those fields — never keep a mid-truncated cached prompt.
         from app.core.prompts import build_scene_prompt, format_vidu_prompt, prompt_char_count
@@ -856,16 +898,24 @@ def _script_scene_bundle(ep: Episode, script_scene: Optional[int]) -> Dict[str, 
         )
         raw_p = (active_scene.get("source_prompt") or active_scene.get("vidu_prompt") or "").strip()
         if has_dialogue:
-            rebuilt = build_scene_prompt(active_scene, prefer_source=False)
-            active_scene["source_prompt"] = rebuilt
-            active_scene["vidu_prompt"] = rebuilt
-            active_scene["vidu_prompt_chars"] = prompt_char_count(rebuilt)
-            # Persist when replacing an old truncated cache so Generate uses the full prompt.
-            if "…" in raw_p or raw_p != rebuilt:
-                try:
-                    state_manager.save()
-                except Exception:
-                    pass
+            try:
+                rebuilt = build_scene_prompt(active_scene, prefer_source=False)
+            except Exception as rebuild_exc:
+                # Never 500 the Studio page on prompt rebuild — keep last usable prompt.
+                logger.warning("Vidu prompt rebuild failed for scene UI: %s", rebuild_exc)
+                rebuilt = raw_p or format_vidu_prompt(
+                    str(active_scene.get("vidu_prompt") or active_scene.get("source_prompt") or "")
+                )
+            if rebuilt:
+                active_scene["source_prompt"] = rebuilt
+                active_scene["vidu_prompt"] = rebuilt
+                active_scene["vidu_prompt_chars"] = prompt_char_count(rebuilt)
+                # Persist when replacing an old truncated cache so Generate uses the full prompt.
+                if "…" in raw_p or raw_p != rebuilt:
+                    try:
+                        state_manager.save()
+                    except Exception:
+                        pass
         elif raw_p:
             active_scene["source_prompt"] = format_vidu_prompt(raw_p)
             active_scene["vidu_prompt"] = active_scene["source_prompt"]
@@ -2946,8 +2996,6 @@ def ui_agent0_create_pitches(request: Request):
         concept["headline"] = episode_name
         concept["title"] = episode_name
         concept["merch_punchline"] = episode_name
-        concept["proposed_merch_hook"] = episode_name
-        concept["suggested_merch"] = episode_name
     concept["source_signal_id"] = signal_id
     set_pitch_for_signal(signal_id, concept, user_id=user_id)
     logger.info(
@@ -3119,8 +3167,6 @@ def _apply_regenerated_pitch(
         concept["headline"] = episode_name
         concept["title"] = episode_name
         concept["merch_punchline"] = episode_name
-        concept["proposed_merch_hook"] = episode_name
-        concept["suggested_merch"] = episode_name
     if signal_id:
         concept["source_signal_id"] = signal_id
         set_pitch_for_signal(signal_id, concept, user_id=user_id)
@@ -3316,13 +3362,8 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
     if episode_name:
         ep.title = episode_name[:120]
         ep.merch_punchline = episode_name
-    elif pitch.get("proposed_merch_hook") or pitch.get("suggested_merch") or pitch.get("merch_punchline"):
-        ep.merch_punchline = str(
-            pitch.get("merch_punchline")
-            or pitch.get("proposed_merch_hook")
-            or pitch.get("suggested_merch")
-            or ""
-        )
+    else:
+        ep.merch_punchline = str(pitch.get("merch_punchline") or "").strip()
     try:
         if is_sensitive_pitch(pitch):
             orchestrator.log(
@@ -4187,19 +4228,23 @@ def _apply_concept_edits(
     updated["headline"] = title
     updated["title"] = title
     updated["merch_punchline"] = merch
-    updated["proposed_merch_hook"] = merch
-    updated["suggested_merch"] = merch
     updated["comedy_angle"] = comedy
-    updated["youth_sentiment_summary"] = comedy
-    updated["cultural_hook"] = comedy
     updated["possible_storyline"] = storyline
-    updated["crash_out_angle"] = storyline
-    updated["premise"] = storyline
+    updated["premise"] = synopsis_val or storyline
     updated["synopsis"] = synopsis_val or storyline
     updated["conflict"] = conflict_val or storyline
     updated["episode_potential"] = potential
     updated["character_involvement"] = characters
     updated["tone"] = tone_val
+    # Drop legacy alias keys if present on edited cards.
+    for legacy in (
+        "proposed_merch_hook",
+        "suggested_merch",
+        "youth_sentiment_summary",
+        "cultural_hook",
+        "crash_out_angle",
+    ):
+        updated.pop(legacy, None)
     if touch_sources:
         mainstream = _split_source_csv(mainstream_sources)
         youth_list = _split_source_csv(youth_sources)

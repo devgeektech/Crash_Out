@@ -20,7 +20,7 @@ from app.trends.store import load_latest_pitch_run, load_raw_items, save_pitch_r
 
 logger = logging.getLogger(__name__)
 
-# When True, skip live OpenAI embedding fetches (use cached vectors + heuristic).
+# When True, skip live OpenAI embedding fetches (use cached vectors only; match=0 if missing).
 # Used on request-path detail renders so Studio stays snappy; board rebuild may embed.
 _FAST_BOARD_BUILD = False
 
@@ -258,7 +258,7 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
     if not a_topics or not b_only:
         return topics
 
-    # Prefer OpenAI embeddings when available; heuristic Story Match covers offline/DNS.
+    # Embeddings-only soft A↔B attach (no lexical heuristic attach).
     if _openai_embeddings_enabled() and not _FAST_BOARD_BUILD:
         reps = [
             (t.get("representative") or {})
@@ -280,17 +280,11 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
             match = story_match_confidence(a_rep, b_rep)
             total = float(match.get("score") or 0)
             factors = match.get("factors") or {}
-            mode = str(factors.get("mode") or "heuristic")
-            if mode == "embedding":
-                attach = total >= _EMBED_ATTACH_THRESHOLD
-            else:
-                ent = float(factors.get("entity") or 0)
-                # Lexical attach: overall score, entity overlap, or strong shared proper name.
-                attach = (
-                    total >= 42
-                    or (ent >= 35 and total >= 34)
-                    or (ent >= 55 and total >= 28)
-                )
+            mode = str(factors.get("mode") or "")
+            # Attach only when embedding cosine confidence clears the threshold.
+            if mode != "embedding":
+                continue
+            attach = total >= _EMBED_ATTACH_THRESHOLD
             if attach and total > best_score:
                 best_score = total
                 best_id = str(a_topic.get("id"))
@@ -418,12 +412,6 @@ def _apply_theme_diversity(cards: Sequence[Dict[str, Any]], *, max_per_theme: in
             deferred.append(card)
     return head + deferred
 
-
-# Story Match Confidence weights (heuristic fallback when embeddings unavailable).
-_MATCH_W_SEMANTIC = 0.40
-_MATCH_W_ENTITY = 0.25
-_MATCH_W_CONTEXT = 0.20
-_MATCH_W_TIME = 0.15
 
 # Embedding Story Match: cosine ≥ this (×100) counts as same-story for soft A↔B attach.
 _EMBED_ATTACH_THRESHOLD = 58
@@ -656,49 +644,27 @@ def _time_score(anchor: Dict[str, Any], other: Dict[str, Any]) -> float:
     return 25.0
 
 
-def _heuristic_story_match(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dict[str, Any]:
-    """Lexical fallback: Score = (S×0.40) + (E×0.25) + (C×0.20) + (T×0.15)."""
-    a_title = str(anchor.get("title") or "").strip()
-    b_title = str(other.get("title") or "").strip()
-    if other is anchor or (a_title and b_title and a_title.lower() == b_title.lower()):
-        factors = {
-            "semantic": 100.0,
-            "entity": 100.0,
-            "context": 100.0,
-            "time": 100.0,
-            "mode": "heuristic",
-        }
-        return {"score": 100, "factors": factors}
-
-    s = _semantic_score(anchor, other)
-    e = _entity_score(anchor, other)
-    c = _context_score(anchor, other)
-    t = _time_score(anchor, other)
-    raw = (s * _MATCH_W_SEMANTIC) + (e * _MATCH_W_ENTITY) + (c * _MATCH_W_CONTEXT) + (t * _MATCH_W_TIME)
-    score = int(round(max(0.0, min(100.0, raw))))
-    return {
-        "score": score,
-        "factors": {
-            "semantic": round(s, 1),
-            "entity": round(e, 1),
-            "context": round(c, 1),
-            "time": round(t, 1),
-            "mode": "heuristic",
-        },
-    }
-
-
 def story_match_confidence(anchor: Dict[str, Any], other: Dict[str, Any]) -> Dict[str, Any]:
     """
     Story Match Confidence for one publisher article vs the selected trend.
 
-    Primary: OpenAI embedding cosine when available (and not on a request-fast path).
-    Fallback: lexical S/E/C/T heuristic when the key/circuit is down or vectors missing.
+    Embeddings-only: OpenAI embedding cosine when vectors are available.
+    When embeddings are unavailable, return score 0 (no lexical heuristic attach/match).
     """
     embedded = _embedding_match_score(anchor, other)
     if embedded is not None:
         return embedded
-    return _heuristic_story_match(anchor, other)
+    t = _time_score(anchor, other)
+    return {
+        "score": 0,
+        "factors": {
+            "semantic": 0.0,
+            "entity": 0.0,
+            "context": 0.0,
+            "time": round(t, 1),
+            "mode": "unavailable",
+        },
+    }
 
 
 def _accumulate_platform_matches(
@@ -709,7 +675,7 @@ def _accumulate_platform_matches(
     Per-publisher Story Match Confidence bars.
 
     1) Anchor topic is fetched first (representative).
-    2) Prefer OpenAI embeddings when available; otherwise lexical heuristic.
+    2) Embeddings-only cosine match (no lexical heuristic).
     3) Repeat hits on the same outlet keep the stronger match (not brand bias).
     """
     if not _FAST_BOARD_BUILD and _openai_embeddings_enabled():
@@ -763,8 +729,8 @@ def _platform_overlap_and_confidence(topic: Dict[str, Any]) -> Dict[str, Any]:
     Per-outlet Story Match bars + ring / list confidence.
 
     Client rule: more overlapping platforms/outlets → higher score.
-    - Each bar = that outlet's embedding Story Match vs the anchor story
-      (cosine; lexical S/E/C/T fallback if embeddings unavailable).
+    - Each bar = that outlet's embedding Story Match vs the anchor story (cosine only).
+    - When embeddings are unavailable, match score is 0 (no lexical heuristic).
     - Ring score = mostly presence (how many outlets), blended with match quality
       so a 4-outlet story outranks a 1–2 outlet story even if avg match is lower.
     """
@@ -2106,12 +2072,23 @@ def _openai_batch_enrich_cards(cards: List[Dict[str, Any]]) -> Dict[str, Dict[st
     return out
 
 
-def _enrich_viral_cards_with_openai(cards: List[Dict[str, Any]]) -> None:
+def _enrich_viral_cards_with_openai(
+    cards: List[Dict[str, Any]],
+    *,
+    allow_heuristic: bool = True,
+) -> None:
     """
     After scrape → match → Top-N squeeze: attach OpenAI summary + Agent M take
-    onto each viral card (in place). One batch OpenAI call; per-card heuristic fallback.
+    onto each viral card (in place). One batch OpenAI call.
+
+    When allow_heuristic=False (Create Pitch), skip lexical/heuristic takes so
+    pitch fields stay cluster-specific / OpenAI-grounded only.
     """
-    if not cards or not _live_take_enabled():
+    if not cards:
+        return
+    if not _live_take_enabled():
+        if not allow_heuristic:
+            logger.warning("[enrich] OpenAI live take disabled — skipping heuristic for Create Pitch")
         return
 
     batch = _openai_batch_enrich_cards(cards) if cards else {}
@@ -2129,10 +2106,18 @@ def _enrich_viral_cards_with_openai(cards: List[Dict[str, Any]]) -> None:
             take["headline"] = str(item.get("title") or "")[:120]
             _AGENT_TAKE_CACHE[cache_key] = take
         elif cache_key in _AGENT_TAKE_CACHE:
-            take = _AGENT_TAKE_CACHE[cache_key]
+            cached = _AGENT_TAKE_CACHE[cache_key]
+            # Never reuse a heuristic cache entry on the Create Pitch path.
+            if allow_heuristic or str(cached.get("source") or "") != "heuristic":
+                take = cached
         else:
-            # Soft fallback: single-topic OpenAI, then heuristic
-            take = _ai_take_for_item(item, topic=topic, confidence=confidence)
+            if allow_heuristic:
+                take = _ai_take_for_item(item, topic=topic, confidence=confidence)
+            else:
+                # Single-topic OpenAI only — omit take if unavailable.
+                take = _openai_enrich_topic(topic, item, confidence)
+                if take:
+                    _AGENT_TAKE_CACHE[cache_key] = take
 
         card["agent_take"] = (take or {}).get("text") or ""
         card["agent_take_source"] = (take or {}).get("source") or ""
@@ -2963,7 +2948,8 @@ def create_pitches_from_signal_ids(
         build_signal_card(topic, index=i) for i, topic in enumerate(selected_topics)
     ]
     logger.info("[create-pitch] Step 1/4 · OpenAI enrich (summary + Agent M take)")
-    _enrich_viral_cards_with_openai(enrich_cards)
+    # Create Pitch path: OpenAI only — never inject heuristic Agent takes into the cluster.
+    _enrich_viral_cards_with_openai(enrich_cards, allow_heuristic=False)
     enrich_by_id = {str(c.get("id")): c for c in enrich_cards}
     for topic in selected_topics:
         card = enrich_by_id.get(str(topic.get("id"))) or {}
@@ -3003,6 +2989,16 @@ def create_pitches_from_signal_ids(
     )
     # Single-topic Create Pitch: keep the strongest card only.
     pitches = list(pitches or [])[:1]
+    signal_id = wanted[0] if wanted else ""
+    topic_id = str(selected_topics[0].get("id") or "") if selected_topics else ""
+    for p in pitches:
+        if not isinstance(p, dict):
+            continue
+        # Stable concept identity across regenerate / approve for this selection.
+        p["signal_id"] = signal_id or topic_id
+        p["id"] = signal_id or topic_id or p.get("id")
+        if topic_id and not p.get("cluster_id"):
+            p["cluster_id"] = topic_id
     logger.info(
         "[create-pitch] Step 3/4 · Scored pitch · count=%d · headline=%s · score=%s",
         len(pitches),
@@ -3026,7 +3022,7 @@ def create_pitches_from_signal_ids(
                 "B": sum(1 for t in selected_topics if "B" in (t.get("layers") or [])),
             },
             "selected_titles": [str(r.get("title") or "") for r in selected_reps],
-            "source_signal_id": wanted[0] if wanted else "",
+            "source_signal_id": signal_id,
         },
     )
     if not run.get("pitches"):
@@ -3034,6 +3030,11 @@ def create_pitches_from_signal_ids(
     logger.info("[create-pitch] Step 4/4 · Saving pitch run + building concept card")
     save_pitch_run(run)
     concepts = pitches_to_concepts(run)
+    for concept in concepts:
+        if signal_id:
+            concept["signal_id"] = signal_id
+            concept["source_signal_id"] = signal_id
+            concept["id"] = signal_id
     logger.info(
         "[create-pitch] Done · signal_id=%s · concept=%s",
         wanted[0] if wanted else "",

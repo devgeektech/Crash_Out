@@ -177,13 +177,40 @@ def episode_state_path(ep: Episode) -> str:
 
 
 def _atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
+    """
+    Atomic JSON write with Windows-friendly retries.
+    os.replace can raise PermissionError / Access denied when AV or another
+    process briefly holds episode.json — retry then fall back to direct write.
+    """
+    import time as _time
+
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2)
-    os.replace(tmp, path)
+    body = json.dumps(payload, indent=2)
+    last_exc: Optional[OSError] = None
+    for attempt in range(6):
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            os.replace(tmp, path)
+            return
+        except (PermissionError, OSError) as exc:
+            last_exc = exc
+            _time.sleep(0.12 * (attempt + 1))
+    # Last resort: direct overwrite (still better than losing the save).
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+        return
+    except OSError as exc:
+        raise last_exc or exc
 
 
 def _index_entry(ep: Episode) -> Dict[str, Any]:

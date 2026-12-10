@@ -248,7 +248,9 @@ def save_pitch_run(run: Dict[str, Any]) -> Dict[str, Any]:
                     try:
                         from app.trends.cluster import embed_texts
                         texts_to_embed = [
-                            f"{pitches_list[idx].get('headline') or ''}. {pitches_list[idx].get('youth_sentiment_summary') or ''} {pitches_list[idx].get('crash_out_angle') or ''}"
+                            f"{pitches_list[idx].get('episode_name') or pitches_list[idx].get('headline') or ''}. "
+                            f"{pitches_list[idx].get('comedy_angle') or pitches_list[idx].get('youth_sentiment_summary') or ''} "
+                            f"{pitches_list[idx].get('possible_storyline') or pitches_list[idx].get('crash_out_angle') or ''}"
                             for idx in missing_indices
                         ]
                         computed = embed_texts(texts_to_embed)
@@ -273,10 +275,13 @@ def save_pitch_run(run: Dict[str, Any]) -> Dict[str, Any]:
                         (
                             cleaned["run_date"],
                             p.get("rank"),
-                            p.get("headline") or "",
-                            p.get("youth_sentiment_summary") or "",
-                            p.get("crash_out_angle") or "",
-                            p.get("proposed_merch_hook") or "",
+                            p.get("episode_name") or p.get("headline") or "",
+                            p.get("comedy_angle") or p.get("youth_sentiment_summary") or "",
+                            p.get("possible_storyline") or p.get("crash_out_angle") or "",
+                            p.get("merch_punchline")
+                            or p.get("episode_name")
+                            or p.get("proposed_merch_hook")
+                            or "",
                             p.get("sensitivity_flag") or "SAFE",
                             p.get("consensus_score") or 0.0,
                             json.dumps(p.get("sources") or {}),
@@ -294,13 +299,14 @@ def save_pitch_run(run: Dict[str, Any]) -> Dict[str, Any]:
 def find_similar_pitches(
     embedding: Any,
     *,
-    threshold: float = 0.68,
+    threshold: float = 0.88,
     limit: int = 5,
     days: int = 14,
 ) -> List[Dict[str, Any]]:
     """
     Search historical pitches using pgvector cosine similarity (<=> operator).
     Returns pitches with similarity (1 - distance) >= threshold.
+    Default 0.88 = near-duplicate only (avoids overkill dedupe).
     """
     vec = _parse_vector(embedding)
     if not vec or len(vec) != 1536:

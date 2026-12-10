@@ -267,7 +267,7 @@ class ViduEngine(BaseVideoEngine):
         source = (scene_data.get("source_prompt") or "").strip()
         if source:
             return source
-        cast = characters_in_scene(scene_data)
+        cast = ordered_cast_for_vidu(scene_data)
         prompt = prepare_api_prompt(
             scene_data, cast=cast, max_chars=self.prompt_max_chars
         ) or scene_data.get("vidu_prompt") or build_scene_prompt(
@@ -768,8 +768,13 @@ class ViduEngine(BaseVideoEngine):
             sid = int(scene_data.get("scene_id") or 1)
         except (TypeError, ValueError):
             sid = 1
+        stored_prompt = raw_prompt
         raw_prompt = apply_simplicity_lock(raw_prompt, scene_id=sid, max_chars=self.prompt_max_chars)
         guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
+        if len(guarded.cleaned) > self.prompt_max_chars:
+            # Send-time rewrites overflowed — fall back to the stored text (still audited).
+            raw_prompt = stored_prompt
+            guarded = apply_vidu_prompt_guardrails(raw_prompt, max_chars=self.prompt_max_chars)
         prompt = guarded.cleaned
         self._last_raw_prompt = raw_prompt
         self._last_guarded_prompt = prompt

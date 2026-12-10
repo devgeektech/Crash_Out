@@ -25,20 +25,17 @@ MAX_VIDU_SOUNDS = 3
 
 # Canonical look for every generated asset: refs, props, screens, backgrounds, Vidu frames.
 # Keep compact — STYLE_SHORT is prepended to every Vidu clip and must leave room for Dialogue.
+# Spaces around / — = are dropped to save chars without hurting readability.
 CARTOON_STYLE_LOCK = (
-    "Stylized 2D/3D cartoon / cel-shaded only — bold outlines, flat color, sitcom faces; "
+    "Stylized 2D/3D cartoon/cel-shaded only—bold outlines, flat color, sitcom faces; "
     "never photoreal, live-action, or realistic refs."
 )
 
 STYLE_SHORT = (
     f"{CARTOON_STYLE_LOCK} "
-    "CRASH OUT 9:16 sitcom. No on-screen text. Device screens = matte charcoal / soft dim UI shapes "
-    "(never bright white/cyan full-panel glow, never photos/footage). "
-    "Exactly two hands attached to visible arms+torso (never floating/orphan hands or hand-only "
-    "mouse/controller overlays) and exactly two eyes per character (one pupil per eye — never four "
-    "eyes/pupils; Chloe never grows extra eyeballs). "
-    "Mouths lip-sync every spoken word; minimal props (0–1 fixed background prop, no juggling); "
-    "medium upper-body framing; grounded natural motion."
+    "Exactly 2 hands+2 eyes/character(1 pupil/eye—never 4). "
+    "No on-screen text; screens=matte charcoal/soft dim UI(never bright glow/photos); "
+    "lip-sync every spoken word; minimal props; medium upper-body framing."
 )
 
 
@@ -71,7 +68,7 @@ PERSONA_DIRECTIVES: Tuple[str, ...] = (
 # Short gesture strings injected into Vidu Action / empty dialogue.action (must stay prop-safe).
 VISIBLE_GESTURE_SHORT: Dict[str, str] = {
     "gary": "soft nod snaps to jaw-clench; accordion palms; wrist watch flashes red",
-    "linda": "forced zen smile cracks; frantic sleeve snack-dust wipe; deer-in-headlights eyes",
+    "linda": "forced zen smile cracks; palms press flat to sternum; deer-in-headlights eyes; empty hands attached",
     "chris": "tech-neck hunch; flat deadpan mouth; shrugs at wall not faces; earbuds stay on",
     "chloe": "pause-finger silences adults; phone at chest matte dim UI; sugary smile flips icy",
 }
@@ -148,13 +145,14 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "guru": "Gwyneth Paltrow / Goop",
         "visual_short": (
             "Linda 42 razor-thin upright silhouette, wavy honey-blonde hair, manic wide eyes, forced effortless smile, "
-            "mauve/pink matching athleisure, white sneakers; signature panic = snack-dust sleeve wipe (no juggling tumbler)."
+            "mauve/pink matching athleisure, white sneakers; signature panic = smile crack + palms to sternum "
+            "(empty hands — never stage a tumbler/cup/bottle)."
         ),
         "visual_prompt": (
             "Stylized 2D/3D cartoon character portrait, bold black outlines, flat cel-shading, never photoreal. "
             "Linda, slim athletic build, shoulder-length wavy honey-blonde hair, large eyes with tired lines, "
             "wide toothy smile, white stud earrings. Matching mauve-pink sports bra and high-waisted leggings, "
-            "white sneakers. Holds oversized light-green Stanley tumbler with straw."
+            "white sneakers. Both hands empty and attached to arms — no tumbler, cup, bottle, or straw."
         ),
         "psychological_profile": (
             "Preaches clean living, nontoxic purity, and high vibration while secretly bingeing junk food and wine. "
@@ -168,11 +166,11 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         "trigger": "Public aesthetic breaches, mud/driveway mess, uncoordinated kids, HOA judgment, group-chat screenshots.",
         "mannerisms": (
             "Breathy melodic faux-zen → shrill panic whisper; secret carb scarf with eyes shut affirmations; "
-            "frantic sleeve/hand wipe to erase snack dust before anyone enters."
+            "palms press flat to sternum when optics crack; empty hands stay attached."
         ),
         "visible_traits": (
-            "ON-SCREEN: taut zen smile trembles then cracks; deer-in-headlights eyes; frantic snack-dust wipe on sleeve; "
-            "white-knuckle posture when optics fail — never stage juggling tumblers."
+            "ON-SCREEN: taut zen smile trembles then cracks; deer-in-headlights eyes; palms press flat to sternum; "
+            "white-knuckle empty hands attached to arms — never stage tumbler/cup/bottle or sleeve-wipe thrash."
         ),
         "lexicon": [
             "Vibrational frequency", "Cellular detox", "Palo Santo", "Grounding", "Micro-dosing",

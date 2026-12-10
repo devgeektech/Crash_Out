@@ -155,19 +155,11 @@ def _run_script_job(
             episode_id=ep.id,
             user_id=user_id,
         )
+        # Force merch == episode name (pitch card rule).
         ep.merch_punchline = orchestrator.prefer_pitch_merch_hook(script_data, concept_payload)
-        _update(key, job_id, message="Validating script QA…")
-        passed, qa_msg = orchestrator.validate_script_qa(script_data)
-        orchestrator.log(ep.id, qa_msg)
-        if not passed:
-            raise RuntimeError(qa_msg)
+        # generate_script already ran validate_script_qa — trust it; skip duplicate gate.
 
         ep.script = script_data
-        if script_data.get("qa_ratings"):
-            checklists = dict(ep.qa_checklists or {})
-            checklists["script_ratings"] = script_data["qa_ratings"]
-            ep.qa_checklists = checklists
-
         ep.status = "WAITING_GATEWAY_2"
         ep.current_gateway = 2
         set_production_status(ep, "scripting")
@@ -184,6 +176,26 @@ def _run_script_job(
             state_manager.set_active(ep.id)
         except Exception:
             pass
+
+        # Score ratings before marking done so Scriptwriter opens with capsules populated
+        # (avoids empty QA UI race). Does not re-run structural validate_script_qa.
+        _update(key, job_id, message=f"Scoring script QA for {display_name}")
+        try:
+            live_ratings = scriptwriter_agent.score_script_quality(
+                script_data,
+                merch_hook=str(script_data.get("merch_punchline_trigger") or ep.merch_punchline or ""),
+                episode_id=ep.id,
+                user_id=user_id,
+            )
+            if live_ratings:
+                script_data["qa_ratings"] = live_ratings
+                ep.script = script_data
+                checklists = dict(ep.qa_checklists or {})
+                checklists["script_ratings"] = live_ratings
+                ep.qa_checklists = checklists
+        except Exception as score_exc:
+            logger.warning("Script job %s QA ratings skipped: %s", job_id, score_exc)
+
         state_manager.save_episode(ep.id)
         state_manager.save()
 
@@ -198,6 +210,7 @@ def _run_script_job(
             episode_id=ep.id,
             episode_title=ep.title,
             finished_at=time.time(),
+            ratings_ready=bool((ep.script or {}).get("qa_ratings")),
         )
         logger.info("Script job %s done · ep=%s", job_id, ep.id)
     except Exception as exc:

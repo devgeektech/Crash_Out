@@ -159,11 +159,20 @@ class AgentMOrchestrator:
         """
         data = script_data if isinstance(script_data, dict) else {}
         pitch = concept if isinstance(concept, dict) else {}
-        pitch_hook = (
-            str(pitch.get("proposed_merch_hook") or "").strip()
-            or str(pitch.get("merch_punchline") or "").strip()
-            or str(pitch.get("suggested_merch") or "").strip()
-            or str(pitch.get("episode_name") or pitch.get("headline") or pitch.get("title") or "").strip()
+        from app.trends.schema import clamp_hoodie_title
+
+        # Merch punchline == episode name (canonical Agent 0 rule), hoodie-clamped.
+        pitch_hook = clamp_hoodie_title(
+            str(
+                pitch.get("episode_name")
+                or pitch.get("headline")
+                or pitch.get("title")
+                or pitch.get("merch_punchline")
+                or pitch.get("proposed_merch_hook")
+                or pitch.get("suggested_merch")
+                or ""
+            ),
+            fallback="",
         )
         script_hook = str(data.get("merch_punchline_trigger") or "").strip()
         use_pitch = bool(pitch_hook) and (
@@ -172,18 +181,56 @@ class AgentMOrchestrator:
             or len(re.findall(r"[A-Za-z0-9']+", script_hook)) > 8
             or script_hook.lower() != pitch_hook.lower()
         )
-        hook = pitch_hook if use_pitch else (script_hook or pitch_hook)
+        hook = pitch_hook if use_pitch else clamp_hoodie_title(script_hook or pitch_hook, fallback=pitch_hook)
         if hook and isinstance(script_data, dict):
             script_data["merch_punchline_trigger"] = hook
         return hook
 
     def validate_concept_qa(self, concept: Dict[str, Any]) -> Tuple[bool, str]:
-        """Verify episode pitch completeness."""
-        required = ["title", "premise", "cultural_hook", "characters_involved"]
-        for field in required:
-            if field not in concept or not concept[field]:
-                return False, f"Missing required pitch field: {field}"
-        return True, "Pitch QA Passed: Complete premise and cultural hook."
+        """Verify episode pitch completeness (canonical Agent 0 card fields)."""
+        from app.trends.schema import (
+            EPISODE_NAME_MAX_CHARS,
+            EPISODE_NAME_MAX_WORDS,
+            clamp_hoodie_title,
+        )
+
+        episode_name = str(
+            concept.get("episode_name") or concept.get("headline") or concept.get("title") or ""
+        ).strip()
+        storyline = str(
+            concept.get("possible_storyline")
+            or concept.get("premise")
+            or concept.get("crash_out_angle")
+            or ""
+        ).strip()
+        comedy = str(
+            concept.get("comedy_angle")
+            or concept.get("cultural_hook")
+            or concept.get("youth_sentiment_summary")
+            or ""
+        ).strip()
+        potential = str(concept.get("episode_potential") or "").strip()
+        characters = concept.get("characters_involved") or concept.get("character_involvement")
+        if not episode_name:
+            return False, "Missing required pitch field: episode_name"
+        words = len(re.findall(r"[A-Za-z0-9']+", episode_name))
+        if words > EPISODE_NAME_MAX_WORDS or len(episode_name) > EPISODE_NAME_MAX_CHARS:
+            # Auto-heal long titles rather than blocking Approve on LLM verbosity.
+            clamped = clamp_hoodie_title(episode_name)
+            concept["episode_name"] = clamped
+            concept["headline"] = clamped
+            concept["title"] = clamped
+            concept["merch_punchline"] = clamped
+            episode_name = clamped
+        if not storyline:
+            return False, "Missing required pitch field: possible_storyline"
+        if not comedy:
+            return False, "Missing required pitch field: comedy_angle"
+        if not potential:
+            return False, "Missing required pitch field: episode_potential"
+        if not characters:
+            return False, "Missing required pitch field: character_involvement"
+        return True, "Pitch QA Passed: Complete episode pitch card."
 
     def validate_script_qa(self, script_data: Dict[str, Any]) -> Tuple[bool, str]:
         """Validate ~5 × ~10s scenes totaling ~55s, merch trigger, voice-cap, prompt budget."""
@@ -268,8 +315,9 @@ class AgentMOrchestrator:
                 for x in (sc.get("characters") or [])
                 if str(x).strip()
             }
-            # Prefer explicit characters[]; fall back to action text mentioning names/ids.
+            # characters[] is the presence SoT (silent OK). Fall back to action / prompt / speakers.
             action_l = str(sc.get("scene_action") or "").lower()
+            prompt_l = str(sc.get("vidu_prompt") or "").lower()
             for cid in valid_characters:
                 name = cid
                 try:
@@ -278,11 +326,31 @@ class AgentMOrchestrator:
                     name = str((CHARACTERS.get(cid) or {}).get("name") or cid).lower()
                 except Exception:
                     pass
-                if cid in present or cid in action_l or name in action_l or cid in speakers:
+                if (
+                    cid in present
+                    or cid in speakers
+                    or cid in action_l
+                    or name in action_l
+                    or cid in prompt_l
+                    or name in prompt_l
+                ):
                     continue
                 return False, (
                     f"Script QA Failed: Scene {sc.get('scene_id')} is missing cast member "
-                    f"'{cid}' on screen. Keep the full roster present (silent OK)."
+                    f"'{cid}' on screen. Keep the full roster in characters[] (silent OK)."
+                )
+
+        # Merch hook (or a distinctive word, including short 3-char tokens) must appear in dialogue.
+        merch_l = merch_trigger.lower()
+        dialogue_blob = " ".join(str(ln.get("text") or "") for ln in lines).lower()
+        if merch_l and merch_l not in dialogue_blob:
+            hook_tokens = [t for t in re.findall(r"[a-z0-9']+", merch_l) if len(t) >= 3]
+            # Prefer longer tokens first; still enforce short hooks like "HOA War".
+            hook_tokens.sort(key=len, reverse=True)
+            if not hook_tokens or not any(tok in dialogue_blob for tok in hook_tokens[:4]):
+                return False, (
+                    "Script QA Failed: Merch punchline / key word never spoken in dialogue. "
+                    f"Plant '{merch_trigger}' (or its key word) by S3 and land the full hook in S5."
                 )
 
         return True, (
@@ -322,7 +390,8 @@ class AgentMOrchestrator:
             from app.studio.naming import apply_confirmed_pitch_title
 
             pitch_label = str(
-                (selected_concept or {}).get("headline")
+                (selected_concept or {}).get("episode_name")
+                or (selected_concept or {}).get("headline")
                 or (selected_concept or {}).get("title")
                 or ""
             ).strip()

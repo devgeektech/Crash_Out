@@ -159,42 +159,41 @@ def _fmt_pitch(pitch: Dict[str, Any]) -> str:
     ):
         _emit(label, pitch.get(key))
 
-    # Canonical story fields Agent 1 reads (aliases collapsed when identical).
-    _emit("Headline", _pitch_first(pitch.get("headline"), pitch.get("title"), pitch.get("episode_name")))
-    _emit(
-        "Youth take",
-        _pitch_first(pitch.get("youth_sentiment_summary"), pitch.get("cultural_hook")),
-    )
-    _emit(
-        "Crash-out angle",
-        _pitch_first(pitch.get("crash_out_angle"), pitch.get("premise"), pitch.get("conflict")),
-    )
+    # Canonical Agent 0 / Agent 1 pitch-card fields.
+    episode_name = _pitch_first(pitch.get("episode_name"), pitch.get("headline"), pitch.get("title"))
+    _emit("Episode name", episode_name)
     _emit(
         "Comedy angle",
-        _pitch_first(pitch.get("comedy_angle"), pitch.get("cultural_hook"), pitch.get("youth_sentiment_summary")),
+        _pitch_first(
+            pitch.get("comedy_angle"),
+            pitch.get("youth_sentiment_summary"),
+            pitch.get("cultural_hook"),
+        ),
     )
     _emit(
         "Storyline",
         _pitch_first(
             pitch.get("possible_storyline"),
-            pitch.get("synopsis"),
-            pitch.get("premise"),
             pitch.get("crash_out_angle"),
+            pitch.get("premise"),
+            pitch.get("synopsis"),
             pitch.get("conflict"),
         ),
     )
     _emit("Character involvement", pitch.get("character_involvement"))
     _emit("Episode potential", pitch.get("episode_potential"))
-    _emit(
-        "Merch hook",
-        _pitch_first(
-            pitch.get("proposed_merch_hook"),
-            pitch.get("suggested_merch"),
-            pitch.get("merch_punchline"),
-            pitch.get("headline"),
-            pitch.get("title"),
-        ),
+    # Merch == episode name by rule; emit explicitly even when identical.
+    merch = _pitch_first(
+        pitch.get("merch_punchline"),
+        pitch.get("episode_name"),
+        pitch.get("proposed_merch_hook"),
+        pitch.get("suggested_merch"),
+        episode_name,
     )
+    if merch:
+        lines.append(f"Merch punchline: {merch}")
+        if _pitch_norm(merch):
+            seen_norms.add(_pitch_norm(merch))
     _emit("Characters involved", pitch.get("characters_involved"))
     _emit("Sources", _pitch_first(pitch.get("sources"), pitch.get("source_trends")))
     _emit("Score breakdown", pitch.get("score_breakdown"))
@@ -293,13 +292,8 @@ def _reconstruct_prompts(ep: Any, concept: Optional[Dict[str, Any]] = None) -> D
         or getattr(ep, "title", "")
         or ""
     ).strip()
-    merch_hook = str(
-        c.get("merch_punchline")
-        or c.get("proposed_merch_hook")
-        or c.get("suggested_merch")
-        or episode_name
-        or ""
-    ).strip()
+    # Merch punchline must equal episode name (Agent 0 card rule).
+    merch_hook = episode_name
     character_involvement = str(c.get("character_involvement") or "").strip()
     comedy_angle = str(
         c.get("comedy_angle") or c.get("youth_sentiment_summary") or c.get("cultural_hook") or ""
