@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 # user_key -> job dict
 _JOBS: Dict[str, Dict[str, Any]] = {}
+# user_key -> FIFO of pending {episode_id, concept, episode_name, user_id}
+_QUEUE: Dict[str, list] = {}
 
 
 def _user_key(user_id: Optional[int]) -> str:
@@ -27,6 +29,7 @@ def get_script_job(user_id: Optional[int] = None) -> Dict[str, Any]:
     key = _user_key(user_id)
     with _lock:
         job = dict(_JOBS.get(key) or {})
+        queued = len(_QUEUE.get(key) or [])
     if not job:
         return {
             "id": "",
@@ -38,9 +41,11 @@ def get_script_job(user_id: Optional[int] = None) -> Dict[str, Any]:
             "episode_title": "",
             "started_at": 0.0,
             "finished_at": 0.0,
+            "queued": queued,
         }
     status = str(job.get("status") or "idle")
     job["running"] = status == "running"
+    job["queued"] = queued
     return job
 
 
@@ -53,15 +58,35 @@ def start_script_job(
 ) -> Dict[str, Any]:
     """
     Start background script generation if none is running for this user.
-    Returns the current job snapshot (running or newly started).
+    If one is already running, queue this episode and return the active job
+    (with queued=True) so Approve Pitch can still succeed in parallel.
     """
     key = _user_key(user_id)
     with _lock:
         existing = _JOBS.get(key)
         if existing and existing.get("status") == "running":
+            q = _QUEUE.setdefault(key, [])
+            # Replace any pending entry for the same episode; otherwise append.
+            eid = str(episode_id or "")
+            q[:] = [item for item in q if str(item.get("episode_id") or "") != eid]
+            q.append(
+                {
+                    "episode_id": eid,
+                    "concept": dict(concept or {}),
+                    "episode_name": str(episode_name or "")[:120],
+                    "user_id": user_id,
+                }
+            )
             out = dict(existing)
             out["running"] = True
             out["already_running"] = True
+            out["queued"] = True
+            out["queued_count"] = len(q)
+            out["queued_episode_id"] = eid
+            out["message"] = (
+                str(existing.get("message") or "Generating Script…")
+                + f" · +{len(q)} queued"
+            )
             return out
 
         job_id = f"script_{uuid.uuid4().hex[:10]}"
@@ -70,6 +95,7 @@ def start_script_job(
             "status": "running",
             "running": True,
             "already_running": False,
+            "queued": False,
             "message": "Generating Script…",
             "error": "",
             "episode_id": str(episode_id or ""),
@@ -88,6 +114,26 @@ def start_script_job(
     )
     thread.start()
     return dict(job)
+
+
+def _start_next_queued(key: str) -> None:
+    """After a job finishes, kick the next queued Approve Pitch script (if any)."""
+    with _lock:
+        q = _QUEUE.get(key) or []
+        if not q:
+            return
+        nxt = q.pop(0)
+        if not q:
+            _QUEUE.pop(key, None)
+    try:
+        start_script_job(
+            episode_id=str(nxt.get("episode_id") or ""),
+            concept=dict(nxt.get("concept") or {}),
+            user_id=nxt.get("user_id"),
+            episode_name=str(nxt.get("episode_name") or ""),
+        )
+    except Exception:
+        logger.exception("Failed to start queued script job for %s", key)
 
 
 def ack_script_job(user_id: Optional[int] = None) -> None:
@@ -213,6 +259,7 @@ def _run_script_job(
             ratings_ready=bool((ep.script or {}).get("qa_ratings")),
         )
         logger.info("Script job %s done · ep=%s", job_id, ep.id)
+        _start_next_queued(key)
     except Exception as exc:
         logger.exception("Script job %s failed: %s", job_id, exc)
         try:
@@ -234,3 +281,4 @@ def _run_script_job(
             error=str(exc),
             finished_at=time.time(),
         )
+        _start_next_queued(key)

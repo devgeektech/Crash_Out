@@ -509,20 +509,74 @@
         toast.textContent = "Network error. Could not reach the server.";
     });
 
-    // Global helper to trigger in-app toast alerts
-    window.showInAppToast = function(message, kind = "info", duration = 4000) {
+    // Sticky script toast (Agent 1 writing…) must survive New Pitch / other UI toasts.
+    window.__stickyToasts = window.__stickyToasts || {};
+    window.__scriptToastMessage = window.__scriptToastMessage || "";
+
+    function restoreStickyScriptToast() {
         const toast = document.getElementById("toast");
         if (!toast) return;
+        const sticky =
+            (window.__stickyToasts && window.__stickyToasts.script) ||
+            (window.__scriptBusy && window.__scriptToastMessage
+                ? { message: window.__scriptToastMessage, kind: "info" }
+                : null);
+        if (!window.__scriptBusy || !sticky || !sticky.message) {
+            return false;
+        }
+        window.clearTimeout(window.__toastTimer);
+        toast.hidden = false;
+        toast.className = `toast toast-${sticky.kind || "info"} show`;
+        toast.textContent = sticky.message;
+        return true;
+    }
+
+    // Global helper to trigger in-app toast alerts
+    window.showInAppToast = function(message, kind = "info", duration = 4000, opts) {
+        const toast = document.getElementById("toast");
+        if (!toast) return;
+        const options = opts || {};
+        const stickyKey = options.stickyKey || "";
+        const text = String(message || "");
+
+        if (stickyKey) {
+            window.__stickyToasts = window.__stickyToasts || {};
+            window.__stickyToasts[stickyKey] = { message: text, kind: kind || "info" };
+            if (stickyKey === "script") {
+                window.__scriptToastMessage = text;
+            }
+        }
+
+        // While Agent 1 is writing, keep that corner message as the sticky baseline.
+        // Other sticky toasts (e.g. Regenerating pitch…) must not wipe it — modal shows regen state.
+        if (
+            window.__scriptBusy &&
+            stickyKey !== "script" &&
+            duration === 0 &&
+            window.__scriptToastMessage
+        ) {
+            return;
+        }
+
         window.clearTimeout(window.__toastTimer);
         toast.hidden = false;
         toast.className = `toast toast-${kind} show`;
-        toast.textContent = message;
+        toast.textContent = text;
+
         if (duration > 0) {
             window.__toastTimer = window.setTimeout(() => {
+                if (restoreStickyScriptToast()) return;
                 toast.classList.remove("show");
                 toast.hidden = true;
             }, duration);
         }
+    };
+
+    window.clearStickyToast = function(stickyKey) {
+        const key = String(stickyKey || "");
+        if (!key) return;
+        if (window.__stickyToasts) delete window.__stickyToasts[key];
+        if (key === "script") window.__scriptToastMessage = "";
     };
 
     // Opening a signal remounts #research-root — keep window + list scroll put.
@@ -648,7 +702,8 @@
         if (!sid) return;
         openAppConfirm({
             title: "Generate a new pitch?",
-            message: "The current script will be discarded.",
+            message:
+                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Work History.",
             confirmLabel: "New Pitch",
             kind: "warn",
             action: {
@@ -755,6 +810,24 @@
         if (window.htmx) window.htmx.process(host);
     }
 
+    window.navigateResearchPitchModal = async function(signalId, episodeId) {
+        const sid = String(signalId || "").trim();
+        const eid = String(episodeId || "").trim();
+        if (!sid || !eid) return;
+        try {
+            await mountPitchModalHtml(
+                "/ui/agent0/pitch-modal?signal_id=" +
+                    encodeURIComponent(sid) +
+                    "&episode_id=" +
+                    encodeURIComponent(eid)
+            );
+        } catch (_err) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Could not load that pitch", "error", 3000);
+            }
+        }
+    };
+
     window.openResearchPitchModal = async function(signalId) {
         const sid = String(signalId || "").trim();
         if (!sid) {
@@ -853,7 +926,7 @@
                 }
             }
             if (window.showInAppToast) {
-                window.showInAppToast("Generating Script…", "info", 0);
+                window.showInAppToast("Generating Script…", "info", 0, { stickyKey: "script" });
             }
         }
     });
@@ -869,9 +942,12 @@
         window.closeResearchPitchModal && window.closeResearchPitchModal();
         if (!evt.detail?.successful) {
             window.__scriptBusy = false;
+            if (window.clearStickyToast) window.clearStickyToast("script");
             if (window.showInAppToast) {
                 window.showInAppToast("Script generation failed", "error", 4000);
             }
+        } else if (window.__scriptBusy) {
+            restoreStickyScriptToast();
         }
     });
 
@@ -902,7 +978,10 @@
             }
         }
         if (window.showInAppToast && detail.toast) {
-            window.showInAppToast(detail.toast, detail.toast_kind || "success", 3000);
+            // Brief pitch toast, then restore Agent 1 sticky message if still writing.
+            window.showInAppToast(detail.toast, detail.toast_kind || "success", 2500);
+        } else if (window.__scriptBusy) {
+            restoreStickyScriptToast();
         }
     });
 
@@ -1174,6 +1253,7 @@
             const status = String(job?.status || "");
             const epId = String(job?.episode_id || "");
             window.__scriptBusy = false;
+            if (window.clearStickyToast) window.clearStickyToast("script");
             syncTopBusyBar();
             if (status === "error") {
                 if (window.showInAppToast) {
@@ -1210,12 +1290,12 @@
     window.startScriptGenerationPolling = function(detail) {
         window.__scriptBusy = true;
         syncTopBusyBar();
-        if (detail && window.showInAppToast) {
-            window.showInAppToast(
-                detail.message || "Generating Script…",
-                "info",
-                0
-            );
+        const msg =
+            (detail && detail.message) ||
+            window.__scriptToastMessage ||
+            "Generating Script…";
+        if (window.showInAppToast) {
+            window.showInAppToast(msg, "info", 0, { stickyKey: "script" });
         }
         if (window.__scriptPollTimer) {
             window.clearInterval(window.__scriptPollTimer);
@@ -1226,6 +1306,13 @@
                 if (job.running) {
                     window.__scriptBusy = true;
                     syncTopBusyBar();
+                    // Keep / refresh sticky corner text (survives New Pitch toasts).
+                    const liveMsg = String(job.message || "").trim();
+                    if (liveMsg && liveMsg !== window.__scriptToastMessage) {
+                        window.showInAppToast(liveMsg, "info", 0, { stickyKey: "script" });
+                    } else {
+                        restoreStickyScriptToast();
+                    }
                     return;
                 }
                 if (job.status === "done" || job.status === "error") {

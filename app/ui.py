@@ -1442,17 +1442,30 @@ def _show_new_pitch_for_selection(
     selected_ids: list,
     user_id: Optional[int] = None,
 ) -> bool:
-    """Research detail: New Pitch beside View Pitch when script is pending approval."""
+    """
+    Research detail buttons:
+      - Create Pitch → first pitch for a topic (no cache yet)
+      - View Pitch only → pitch exists but none approved yet
+      - New Pitch + View Pitch → ≥1 approved pitch for this topic
+        (stays visible even if a newer unapproved New Pitch draft exists)
+    """
     if _pitch_btn_mode_for_selection(selected_ids, user_id=user_id) != "view":
         return False
     sid = str((selected_ids or [None])[0] or "").strip()
     if not sid:
         return False
-    return _script_pending_script_approval(_episode_for_pitch_signal(sid, user_id=user_id))
+    return any(
+        _episode_pitch_approved(ep)
+        for ep in _episodes_for_pitch_signal(sid, user_id=user_id)
+    )
 
 
 def _reset_episode_for_new_pitch(ep: Episode) -> None:
-    """Drop pending script and roll Gate 1 back so a fresh pitch can be approved again."""
+    """Drop pending script and roll Gate 1 back so a fresh pitch can be approved again.
+
+    Only used for unapproved draft shells. Approved episodes are never reset —
+    New Pitch spawns a new episode instead.
+    """
     ep.script = None
     ep.current_gateway = 1
     ep.status = "WAITING_GATEWAY_1"
@@ -1482,17 +1495,46 @@ def _signal_ids_for_episode(ep: Optional[Episode]) -> list[str]:
     return out
 
 
-def _episode_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) -> Optional[Episode]:
-    """Episode that owns a research pitch for this signal (not merely the active shell)."""
+def _episodes_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) -> list:
+    """All episodes linked to this research signal (newest first)."""
     sid = str(signal_id or "").strip()
     if not sid:
-        return None
+        return []
+    out = []
     for ep in state_manager.list_episodes_sorted(user_id=user_id):
         if user_id is not None and ep.user_id is not None and ep.user_id != user_id:
             continue
         if sid in _signal_ids_for_episode(ep):
-            return ep
-    return None
+            out.append(ep)
+    return out
+
+
+def _approved_episodes_for_pitch_signal(
+    signal_id: str, user_id: Optional[int] = None
+) -> list:
+    """Approved (Gate 1+) episodes for this signal — View Pitch carousel source."""
+    sid = str(signal_id or "").strip()
+    if not sid:
+        return []
+    out = []
+    for ep in _episodes_for_pitch_signal(sid, user_id=user_id):
+        if not _episode_pitch_approved(ep):
+            continue
+        # Require the active/selected pitch to carry this exact signal id
+        # (avoid loose matches from stale available_concepts).
+        pitch = _pitch_from_episode(ep) or {}
+        pitch_sid = str(
+            pitch.get("source_signal_id") or pitch.get("signal_id") or ""
+        ).strip()
+        if pitch_sid == sid:
+            out.append(ep)
+    return out
+
+
+def _episode_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) -> Optional[Episode]:
+    """Latest episode that owns a research pitch for this signal (newest first)."""
+    owned = _episodes_for_pitch_signal(signal_id, user_id=user_id)
+    return owned[0] if owned else None
 
 
 def _work_history_cards(cards: list) -> list:
@@ -1620,7 +1662,7 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
     pitch_ep = (
         _episode_for_pitch_signal(selected_sid, user_id=user_id) if selected_sid and mode == "view" else None
     )
-    ctx["show_new_pitch"] = bool(pitch_ep and _script_pending_script_approval(pitch_ep))
+    ctx["show_new_pitch"] = _show_new_pitch_for_selection(display_selected, user_id=user_id)
     ctx["pitch_episode_id"] = getattr(pitch_ep, "id", "") if pitch_ep else ""
     return ctx
 
@@ -3130,19 +3172,60 @@ def ui_agent0_create_pitches(request: Request):
     return response
 
 
+def _pitch_from_episode(ep: Optional[Episode]) -> Optional[Dict[str, Any]]:
+    if not ep:
+        return None
+    if ep.selected_concept and not is_empty_concept(ep.selected_concept):
+        return dict(ep.selected_concept)
+    if ep.available_concepts:
+        return dict((ep.available_concepts or [None])[0] or {})
+    return None
+
+
+def _pitch_modal_nav(
+    *,
+    signal_id: str,
+    ep: Optional[Episode],
+    user_id: Optional[int],
+    is_approved: bool,
+) -> Dict[str, Any]:
+    """Prev/next among approved pitches for this signal (arrows when count >= 2)."""
+    sid = str(signal_id or "").strip()
+    approved = _approved_episodes_for_pitch_signal(sid, user_id=user_id) if sid else []
+    total = len(approved)
+    nav: Dict[str, Any] = {
+        "show_arrows": bool(sid and is_approved and total >= 2),
+        "index": 0,
+        "total": total,
+        "prev_episode_id": "",
+        "next_episode_id": "",
+    }
+    if not nav["show_arrows"] or not ep:
+        return nav
+    ids = [str(x.id) for x in approved]
+    try:
+        idx = ids.index(str(ep.id))
+    except ValueError:
+        nav["show_arrows"] = False
+        return nav
+    nav["index"] = idx
+    nav["prev_episode_id"] = ids[(idx - 1) % total]
+    nav["next_episode_id"] = ids[(idx + 1) % total]
+    return nav
+
+
 def _pitch_modal_response(
     request: Request,
     *,
     pitch: Dict[str, Any],
     signal_id: str = "",
     ep: Optional[Episode] = None,
+    user_id: Optional[int] = None,
 ) -> HTMLResponse:
-    is_approved = bool(
-        ep
-        and (
-            int(ep.current_gateway or 1) >= 2
-            or str(ep.status or "").upper() not in {"", "DRAFT", "WAITING_GATEWAY_1"}
-        )
+    sid = signal_id or str((pitch or {}).get("source_signal_id") or "")
+    is_approved = bool(ep and _episode_pitch_approved(ep))
+    nav = _pitch_modal_nav(
+        signal_id=sid, ep=ep, user_id=user_id, is_approved=is_approved
     )
     return templates.TemplateResponse(
         request,
@@ -3150,39 +3233,65 @@ def _pitch_modal_response(
         {
             "request": request,
             "pitch": pitch,
-            "signal_id": signal_id or str((pitch or {}).get("source_signal_id") or ""),
+            "signal_id": sid,
             "episode_id": getattr(ep, "id", "") if ep else "",
             "is_approved": is_approved,
             "ep": ep,
+            "pitch_nav": nav,
         },
     )
 
 
 @router.get("/ui/agent0/pitch-modal", response_class=HTMLResponse)
-def ui_agent0_pitch_modal(request: Request, signal_id: str = ""):
+def ui_agent0_pitch_modal(
+    request: Request,
+    signal_id: str = "",
+    episode_id: str = "",
+):
     """Popup pitch detail card for the selected All-signals topic."""
     from app.auth.middleware import current_user_id
     from app.trends.research_ui import get_pitch_for_signal, get_selected_signal_ids
 
     user_id = current_user_id(request)
     sid = str(signal_id or "").strip()
+    eid = str(episode_id or "").strip()
     if not sid:
         selected = get_selected_signal_ids(request.session, user_id=user_id)
         sid = selected[0] if selected else ""
+
+    # Explicit episode (carousel / Work history) wins when it belongs to this signal.
+    if eid:
+        ep = state_manager.episodes.get(eid)
+        if not ep or (user_id is not None and ep.user_id != user_id):
+            raise HTTPException(status_code=404, detail="Episode not found")
+        if sid and sid not in _signal_ids_for_episode(ep):
+            # Still allow episode pitch when opened without/wrong signal.
+            sid = sid or next(iter(_signal_ids_for_episode(ep)), "")
+        pitch = _pitch_from_episode(ep)
+        if not pitch:
+            return HTMLResponse(
+                '<div class="research-pitch-modal-empty muted">No pitch on this episode yet.</div>'
+            )
+        return _pitch_modal_response(
+            request, pitch=pitch, signal_id=sid, ep=ep, user_id=user_id
+        )
+
     pitch = get_pitch_for_signal(sid, user_id=user_id) if sid else None
-    # Approve state follows the episode that owns this signal — not an unrelated active shell.
     ep = _episode_for_pitch_signal(sid, user_id=user_id)
     if pitch and not ep:
-        # Orphan cache after episode delete — drop so CTA returns to Create Pitch.
         from app.trends.research_ui import clear_pitch_for_signal
 
         clear_pitch_for_signal(sid, user_id=user_id)
         pitch = None
+    if not pitch and ep:
+        pitch = _pitch_from_episode(ep)
     if not pitch:
         return HTMLResponse(
             '<div class="research-pitch-modal-empty muted">No pitch for this selection yet. Click Create Pitch.</div>'
         )
-    return _pitch_modal_response(request, pitch=pitch, signal_id=sid, ep=ep)
+    return _pitch_modal_response(
+        request, pitch=pitch, signal_id=sid, ep=ep, user_id=user_id
+    )
 
 
 @router.get("/ui/episodes/{episode_id}/pitch-modal", response_class=HTMLResponse)
@@ -3193,11 +3302,7 @@ def ui_episode_pitch_modal(request: Request, episode_id: str):
     ep = state_manager.episodes.get(episode_id)
     if not ep or (user_id is not None and ep.user_id != user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
-    pitch = None
-    if ep.selected_concept and not is_empty_concept(ep.selected_concept):
-        pitch = dict(ep.selected_concept)
-    elif ep.available_concepts:
-        pitch = dict(ep.available_concepts[0] or {})
+    pitch = _pitch_from_episode(ep)
     if not pitch:
         return HTMLResponse(
             '<div class="research-pitch-modal-empty muted">No pitch on this episode yet.</div>'
@@ -3207,7 +3312,47 @@ def ui_episode_pitch_modal(request: Request, episode_id: str):
         pitch=pitch,
         signal_id=str(pitch.get("source_signal_id") or ""),
         ep=ep,
+        user_id=user_id,
     )
+
+
+def _spawn_episode_for_new_pitch(
+    *,
+    concept: Dict[str, Any],
+    signal_id: str,
+    user_id: Optional[int],
+    episode_name: str,
+) -> Episode:
+    """Create a fresh draft episode for New Pitch — prior approved episodes stay intact."""
+    from app.studio.generation import next_episode_number
+    from app.studio.naming import make_studio_episode_name
+
+    item = add_manual_catalog_video(
+        title=episode_name or "Selected Trend Pitch",
+        subtitle=f"Agent 0 New Pitch · signal {signal_id}",
+        merch=episode_name or "Capitalism broke my dad",
+        user_id=user_id,
+    )
+    target_num = next_episode_number()
+    ep = state_manager.create_episode(
+        title=make_studio_episode_name(serial_number=target_num),
+        engine="vidu",
+        catalog_id=str(item["id"]),
+        script_key=str(item.get("script_key") or item["id"]),
+        episode_number=target_num,
+        user_id=user_id,
+    )
+    ep.available_concepts = [concept]
+    ep.selected_concept = concept
+    if episode_name:
+        ep.title = episode_name[:120]
+        ep.merch_punchline = episode_name
+    set_production_status(ep, "draft")
+    ep.current_gateway = 1
+    ep.status = "WAITING_GATEWAY_1"
+    state_manager.save()
+    state_manager.set_active(ep.id)
+    return ep
 
 
 def _apply_regenerated_pitch(
@@ -3219,7 +3364,11 @@ def _apply_regenerated_pitch(
     mode: str,
     guidance: str,
 ) -> Episode:
-    """Persist regenerated/improved pitch onto signal cache + active episode."""
+    """Persist regenerated/improved pitch onto signal cache + episode.
+
+    If the current episode already passed Approve Pitch (or has a script/video),
+    spawn a NEW episode so the previous script/video are never wiped.
+    """
     from app.trends.research_ui import set_pitch_for_signal
 
     episode_name = str(
@@ -3237,38 +3386,52 @@ def _apply_regenerated_pitch(
     if not ep:
         ep = _ensure_episode(user_id=user_id)
 
-    gw = int(getattr(ep, "current_gateway", 1) or 1)
-    status = str(getattr(ep, "status", "") or "").upper()
-    script_locked = (
-        gw >= 3
-        or status in {"SCRIPT_APPROVED", "WAITING_GATEWAY_3", "COMPLETED"}
-        or str(getattr(ep, "production_status", "") or "").lower()
-        in {"generating", "review", "published"}
-    )
-    if script_locked:
-        raise HTTPException(
-            status_code=400,
-            detail="Script already approved — regenerate is locked.",
+    # Prefer the signal-owned episode when deciding whether to spawn.
+    owned = _episode_for_pitch_signal(signal_id, user_id=user_id) if signal_id else None
+    decision_ep = owned or ep
+    spawn_new = bool(
+        decision_ep
+        and (
+            _episode_pitch_approved(decision_ep)
+            or getattr(decision_ep, "script", None)
+            or int(getattr(decision_ep, "current_gateway", 1) or 1) >= 2
         )
-    # Pitch approved / script pending Gate 2: New Pitch rolls episode back to Gate 1.
-    if gw >= 2 or getattr(ep, "script", None):
-        _reset_episode_for_new_pitch(ep)
+    )
 
-    ep.available_concepts = [concept]
-    ep.selected_concept = concept
-    if episode_name:
-        ep.title = episode_name[:120]
-        ep.merch_punchline = episode_name
-    set_production_status(ep, "draft")
-    state_manager.save()
-    state_manager.set_active(ep.id)
+    if spawn_new:
+        ep = _spawn_episode_for_new_pitch(
+            concept=concept,
+            signal_id=signal_id,
+            user_id=user_id,
+            episode_name=episode_name,
+        )
+        note = (
+            "New Pitch — new episode created (prior approved pitch preserved)"
+            if mode == "fresh"
+            else "Improved pitch on new episode (prior approved pitch preserved)"
+        )
+    else:
+        # Unapproved draft shell: update in place (HITL regenerate before Approve).
+        ep.available_concepts = [concept]
+        ep.selected_concept = concept
+        if episode_name:
+            ep.title = episode_name[:120]
+            ep.merch_punchline = episode_name
+        set_production_status(ep, "draft")
+        state_manager.save()
+        state_manager.set_active(ep.id)
+        note = (
+            "Regenerated pitch from scratch"
+            if mode == "fresh"
+            else "Improved pitch with HITL notes"
+        )
+
     try:
         from app.studio.episode_text_archive import write_episode_archive
 
         write_episode_archive(ep, concept=concept, script=getattr(ep, "script", None))
     except Exception:
         pass
-    note = "Regenerated pitch from scratch" if mode == "fresh" else "Improved pitch with HITL notes"
     if guidance:
         note = f"{note}: {guidance[:160]}"
     orchestrator.log(ep.id, note)
@@ -3343,22 +3506,8 @@ def ui_agent0_regenerate_pitch(
             ep = owned
             state_manager.set_active(ep.id)
 
-    try:
-        from app.studio.script_job import get_script_job
-
-        running = get_script_job(user_id=user_id)
-        if running.get("running"):
-            response = HTMLResponse(content="")
-            response.headers["HX-Trigger"] = json.dumps(
-                {
-                    "researchPitchError": {
-                        "message": "Script is still generating — wait, then try New Pitch.",
-                    }
-                }
-            )
-            return response
-    except Exception:
-        pass
+    # New Pitch may run while Agent 1 is still writing a script for a prior
+    # approved episode — that job is per-user background work and must not block pitch HITL.
 
     try:
         result = create_pitches_from_signal_ids(
@@ -3392,14 +3541,23 @@ def ui_agent0_regenerate_pitch(
         mode=hitl_mode,
         guidance=notes,
     )
-    toast = "Pitch regenerated" if hitl_mode == "fresh" else "Pitch improved"
-    response = _pitch_modal_response(request, pitch=concept, signal_id=sid, ep=ep)
+    approved_siblings = _approved_episodes_for_pitch_signal(sid, user_id=user_id)
+    toast = (
+        "New pitch ready — previous episode kept in Work History"
+        if hitl_mode == "fresh"
+        and not _episode_pitch_approved(ep)
+        and bool(approved_siblings)
+        else ("Pitch regenerated" if hitl_mode == "fresh" else "Pitch improved")
+    )
+    response = _pitch_modal_response(
+        request, pitch=concept, signal_id=sid, ep=ep, user_id=user_id
+    )
     response.headers["HX-Trigger"] = json.dumps(
         {
             "researchPitchReady": {
                 "signal_id": sid,
                 "pitch_btn_mode": "view",
-                "show_new_pitch": False,
+                "show_new_pitch": _show_new_pitch_for_selection([sid], user_id=user_id),
                 "pitch_episode_id": ep.id,
                 "toast": toast,
                 "toast_kind": "success",
@@ -3429,37 +3587,23 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         selected = get_selected_signal_ids(request.session, user_id=user_id)
         sid = selected[0] if selected else ""
     pitch = get_pitch_for_signal(sid, user_id=user_id) if sid else None
-    ep = state_manager.get_active_episode(user_id=user_id)
+    # Prefer the latest episode for this signal (New Pitch draft), not an unrelated active shell.
+    ep = _episode_for_pitch_signal(sid, user_id=user_id) if sid else None
+    if not ep:
+        ep = state_manager.get_active_episode(user_id=user_id)
     if not ep:
         ep = _ensure_episode(user_id=user_id)
+    if ep:
+        state_manager.set_active(ep.id)
     if not pitch and ep and (ep.available_concepts or []):
         pitch = dict((ep.available_concepts or [None])[0] or {})
     if not pitch or is_empty_concept(pitch):
         return _render_agent0_workspace(request, stage=0, error="No pitch to approve for this selection.")
 
-    running = get_script_job(user_id=user_id)
-    if running.get("running"):
-        remember_research_prefs(request.session, view="history")
-        response = _render_agent0_workspace(
-            request,
-            stage=0,
-            toast=running.get("message") or "Script already generating…",
-            toast_kind="info",
-        )
-        response.headers["HX-Trigger"] = json.dumps(
-            {
-                "scriptGenerationStarted": {
-                    "id": running.get("id") or "",
-                    "already_running": True,
-                    "episode_id": running.get("episode_id") or ep.id,
-                    "message": running.get("message") or "Generating Script…",
-                }
-            }
-        )
-        return response
-
     ep.available_concepts = [pitch]
     ep.selected_concept = pitch
+    if sid:
+        pitch["source_signal_id"] = sid
     episode_name = str(
         pitch.get("episode_name") or pitch.get("headline") or pitch.get("title") or ""
     ).strip()
@@ -3478,6 +3622,7 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         ep.script_key = pitch.get("script_key") or ep.script_key or "hoa_violation"
         set_production_status(ep, "scripting")
         state_manager.save()
+        # Starts now, or queues behind an in-flight Agent 1 job (New Pitch in parallel).
         job = start_script_job(
             episode_id=ep.id,
             concept=dict(pitch),
@@ -3488,14 +3633,21 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         logger.exception("Approve pitch → script job start failed: %s", exc)
         return _render_agent0_workspace(request, stage=0, error=str(exc))
 
-    # Leave Today's research mode; script finishes in background.
+    # Work History lists this episode; script continues in background.
     remember_research_prefs(request.session, view="history")
     _remember_studio_ui(ep, 0, persist=False)
     state_manager.save()
+    if job.get("queued"):
+        msg = (
+            f"Pitch approved · queued behind current script"
+            f" ({job.get('message') or 'Generating Script…'})"
+        )
+    else:
+        msg = job.get("message") or f"Agent 1 writing script for {episode_name or ep.title}"
     response = _render_agent0_workspace(
         request,
         stage=0,
-        toast=job.get("message") or "Generating Script…",
+        toast=msg,
         toast_kind="info",
     )
     response.headers["HX-Trigger"] = json.dumps(
@@ -3503,8 +3655,9 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
             "scriptGenerationStarted": {
                 "id": job.get("id") or "",
                 "already_running": bool(job.get("already_running")),
-                "episode_id": ep.id,
-                "message": job.get("message") or "Generating Script…",
+                "queued": bool(job.get("queued")),
+                "episode_id": job.get("episode_id") or ep.id,
+                "message": msg,
             }
         }
     )

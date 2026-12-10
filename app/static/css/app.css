@@ -4899,6 +4899,46 @@ body.pitch-modal-open #workspace {
 
 .research-pitch-modal-head-copy {
     min-width: 0;
+    flex: 1;
+}
+
+.research-pitch-modal-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.research-pitch-modal-nav-btn {
+    appearance: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.research-pitch-modal-nav-btn:hover {
+    background: var(--brand-soft);
+    border-color: rgba(255, 45, 138, 0.35);
+}
+
+.research-pitch-modal-nav-label {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--muted);
+    min-width: 2.5rem;
+    text-align: center;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    user-select: none;
 }
 
 .research-pitch-modal-kicker {
@@ -5097,6 +5137,15 @@ body.pitch-modal-open #workspace {
     min-height: 2.35rem;
     border-radius: 10px;
     font-weight: 600;
+}
+
+.rpm-approved-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    width: 100%;
 }
 
 .research-pitch-modal-actions {

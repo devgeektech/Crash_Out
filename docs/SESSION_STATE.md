@@ -7,6 +7,34 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — Fix New Pitch button + parallel approve queue
+
+**Completed**
+- New Pitch shows whenever the topic has **≥1 approved** episode (not only when the latest shell is approved), so it no longer disappears after New Pitch creates a draft.
+- Approve Pitch always records Work History even if Agent 1 is already busy; extra scripts are **queued** and start when the current job finishes.
+- Sticky Agent 1 corner toast + New Pitch in parallel kept.
+
+Files: `app/ui.py`, `app/studio/script_job.py`, `app/templates/partials/stages/stage_0_research.html`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Sticky Agent 1 toast + New Pitch in parallel
+
+**Completed**
+- Corner toast “Agent 1 writing script for …” is sticky (`stickyKey: script`) until the job finishes; New Pitch / pitch-ready toasts no longer wipe it permanently (brief flash then restore).
+- Removed the regenerate/New Pitch block that refused work while a script job was running — pitch HITL can proceed in parallel with background Agent 1.
+
+Files: `app/static/js/ui.js`, `app/ui.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-10 — Multi-pitch history + New Pitch UX
+
+**Completed**
+- New Pitch shows once the latest episode for a signal is pitch-approved (including after script/video); hidden again while a fresh unapproved New Pitch draft is latest.
+- New Pitch after a prior approval **spawns a new episode** instead of wiping `ep.script` / videos; prior episodes stay in Work History.
+- Removed the “script approved — regenerate locked” hard block for New Pitch.
+- View Pitch modal: left/right arrows when ≥2 approved pitches share a `source_signal_id`; **View** opens that episode’s current Studio stage.
+- Confirm copy updated; approve-pitch binds to the signal’s latest episode.
+
+Files: `app/ui.py`, `app/templates/partials/research_pitch_modal.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `docs/SESSION_STATE.md`
+
 ### 2026-12-10 — View Pitch: body-mounted modal + blur overlay
 
 **Completed**

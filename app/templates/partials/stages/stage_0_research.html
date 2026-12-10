@@ -344,7 +344,7 @@
                     data-selected-signal-id="{{ R.selected_signal_id or '' }}"
                     data-episode-id="{{ R.pitch_episode_id or '' }}"
                     {% if not (pitch_mode == 'view' and show_new_pitch) %}hidden{% endif %}
-                    title="Discard the pending script and regenerate a fresh pitch"
+                    title="Create another pitch for this topic (prior approved episodes stay in Work History)"
                     onclick="window.requestResearchNewPitch && window.requestResearchNewPitch(this.dataset.selectedSignalId || '', this.dataset.episodeId || '')"
                 >New Pitch</button>
                 <button
