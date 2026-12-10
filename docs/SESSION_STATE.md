@@ -7,6 +7,15 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — Stronger mid-storyline pitch fidelity (no Vidu structure/length change)
+
+**Completed**
+- Agent 1 EVAL #5 + APPLY WHILE WRITING now require S2–S4 spoken mid-STORYLINE nouns (kiosk/machine upgrade, voucher/chaos, non-entrant / refuse-prize payoff) by **swapping filler inside existing 3×7–10-word lines**.
+- User prompt rules reinforce the same; explicitly forbid adding lines or changing Vidu section order/char cap.
+- Vidu builder untouched: still fixed Style→Refs→Cast behavior→Lock→Dialogue→Camera→SFX ≤2000.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
 ### 2026-12-10 — Fixed Vidu prompt structure (always ≤2000, no omit ladder)
 
 **Completed**

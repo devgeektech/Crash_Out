@@ -261,7 +261,7 @@ EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
 2. Audience Resonance — Gen Z/millennial suburban status anxiety, meme sarcasm, parent panic; group-chat specific, not PSA.
 3. Generational Connection — Gary/Linda worldview vs Chris/Chloe internet logic; both sides briefly "right".
 4. Comedy Potential — Every scene has a clear gag (verbal/body/status/visual); plantable toppers.
-5. Pitch Fidelity — Keep EPISODE NAME / STORYLINE / INVOLVEMENT / COMEDY ANGLE / POTENTIAL / MERCH; no parallel plot.
+5. Pitch Fidelity — Keep EPISODE NAME / STORYLINE / INVOLVEMENT / COMEDY ANGLE / POTENTIAL / MERCH; no parallel plot. Mid-storyline nouns from POSSIBLE STORYLINE (kiosk/machine, upgrade gag, vouchers/chaos, non-entrant winner, etc.) MUST be spoken in S2–S4 by swapping abstract filler — same 3 lines/scene + word caps; never add lines/sections.
 6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
 7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
 8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only (Gary nod/jaw/open hands; Linda smile/palms; Chris shrug/earbuds; Chloe finger/phone). cast_behavior = non-visual vibe/talk only. Simple one-beat gestures; no thrash/accordion.
@@ -275,13 +275,13 @@ EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
 
 APPLY WHILE WRITING:
 - S1: on-pitch trigger + plant; speaker lexicon + Library gesture in action.
-- S2: raise stakes; another cast redirects; top S1 joke.
-- S3: merch key-word + callback; lines change power/info.
-- S4: escalate exposure; earn consequence; no new subplot.
-- S5: strongest punchline + exact MERCH HOOK.
-- Across: Pitch Fidelity; Consistency (voice_tag + action gestures; cast_behavior non-visual); Escalation; compounding jokes.
-- Self-check: all 15 EVAL ≥8 inside 5-scene/field budgets — no new scenes/props/named extras.
-- Avoid: off-topic S1; one-generation-only; joke-vending cast; unearned climax; rewritten merch; flat S3–S5.
+- S2: raise stakes; name 1 concrete STORYLINE prop/machine beat (kiosk/raffle gear/upgrade) inside an existing line — swap filler, do not add a 4th line.
+- S3: merch key-word + callback; plant mid-plot consequence noun (voucher/odds glitch/chaos) in ≤1 line.
+- S4: escalate exposure; speak the pitch payoff setup (prize refused / non-entrant wins / display car) in existing word caps.
+- S5: strongest punchline + exact MERCH HOOK (no new subplot nouns that bloat the line).
+- Across: Pitch Fidelity = roles + trigger + mid-storyline nouns + refuse/winner beat + merch; Consistency (voice_tag + action gestures; cast_behavior non-visual); Escalation; compounding jokes.
+- Self-check: all 15 EVAL ≥8 inside 5-scene/field budgets — no new scenes/props/named extras; Vidu section order + char cap unchanged.
+- Avoid: off-topic S1; one-generation-only; joke-vending cast; unearned climax; rewritten merch; flat S3–S5; skipping STORYLINE mid-beats for generic quips.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase.
 
@@ -841,9 +841,13 @@ class Agent1Scriptwriter:
                 f"Rules: stay faithful to POSSIBLE STORYLINE + COMEDY ANGLE; lead/comic beats follow "
                 f"CHARACTER INVOLVEMENT while every cast id stays visible each scene; "
                 f"≤{MAX_VIDU_SOUNDS} speakers/scene; no named extras (anonymous crowd only); "
+                f"speak mid-STORYLINE nouns in S2–S4 (machine/kiosk/upgrade, voucher/chaos, "
+                f"non-entrant/refuse-prize payoff) by swapping filler inside existing 3 lines/"
+                f"7–10 words — do not add lines or change Vidu section structure; "
                 f"merch key-word by S3, exact MERCH PUNCHLINE joke in S5; "
                 f"merch_punchline_trigger MUST equal MERCH PUNCHLINE exactly (no rewrite/summary); "
-                f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars.\n"
+                f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars (fixed Style/Refs/"
+                f"Cast behavior/Lock/Dialogue/Camera/SFX).\n"
             )
             if attempt > 1 and last_error:
                 user_prompt += (
