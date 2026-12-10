@@ -1433,12 +1433,14 @@ _BOARD_CACHE: Dict[str, Any] = {
     "viral_cards": None,
     "board": None,
     "items": None,
-    "day": "",
+    "day": "",  # feed run_date (may lag calendar day when falling back)
     "built_at": 0.0,
     "refreshing": False,
+    "refresh_started_at": 0.0,
 }
 _BOARD_CACHE_TTL_SEC = 300.0
 _BOARD_CACHE_STALE_SEC = 1800.0  # serve stale up to 30m while rebuilding
+_BOARD_CACHE_REFRESH_MAX_SEC = 120.0  # recover if a warmer thread stalls
 
 
 def clear_raw_feed_cache() -> None:
@@ -1453,6 +1455,8 @@ def clear_raw_feed_cache() -> None:
     _BOARD_CACHE["items"] = None
     _BOARD_CACHE["day"] = ""
     _BOARD_CACHE["built_at"] = 0.0
+    _BOARD_CACHE["refreshing"] = False
+    _BOARD_CACHE["refresh_started_at"] = 0.0
 
 
 def _cached_raw_bundle(run_date: Optional[str] = None) -> Dict[str, Any]:
@@ -1492,18 +1496,28 @@ def board_cache_ready(run_date: Optional[str] = None) -> bool:
 
 
 def _refresh_board_cache_background(run_date: Optional[str] = None) -> None:
+    now = time.time()
     if _BOARD_CACHE.get("refreshing"):
-        return
+        started = float(_BOARD_CACHE.get("refresh_started_at") or 0.0)
+        # If a warmer is still within the budget, leave it alone.
+        if started and (now - started) < _BOARD_CACHE_REFRESH_MAX_SEC:
+            return
+        logger.warning(
+            "Trend Research board warmer lock stale (%.0fs); restarting",
+            (now - started) if started else -1,
+        )
     _BOARD_CACHE["refreshing"] = True
+    _BOARD_CACHE["refresh_started_at"] = now
     day = (run_date or today_run_date()).strip()
 
     def _run() -> None:
         try:
             _cached_board_base(day, force=True)
         except Exception:
-            pass
+            logger.exception("Trend Research board warmer failed for %s", day)
         finally:
             _BOARD_CACHE["refreshing"] = False
+            _BOARD_CACHE["refresh_started_at"] = 0.0
 
     try:
         import threading
@@ -1511,21 +1525,26 @@ def _refresh_board_cache_background(run_date: Optional[str] = None) -> None:
         threading.Thread(target=_run, daemon=True, name="research-board-refresh").start()
     except Exception:
         _BOARD_CACHE["refreshing"] = False
+        _BOARD_CACHE["refresh_started_at"] = 0.0
 
 
 def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -> Dict[str, Any]:
     """Selection-neutral presence board (topics → scored cards → top viral)."""
-    day = (run_date or today_run_date()).strip()
+    # Cache key MUST stay the requested calendar day. load_raw_items may fall back
+    # to an older scrape; rewriting the key to that feed date made board_cache_ready()
+    # forever False on a new day → Trend Research deferred HTMX poll never stopped.
+    requested_day = (run_date or today_run_date()).strip()
     now = time.time()
     age = now - float(_BOARD_CACHE.get("built_at") or 0)
     have_board = (
-        _BOARD_CACHE.get("key") == day
+        _BOARD_CACHE.get("key") == requested_day
         and _BOARD_CACHE.get("cards") is not None
         and _BOARD_CACHE.get("viral_cards") is not None
     )
     if have_board and not force and age < _BOARD_CACHE_TTL_SEC:
+        feed_day = str(_BOARD_CACHE.get("day") or requested_day)
         return {
-            "day": day,
+            "day": feed_day,
             "items": list(_BOARD_CACHE["items"] or []),
             "cards": _clone_board_cards(_BOARD_CACHE["cards"]),
             "viral_cards": _clone_board_cards(_BOARD_CACHE["viral_cards"]),
@@ -1533,9 +1552,10 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
         }
     if have_board and not force and age < _BOARD_CACHE_STALE_SEC:
         # Stale-while-revalidate: keep Studio navigations snappy.
-        _refresh_board_cache_background(day)
+        _refresh_board_cache_background(requested_day)
+        feed_day = str(_BOARD_CACHE.get("day") or requested_day)
         return {
-            "day": day,
+            "day": feed_day,
             "items": list(_BOARD_CACHE["items"] or []),
             "cards": _clone_board_cards(_BOARD_CACHE["cards"]),
             "viral_cards": _clone_board_cards(_BOARD_CACHE["viral_cards"]),
@@ -1543,8 +1563,8 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
         }
 
     # Only load/parse raw feed when we actually need to rebuild the board.
-    bundle = _cached_raw_bundle(day)
-    day = str(bundle.get("run_date") or day)
+    bundle = _cached_raw_bundle(requested_day)
+    feed_day = str(bundle.get("run_date") or requested_day)
     items = _research_feed_items(bundle.get("items") or [])
     # Board rebuild runs off the critical request path (deferred/background).
     # Use OpenAI embeddings when available; circuit/heuristic covers outages.
@@ -1560,16 +1580,16 @@ def _cached_board_base(run_date: Optional[str] = None, *, force: bool = False) -
     viral_cards: List[Dict[str, Any]] = list(board.get("cards") or [])
     built_at = time.time()
 
-    _BOARD_CACHE["key"] = day
+    _BOARD_CACHE["key"] = requested_day
     _BOARD_CACHE["items"] = list(items)
     _BOARD_CACHE["cards"] = _clone_board_cards(cards)
     _BOARD_CACHE["viral_cards"] = _clone_board_cards(viral_cards)
     _BOARD_CACHE["board"] = dict(board)
-    _BOARD_CACHE["day"] = day
+    _BOARD_CACHE["day"] = feed_day
     _BOARD_CACHE["built_at"] = built_at
 
     return {
-        "day": day,
+        "day": feed_day,
         "items": list(items),
         "cards": cards,
         "viral_cards": viral_cards,
