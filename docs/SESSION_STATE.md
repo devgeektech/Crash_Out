@@ -7,6 +7,31 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 ---
 
+### 2026-12-10 — View Pitch: body-mounted modal + blur overlay
+
+**Completed**
+- View Pitch mounts `#research-pitch-modal-host` on `document.body` (not inside the research detail card) so the overlay covers the full studio with backdrop blur.
+- Stronger blurred dimmed backdrop; pitch card keeps sticky head/actions with body scroll only when needed.
+- New Pitch confirm uses the in-app dialog; New Pitch + View Pitch sit side by side.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`, `app/templates/partials/stages/stage_0_research.html`
+
+### 2026-12-10 — Episode Pitch modal: no page/modal scroll
+
+**Completed**
+- Lock `html`/`body`/studio shells when the Episode Pitch modal is open so the background page scrollbar disappears.
+
+Files: `app/static/css/app.css`, `app/static/js/ui.js`
+
+### 2026-12-10 — Trend Research New Pitch (script pending Gate 2)
+
+**Completed**
+- On Trend Research detail, when a pitch is approved and a script exists but is **not** script-approved yet, show **New Pitch** beside **View Pitch**.
+- **New Pitch** regenerates the pitch from scratch, discards the pending script, and rolls the episode back to Gate 1 so Approve Pitch can run again.
+- Locked once script is approved / past Gate 2 (video+); blocked while a script job is still running.
+
+Files: `app/ui.py`, `app/templates/partials/stages/stage_0_research.html`, `app/static/js/ui.js`, `app/static/css/app.css`
+
 ### 2026-12-10 — Stronger mid-storyline pitch fidelity (no Vidu structure/length change)
 
 **Completed**

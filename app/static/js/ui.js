@@ -306,6 +306,10 @@
             }
             if (action.type === "htmx" && typeof action.issueRequest === "function") {
                 action.issueRequest(true);
+                return;
+            }
+            if (action.type === "callback" && typeof action.run === "function") {
+                action.run();
             }
         });
 
@@ -577,7 +581,10 @@
 
         const selectedId = selected.size ? String([...selected][0]) : "";
         const pitchMode = String(detail.pitch_btn_mode || (selectedId ? "create" : "disabled"));
-        window.syncResearchPitchButton(pitchMode, selectedId);
+        window.syncResearchPitchButton(pitchMode, selectedId, {
+            show_new_pitch: !!detail.show_new_pitch,
+            pitch_episode_id: detail.pitch_episode_id || "",
+        });
 
         if (toast && detail.toast && window.showInAppToast) {
             window.showInAppToast(detail.toast, detail.toast_kind || "info", 2500);
@@ -592,13 +599,84 @@
 
     window.__lastResearchPitchReady = null;
 
-    window.syncResearchPitchButton = function(mode, signalId) {
+    window.syncResearchNewPitchButton = function(show, signalId, episodeId) {
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (!newBtn) return;
+        const sid = String(signalId || "");
+        const eid = String(episodeId || "");
+        newBtn.dataset.selectedSignalId = sid;
+        newBtn.dataset.episodeId = eid;
+        const visible = !!show && !!sid;
+        if (visible) {
+            newBtn.hidden = false;
+            newBtn.removeAttribute("hidden");
+            newBtn.disabled = false;
+        } else {
+            newBtn.hidden = true;
+            newBtn.setAttribute("hidden", "");
+        }
+        const row = newBtn.closest(".research-detail-pitch-row");
+        if (row) row.classList.toggle("has-new-pitch", visible);
+    };
+
+    function runResearchNewPitch(signalId, episodeId) {
+        const sid = String(signalId || "");
+        if (!sid || !window.htmx) return;
+        const host = getResearchPitchModalHost();
+        host.hidden = false;
+        document.documentElement.classList.add("pitch-modal-open");
+        document.body.classList.add("pitch-modal-open");
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn) newBtn.disabled = true;
+        if (window.showInAppToast) {
+            window.showInAppToast("Regenerating pitch…", "info", 0);
+        }
+        window.htmx.ajax("POST", "/ui/agent0/regenerate-pitch", {
+            target: "#research-pitch-modal-host",
+            swap: "innerHTML",
+            values: {
+                signal_id: sid,
+                episode_id: String(episodeId || ""),
+                mode: "fresh",
+            },
+            indicator: "#busy",
+        });
+    }
+
+    window.requestResearchNewPitch = function(signalId, episodeId) {
+        const sid = String(signalId || "");
+        if (!sid) return;
+        openAppConfirm({
+            title: "Generate a new pitch?",
+            message: "The current script will be discarded.",
+            confirmLabel: "New Pitch",
+            kind: "warn",
+            action: {
+                type: "callback",
+                run: () => runResearchNewPitch(sid, episodeId),
+            },
+        });
+    };
+
+    window.syncResearchPitchButton = function(mode, signalId, opts) {
         const createBtn = document.getElementById("research-create-pitches-btn");
         if (!createBtn) return;
+        const options = opts && typeof opts === "object" ? opts : {};
         const pitchMode = String(mode || "disabled");
         const sid = String(signalId || "");
+        const showNew =
+            Object.prototype.hasOwnProperty.call(options, "show_new_pitch")
+                ? !!options.show_new_pitch
+                : String(createBtn.dataset.showNewPitch || "") === "1";
+        const episodeId = String(
+            options.pitch_episode_id != null
+                ? options.pitch_episode_id
+                : createBtn.dataset.pitchEpisodeId || ""
+        );
         createBtn.dataset.pitchBtnMode = pitchMode;
         createBtn.dataset.selectedSignalId = sid;
+        createBtn.dataset.showNewPitch = showNew && pitchMode === "view" ? "1" : "0";
+        createBtn.dataset.pitchEpisodeId = episodeId;
         createBtn.dataset.loading = "";
         createBtn.removeAttribute("hx-post");
         createBtn.removeAttribute("hx-swap");
@@ -606,6 +684,12 @@
         createBtn.removeAttribute("hx-disabled-elt");
         createBtn.removeAttribute("disabled");
         createBtn.onclick = null;
+
+        window.syncResearchNewPitchButton(
+            pitchMode === "view" && showNew,
+            sid,
+            episodeId
+        );
 
         if (pitchMode === "view") {
             createBtn.disabled = false;
@@ -643,10 +727,14 @@
 
     function getResearchPitchModalHost() {
         let host = document.getElementById("research-pitch-modal-host");
+        // Always pin the overlay to <body> so fixed + backdrop blur cover the full studio.
         if (!host) {
             host = document.createElement("div");
             host.id = "research-pitch-modal-host";
             host.className = "research-pitch-modal-root";
+            host.hidden = true;
+            document.body.appendChild(host);
+        } else if (host.parentElement !== document.body) {
             document.body.appendChild(host);
         }
         return host;
@@ -661,14 +749,24 @@
         if (!res.ok) throw new Error(`pitch modal ${res.status}`);
         host.innerHTML = await res.text();
         host.hidden = false;
+        host.removeAttribute("hidden");
+        document.documentElement.classList.add("pitch-modal-open");
         document.body.classList.add("pitch-modal-open");
         if (window.htmx) window.htmx.process(host);
     }
 
     window.openResearchPitchModal = async function(signalId) {
-        const sid = encodeURIComponent(String(signalId || ""));
+        const sid = String(signalId || "").trim();
+        if (!sid) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Select a topic first", "error", 2500);
+            }
+            return;
+        }
         try {
-            await mountPitchModalHtml(`/ui/agent0/pitch-modal?signal_id=${sid}`);
+            await mountPitchModalHtml(
+                `/ui/agent0/pitch-modal?signal_id=${encodeURIComponent(sid)}`
+            );
         } catch (err) {
             if (window.showInAppToast) {
                 window.showInAppToast("Could not open pitch details", "error", 3000);
@@ -691,8 +789,10 @@
         const host = document.getElementById("research-pitch-modal-host");
         if (host) {
             host.hidden = true;
+            host.setAttribute("hidden", "");
             host.innerHTML = "";
         }
+        document.documentElement.classList.remove("pitch-modal-open");
         document.body.classList.remove("pitch-modal-open");
     };
 
@@ -779,11 +879,15 @@
         const detail = evt.detail || {};
         window.__lastResearchPitchReady = detail;
         const sid = detail.signal_id || "";
-        window.syncResearchPitchButton(detail.pitch_btn_mode || "view", sid);
+        const pitchOpts = {
+            show_new_pitch: !!detail.show_new_pitch,
+            pitch_episode_id: detail.pitch_episode_id || detail.episode_id || "",
+        };
+        window.syncResearchPitchButton(detail.pitch_btn_mode || "view", sid, pitchOpts);
         // HTMX may restore the button after this event — re-apply on next frames.
         requestAnimationFrame(() => {
-            window.syncResearchPitchButton("view", sid);
-            requestAnimationFrame(() => window.syncResearchPitchButton("view", sid));
+            window.syncResearchPitchButton("view", sid, pitchOpts);
+            requestAnimationFrame(() => window.syncResearchPitchButton("view", sid, pitchOpts));
         });
         // Regenerate/Improve already swapped the modal HTML — don't remount over it.
         if (!detail.keep_modal_open && sid && window.openResearchPitchModal) {
@@ -792,6 +896,7 @@
             const host = document.getElementById("research-pitch-modal-host");
             if (host) {
                 host.hidden = false;
+                document.documentElement.classList.add("pitch-modal-open");
                 document.body.classList.add("pitch-modal-open");
                 if (window.htmx) window.htmx.process(host);
             }
@@ -825,6 +930,8 @@
             const regen = panel.querySelector("[data-regenerate-pitch]");
             if (regen) regen.disabled = false;
         }
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn && !newBtn.hidden) newBtn.disabled = false;
         if (window.showInAppToast) {
             window.showInAppToast("Could not update pitch", "error", 4000);
         }
@@ -843,7 +950,12 @@
         const mode = btn.dataset.pitchBtnMode || "";
         const sid = btn.dataset.selectedSignalId || "";
         if (mode === "view" && sid) {
-            window.syncResearchPitchButton("view", sid);
+            window.syncResearchPitchButton("view", sid, {
+                show_new_pitch: String(btn.dataset.showNewPitch || "") === "1",
+                pitch_episode_id: btn.dataset.pitchEpisodeId || "",
+            });
+        } else {
+            window.syncResearchNewPitchButton(false, "", "");
         }
     });
 
@@ -853,6 +965,8 @@
         if (createBtn && createBtn.dataset.loading === "1") {
             window.syncResearchPitchButton("create", createBtn.dataset.selectedSignalId || "");
         }
+        const newBtn = document.getElementById("research-new-pitch-btn");
+        if (newBtn && !newBtn.hidden) newBtn.disabled = false;
         if (window.showInAppToast) {
             window.showInAppToast(detail.message || "Pitch creation failed", "error", 4000);
         }

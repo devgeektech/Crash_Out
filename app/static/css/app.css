@@ -4730,12 +4730,37 @@ textarea {
     pointer-events: none;
 }
 
-.research-pitch-modal-root[hidden] {
+#research-pitch-modal-host,
+.research-pitch-modal-root {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    pointer-events: none;
+}
+
+#research-pitch-modal-host:not([hidden]),
+.research-pitch-modal-root:not([hidden]) {
+    pointer-events: auto;
+}
+
+.research-pitch-modal-root[hidden],
+#research-pitch-modal-host[hidden] {
     display: none !important;
 }
 
+html:has(body.pitch-modal-open),
 body.pitch-modal-open {
     overflow: hidden !important;
+    height: 100%;
+    overscroll-behavior: none;
+}
+
+body.pitch-modal-open .app-shell,
+body.pitch-modal-open .app-main,
+body.pitch-modal-open .app-content-body,
+body.pitch-modal-open #workspace {
+    overflow: hidden !important;
+    overscroll-behavior: none;
 }
 
 .research-pitch-modal {
@@ -4746,14 +4771,17 @@ body.pitch-modal-open {
     place-items: center;
     padding: 0.75rem;
     box-sizing: border-box;
+    overflow: hidden;
+    overscroll-behavior: none;
+    pointer-events: auto;
 }
 
 .research-pitch-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(26, 18, 32, 0.48);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: rgba(18, 10, 22, 0.55);
+    backdrop-filter: blur(10px) saturate(1.05);
+    -webkit-backdrop-filter: blur(10px) saturate(1.05);
 }
 
 .research-pitch-modal-panel {
@@ -4765,15 +4793,16 @@ body.pitch-modal-open {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
     background: #ffffff;
     border: 1px solid rgba(255, 200, 224, 0.9);
     border-radius: 18px;
     box-shadow:
         0 24px 64px rgba(26, 18, 32, 0.28),
         0 0 0 1px rgba(255, 255, 255, 0.55) inset;
-    padding: 0.95rem 1.1rem 0.9rem;
+    padding: 0.9rem 1.1rem 0.85rem;
     box-sizing: border-box;
+    pointer-events: auto;
 }
 
 .research-pitch-modal-loading {
@@ -4844,8 +4873,9 @@ body.pitch-modal-open {
     overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
     padding-right: 0.15rem;
+    scrollbar-width: thin;
 }
 
 .research-pitch-modal-accent {
@@ -4994,9 +5024,9 @@ body.pitch-modal-open {
 
 .rpm-text {
     margin: 0;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 400;
-    line-height: 1.4;
+    line-height: 1.35;
     color: var(--text);
 }
 
@@ -5018,8 +5048,8 @@ body.pitch-modal-open {
 }
 
 .rpm-angle {
-    line-height: 1.42;
-    font-size: 0.82rem;
+    line-height: 1.38;
+    font-size: 0.8rem;
     color: #3a2d36;
     overflow: visible;
     white-space: normal;
@@ -6342,6 +6372,24 @@ a.research-social-pill:hover {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #ffffff 28%);
 }
 
+.research-detail-pitch-row {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.55rem;
+    width: 100%;
+}
+
+.research-detail-pitch-row .research-detail-cta {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+}
+
+.research-detail-pitch-row:not(.has-new-pitch) #research-create-pitches-btn {
+    flex: 1 1 100%;
+}
+
 .research-detail-select-btn {
     width: 100%;
     justify-content: center;
@@ -6362,6 +6410,22 @@ a.research-social-pill:hover {
 .research-detail-cta.btn-primary {
     color: #ffffff !important;
     background: var(--primary);
+}
+
+.research-new-pitch-btn {
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    background: #ffffff;
+    color: #0f172a;
+    font-weight: 700;
+}
+
+.research-new-pitch-btn:hover:not([disabled]):not([hidden]) {
+    border-color: rgba(15, 23, 42, 0.28);
+    background: #f8fafc;
+}
+
+.research-new-pitch-btn[hidden] {
+    display: none !important;
 }
 
 .research-detail-cta.btn-primary .research-view-pitch-label,
