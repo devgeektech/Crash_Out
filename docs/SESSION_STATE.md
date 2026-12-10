@@ -7,8 +7,8 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 **Snapshot date:** 2026-12-10  
 **Active branch:** `users/vikas/Agent3_Video_@` @ `e0175d4`  
-**Merged tips:** `master` / `dev` @ `3c0fef2` / `6a872ef`  
-**Live:** last recorded pull on `54.166.201.137` → `3c0fef2`
+**Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
+**Live:** last recorded pull on `54.166.201.137` → `c9c6988`
 
 ---
 
@@ -150,7 +150,7 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 - View Pitch: body-mounted modal + blur; arrow nav across approved pitches; scroll lock while open.
 - Approve Pitch queues Agent 1 if busy; sticky “writing script” corner toast; pitch HITL can run in parallel with script jobs.
 - **Fix (live stuck load):** board cache key must stay the requested calendar day when `load_raw_items` falls back to an older scrape; also recover stale warmer locks (`refresh_started_at` / 120s). Without this, `board_cache_ready()` stayed False and Trend Research HTMX deferred poll never left “Loading today’s viral topics…”.
-- Live pull recorded: master `f1dd6cb` → `3c0fef2` on EC2; `crashout.service` restarted. **Needs redeploy** for the board-cache fix above.
+- Live pull recorded: master `3c0fef2` → `c9c6988` on EC2; `crashout.service` restarted (Trend Research board-cache fix live).
 
 **Key files:** `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `app/studio/characters.py`, `app/engines/vidu_engine.py`, `app/ui.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/studio/script_job.py`, `app/studio/character_media.py`, `app/paths.py`, `app/trends/research_ui.py`, stage_0 / research modal templates.
 
