@@ -38,7 +38,7 @@
     <div class="master-controls-pane">
         <div class="master-title-row">
             <div class="master-title">Full episode</div>
-            {% if master_ready or (master_video is defined and master_video.merged) or ep.scenes_merged %}
+            {% if all_clips_ready|default(false) and master_ready %}
             <span class="badge badge-ok">Ready</span>
             {% elif awaiting_master %}
             <span class="badge badge-warn">Assembling…</span>

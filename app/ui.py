@@ -585,16 +585,28 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
 
 
 def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
+    """Resolve THIS episode's merged master only — never a sibling/title-collision file."""
     from app.media.merger import media_file_looks_valid
+    from app.paths import media_belongs_to_episode
+
+    folder = _episode_folder(ep)
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
 
     candidates = []
     if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
-        candidates.append(abspath_from_public(str(ep.merged_video_url)))
+        if _owns(ep.merged_video_url):
+            candidates.append(abspath_from_public(str(ep.merged_video_url)))
     if ep.video_url and str(ep.video_url).startswith("/outputs/"):
-        candidates.append(abspath_from_public(str(ep.video_url)))
+        if _owns(ep.video_url):
+            candidates.append(abspath_from_public(str(ep.video_url)))
     candidates.extend(
         merged_file_candidates(
-            ep.id, folder_name=_episode_folder(ep), title=ep.title
+            ep.id, folder_name=folder, title=ep.title
         )
     )
 
@@ -604,6 +616,9 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
             continue
         seen.add(path)
         if not os.path.exists(path):
+            continue
+        # Reject title-only / sibling folders that share a sanitized title.
+        if not _owns(path):
             continue
         if not media_file_looks_valid(path):
             # Truncated merge left a non-playable MP4 — ignore so UI stays "Pending"
@@ -616,7 +631,7 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
         }
 
     for url in (ep.merged_video_url, ep.video_url):
-        if url and str(url).startswith("http"):
+        if url and str(url).startswith("http") and _owns(url):
             return {"has_video": True, "playable_url": url, "merged": bool(ep.scenes_merged)}
 
     return {"has_video": False, "playable_url": None, "merged": False}
@@ -1003,38 +1018,64 @@ def _related_episodes_for_item(item: Dict[str, Any]) -> list[Episode]:
 
 
 def _episode_has_local_renders(ep: Episode) -> bool:
-    folder = getattr(ep, "output_folder", None)
+    from app.paths import media_belongs_to_episode
+
+    folder = getattr(ep, "output_folder", None) or _episode_folder(ep)
     title = getattr(ep, "title", None)
-    if find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title)):
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
+    merged = find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title))
+    if merged and _owns(merged):
         return True
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
-        if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
+        path = find_existing(
+            scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
+        )
+        if path and _owns(path):
             return True
     if ep.merged_video_url or ep.scenes_merged or (ep.scene_videos or []):
         for sv in ep.scene_videos or []:
             path = (sv or {}).get("local_path") or ""
-            if path and os.path.exists(path):
+            if path and os.path.exists(path) and _owns(path):
                 return True
         if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
             path = abspath_from_public(str(ep.merged_video_url))
-            if os.path.exists(path):
+            if os.path.exists(path) and _owns(path):
                 return True
     return False
 
 
 def _episode_render_score(ep: Episode) -> float:
+    from app.paths import media_belongs_to_episode
+
     score = 0.0
-    folder = getattr(ep, "output_folder", None)
+    folder = getattr(ep, "output_folder", None) or _episode_folder(ep)
     title = getattr(ep, "title", None)
-    if find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title)):
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
+    merged = find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title))
+    if merged and _owns(merged):
         score += 200
-    if ep.scenes_merged or ep.merged_video_url:
+    if (ep.scenes_merged or ep.merged_video_url) and _owns(ep.merged_video_url or ep.video_url):
         score += 100
     score += len(ep.scene_videos or []) * 10
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
-        if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
+        path = find_existing(
+            scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
+        )
+        if path and _owns(path):
             score += 15
     # Prefer mid-pipeline progress (script approved) over a fresh Gate 1 shell.
     if ep.script:
@@ -1052,6 +1093,8 @@ def _pick_best_related_episode(related: list[Episode]) -> Optional[Episode]:
 
 def _attach_local_renders(ep: Episode) -> bool:
     """If scene/master files exist for this episode id, reflect them on the episode."""
+    from app.paths import media_belongs_to_episode
+
     changed = False
     scene_videos = list(ep.scene_videos or [])
     by_id = {}
@@ -1062,16 +1105,27 @@ def _attach_local_renders(ep: Episode) -> bool:
             continue
 
     folder = getattr(ep, "output_folder", None) or ensure_episode_output_folder(ep)
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=ep.title)
         )
+        if path and not _owns(path):
+            path = None
         if not path:
             # Caption burn can leave only *.pre_captions.bak if replace failed mid-flight.
             for cand in scene_file_candidates(
                 ep.id, sid, folder_name=folder, title=ep.title
             ):
+                if not _owns(cand):
+                    continue
                 bak = f"{cand}.pre_captions.bak"
                 if os.path.isfile(bak) and os.path.getsize(bak) > 1000:
                     try:
@@ -1089,7 +1143,7 @@ def _attach_local_renders(ep: Episode) -> bool:
                             break
                         except OSError:
                             continue
-        if not path:
+        if not path or not _owns(path):
             continue
         rel = relpath_from_outputs(path)
         existing = by_id.get(sid) or {"scene_id": sid}
@@ -1114,6 +1168,8 @@ def _attach_local_renders(ep: Episode) -> bool:
     merged = find_existing(
         merged_file_candidates(ep.id, folder_name=folder, title=ep.title)
     )
+    if merged and not _owns(merged):
+        merged = None
     if merged:
         url = public_url(relpath_from_outputs(merged))
         if ep.merged_video_url != url or not ep.scenes_merged:
@@ -1124,9 +1180,7 @@ def _attach_local_renders(ep: Episode) -> bool:
     else:
         # Don't keep a sibling/foreign master URL that blocks auto-merge.
         foreign = ep.merged_video_url or ""
-        owns = bool(folder and folder in str(foreign).replace("%20", " ")) or (
-            ep.id and ep.id in str(foreign)
-        )
+        owns = _owns(foreign) if foreign else False
         if ep.scenes_merged or (foreign and not owns):
             ep.scenes_merged = False
             if foreign and not owns:
@@ -1138,11 +1192,18 @@ def _attach_local_renders(ep: Episode) -> bool:
 
 
 def _hydrate_renders_from_siblings(ep: Episode) -> bool:
-    """Copy playable scene/master refs from a sibling episode that already rendered."""
+    """
+    Optionally copy script/merch from a related episode — never scene/master media.
+
+    Cross-episode media copy made Animation show another episode's Full episode
+    while this episode's clips were still rendering.
+    """
     if int(getattr(ep, "current_gateway", 1) or 1) < 3:
         return False
     _attach_local_renders(ep)
-    if _episode_has_local_renders(ep) and (ep.scene_videos or ep.merged_video_url):
+
+    # Never import another episode's MP4s / merge URLs onto this one.
+    if ep.script:
         return False
 
     siblings = [
@@ -1155,22 +1216,15 @@ def _hydrate_renders_from_siblings(ep: Episode) -> bool:
         )
     ]
     donor = _pick_best_related_episode(siblings)
-    if not donor or _episode_render_score(donor) < 10:
+    if not donor or not donor.script:
         return False
 
-    _attach_local_renders(donor)
-    if not (donor.scene_videos or donor.merged_video_url):
-        return False
-
-    ep.scene_videos = list(donor.scene_videos or [])
-    ep.merged_video_url = donor.merged_video_url
-    ep.video_url = donor.video_url or donor.merged_video_url
-    ep.scenes_merged = bool(donor.scenes_merged or donor.merged_video_url)
     # Only copy script if the episode is already at Gateway 2 or beyond
-    if donor.script and not ep.script and int(getattr(ep, "current_gateway", 1) or 1) >= 2:
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 2:
         ep.script = donor.script
         ep.merch_punchline = donor.merch_punchline or ep.merch_punchline
-    return True
+        return True
+    return False
 
 
 def _video_ready_for_review(ep: Episode) -> bool:
@@ -1862,14 +1916,19 @@ def build_context(
         )
     except Exception:
         pass
+    any_clip_loading = any(bool(c.get("is_loading")) for c in cards)
+    has_active_jobs = bool(ctx.get("has_active_render_jobs"))
+    # While THIS episode's clips are still rendering, never surface a stale/sibling
+    # master MP4 in the Full episode panel — wait until all 5 clips finish + merge.
+    if any_clip_loading or has_active_jobs or not ctx.get("all_clips_ready"):
+        ctx["master_video"] = {"has_video": False, "playable_url": None, "merged": False}
     master = ctx.get("master_video") or {}
     master_ready = bool(master.get("has_video") and master.get("playable_url"))
-    any_clip_loading = any(bool(c.get("is_loading")) for c in cards)
     ctx["awaiting_master"] = bool(
         (not master_ready)
         and (
             any_clip_loading
-            or ctx.get("has_active_render_jobs")
+            or has_active_jobs
             or ctx.get("all_clips_ready")
         )
     )
@@ -4794,6 +4853,7 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
 def ui_approve_gateway_2(request: Request):
     """Approve script and enqueue missing scene renders (skip clips already on disk)."""
     from app.engines.factory import engine_display_name, video_engine_mode
+    from app.studio.generation import invalidate_merged_master, sanitize_foreign_scene_media
     from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
@@ -4811,6 +4871,11 @@ def ui_approve_gateway_2(request: Request):
         ep.selected_engine = mode
         ep.native_audio_enabled = True
         ep.video_engine_used = engine_display_name()
+        # Drop sibling/title-collision masters so Full episode stays Pending until
+        # THIS episode's 5 clips finish and FFmpeg stitches them.
+        scrub = sanitize_foreign_scene_media(ep)
+        if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
+            invalidate_merged_master(ep, reason="Generate Video · clear foreign/stale master")
         state_manager.save()
 
         scenes = ep.script.get("scenes") or []
@@ -4907,8 +4972,14 @@ def ui_video_master_panel(request: Request):
         "partials/master_video_panel.html",
         viewing_stage=3,
     )
-    master = _resolve_master_video(ep)
-    if master.get("has_video") and master.get("playable_url"):
+    # Toast only when THIS episode's clips are all done and its own master exists.
+    ctx_cards = _build_scene_cards(ep)
+    clips_ready = bool(ctx_cards) and all(
+        bool(c.get("has_video")) and not c.get("is_loading") and not c.get("is_failed")
+        for c in ctx_cards
+    )
+    master = _resolve_master_video(ep) if clips_ready else {}
+    if clips_ready and master.get("has_video") and master.get("playable_url"):
         # One-shot toast when the panel flips to Ready (client may ignore duplicates).
         response.headers["HX-Trigger"] = json.dumps(
             {
@@ -4944,6 +5015,7 @@ def ui_video_render_status(request: Request):
 @router.post("/ui/video/generate-all", response_class=HTMLResponse)
 def ui_generate_all_scenes(request: Request):
     from app.engines.factory import engine_display_name
+    from app.studio.generation import invalidate_merged_master, sanitize_foreign_scene_media
     from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
@@ -4957,6 +5029,9 @@ def ui_generate_all_scenes(request: Request):
             viewing_stage=3,
             error="No script scenes to render.",
         )
+    scrub = sanitize_foreign_scene_media(ep)
+    if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
+        invalidate_merged_master(ep, reason="Generate all · clear foreign/stale master")
     orchestrator.log(
         ep.id,
         f"Generate all · via {engine_display_name()} "

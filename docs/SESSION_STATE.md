@@ -131,6 +131,20 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
 
+### 2026-12-11 — Full episode no longer shows sibling/stale masters while clips render
+
+**Bug:** Animation stage could show **Full episode → Ready** with another episode’s merged MP4 while the current episode’s scene clips were still at “Rendering…”.
+
+**Root cause:** `_hydrate_renders_from_siblings` copied sibling `scene_videos` / `merged_video_url`, and `_resolve_master_video` / `_attach_local_renders` accepted title-only legacy folder collisions without ownership checks. Ready badge also lit from `ep.scenes_merged` alone.
+
+**Fix**
+- Master / scene attach only accept paths owned by this episode (`media_belongs_to_episode`).
+- Sibling hydrate copies script/merch only — never MP4s or merge URLs.
+- Full episode panel stays Pending/Assembling until all clips of **this** episode are ready; Ready requires `all_clips_ready` + owned master.
+- Generate Video / Generate all clears foreign/stale masters before queueing.
+
+Files: `app/ui.py`, `app/templates/partials/master_video_panel.html`
+
 ### 2026-12-11 — Multi sticky corner toasts (pitch + script)
 
 - `#toast-host` is a stack: Create Pitch / New Pitch shows sticky **Creating Pitch…** until ready/error; Approve Pitch keeps sticky **Generating Script…**.
