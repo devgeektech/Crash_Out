@@ -1,0 +1,624 @@
+{
+  "topic_id": "topic_f3733cda685b0f",
+  "pitch": {
+    "episode_name": "I Wasn't Acting",
+    "merch_punchline": "I Wasn't Acting",
+    "possible_storyline": "At the county library\u2019s community media lab, Gary signs the family up for an \u201cAccidental Movie Magic\u201d workshop after watching viral behind-the-scenes clips. He insists on scripting every stumble, while Linda\u2019s wellness disclaimers and Chris\u2019s hacked teleprompter keep derailing the take. Chloe polls the audience on whether the chaos feels authentic as Gary\u2019s earpiece starts broadcasting his frantic stage directions through the room speakers. The accidental monologue earns a standing ovation, and Gary crashes out by demanding the library certify his meltdown as a director\u2019s cut.",
+    "comedy_angle": "The family tries to industrialize spontaneity, then mistakes a technical failure for artistic validation. Chloe is the only one who understands that the audience is watching the outtake, not the movie.",
+    "character_involvement": "Gary directs a carefully rehearsed one-take short to prove spontaneity can be managed, while Linda halts filming to enforce her consent-and-comfort rules. Chris secretly rigs the teleprompter to make the shoot look like a deliberate experimental film, and Chloe livestreams the wreckage and sells \u201cI Wasn\u2019t Acting\u201d caps.",
+    "episode_potential": "YouTube Entertainment\u2019s shareable behind-the-scenes clips give this a clear hook: the Pearsons try to manufacture the kind of accidental moment viewers love debating. Chloe turns that debate into a live vote over whether a botched take is genius or just Gary."
+  },
+  "script_secs": 51.1,
+  "eval": {
+    "score": 10,
+    "flaws": [],
+    "goods": [
+      "5 scenes",
+      "all prompts \u22642000",
+      "prop_lock varies",
+      "pace varies",
+      "gary lexicon \u22641",
+      "linda lexicon \u22641",
+      "chris lexicon \u22641",
+      "climax tokens in S4/S5",
+      "merch in S5",
+      "mid-nouns spoken=['Accidental Movie', 'not the movie', 'community', 'media'] (\u22652)"
+    ],
+    "mid_nouns": [
+      "Accidental Movie",
+      "not the movie",
+      "county",
+      "library",
+      "community",
+      "media"
+    ],
+    "climax": "a director\u2019s cut.",
+    "titles": [
+      "The Workshop Wants an Accident",
+      "A Stumble With Scheduling",
+      "The Prompt Goes Live",
+      "Gary Demands a Director\u2019s Cut",
+      "The Outtake Gets Its Title"
+    ],
+    "merch": "I Wasn't Acting",
+    "spoken_mid": [
+      "Accidental Movie",
+      "not the movie",
+      "community",
+      "media"
+    ],
+    "fidelity_gap": "",
+    "storyline_raw_len": 583,
+    "storyline_fitted_len": 583,
+    "storyline_fitted_preview": "At the county library\u2019s community media lab, Gary signs the family up for an \u201cAccidental Movie Magic\u201d workshop after watching viral behind-the-scenes clips. He insists on scripting every stumble, while Linda\u2019s wellness disclaimers and Chris\u2019s hacked teleprompter keep derailing th"
+  },
+  "scenes": [
+    {
+      "n": 1,
+      "title": "The Workshop Wants an Accident",
+      "lines": [
+        "gary: That behind-the-scenes clip sold me on this workshop.",
+        "linda: Vibrational frequency first; my comfort notes precede every take.",
+        "chloe: My live vote asks: genius take or scripted stumble?"
+      ]
+    },
+    {
+      "n": 2,
+      "title": "A Stumble With Scheduling",
+      "lines": [
+        "gary: Accidental Movie Magic needs one scripted stumble in my earpiece.",
+        "linda: Community media needs comfort notes before another take.",
+        "chris: Late-stage capitalism schedules spontaneity down to syllables."
+      ]
+    },
+    {
+      "n": 3,
+      "title": "The Prompt Goes Live",
+      "lines": [
+        "chris: I set experimental mode; your earpiece cues broadcast aloud.",
+        "gary: Holding space for this take, though my cue says reset.",
+        "chloe: Cooked. Not the movie, Gary; viewers vote on outtakes."
+      ]
+    },
+    {
+      "n": 4,
+      "title": "Gary Demands a Director\u2019s Cut",
+      "lines": [
+        "chris: Your earpiece broadcasts each frantic direction through speakers.",
+        "gary: Then certify this accidental monologue as a director\u2019s cut.",
+        "chloe: The vote flipped; they loved the outtake, not the film."
+      ]
+    },
+    {
+      "n": 5,
+      "title": "The Outtake Gets Its Title",
+      "lines": [
+        "gary: Please certify the director\u2019s cut; applause counts as paperwork.",
+        "chris: Speakers repeated your cues, not the version you planned.",
+        "chloe: The caps sold out: I Wasn't Acting."
+      ]
+    }
+  ],
+  "script": {
+    "episode_id": "fid_1796973550",
+    "episode_title": "I Wasn't Acting",
+    "estimated_duration_sec": 55,
+    "total_duration_sec": 55,
+    "scene_count": 5,
+    "location": "County library community media lab",
+    "set_lock": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+    "merch_punchline_trigger": "I Wasn't Acting",
+    "merch_context": "Scene 5 delivers 'I Wasn't Acting'.",
+    "source": "openai_gpt-6-luna",
+    "script_key": "ai_generated",
+    "notes": [
+      "Generated by Agent 1 Scriptwriter via OpenAI JSON Mode"
+    ],
+    "scenes": [
+      {
+        "scene_id": 1,
+        "title": "The Workshop Wants an Accident",
+        "duration_sec": 11,
+        "location": "County library community media lab",
+        "camera_cue": "Wide establish, then settle on the workshop group.",
+        "scene_action": "Gary firm-nods, jaw set, open hands near chest. Linda's smile tightens; eyes widen; palms on chest. Chris gives a small shrug, flat stare aside, earbuds stay on. Chloe raises one finger, sharp smile, phone still at chest.",
+        "sfx": "Quiet room tone; a soft recording beep.",
+        "prop_lock": "Prop lock: One fixed dim teleprompter; otherwise empty hands.",
+        "pace": "Pace: Breezy workshop setup, brisk overlapping reactions.",
+        "camera_footer": "Wide establish, cut between speakers, hold the listening faces.",
+        "cast_behavior": "Cast behavior: Gary: grievance-rally cadence, treating spontaneity as a controllable craft | Linda: wellness-minded, brisk disclaimer phrasing | Chloe: internet-poll logic, dry meme timing.",
+        "characters": [
+          "chloe",
+          "linda",
+          "gary",
+          "chris"
+        ],
+        "dialogue": [
+          {
+            "character": "gary",
+            "text": "That behind-the-scenes clip sold me on this workshop.",
+            "voice_tag": "rapid brisk energetic grievance-rally",
+            "action": "Firm nod; jaw set; open hands near chest.",
+            "camera_cue": "Wide-to-medium as Gary claims the room.",
+            "sfx": ""
+          },
+          {
+            "character": "linda",
+            "text": "Vibrational frequency first; my comfort notes precede every take.",
+            "voice_tag": "rapid brisk energetic, soothing certainty",
+            "action": "Smile tightens; eyes widen; palms on chest.",
+            "camera_cue": "Gentle push-in as Linda pauses the setup.",
+            "sfx": ""
+          },
+          {
+            "character": "chloe",
+            "text": "My live vote asks: genius take or scripted stumble?",
+            "voice_tag": "rapid brisk energetic, meme-dry",
+            "action": "One finger up; sharp smile; phone still at chest.",
+            "camera_cue": "Over Gary's shoulder toward Chloe's live reaction.",
+            "sfx": ""
+          }
+        ],
+        "set_bible": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+        "set_lock": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; softly dim display. Framing now: Wide establish; full set depth.",
+        "time_start_sec": 0,
+        "time_end_sec": 11,
+        "time_range": "00:00\u201300:11",
+        "vidu_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Linda,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Linda>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, treating spontaneity as a controllable craft | Linda: wellness-minded, brisk disclaimer phrasing | Chloe: internet-poll logic, dry meme timing.\n\nLock: County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; softly dim display. Framing now: Wide establish; full set depth. Prop lock: One fixed dim teleprompter otherwise empty hands. Pace: Breezy workshop setup, brisk overlapping reactions.\n\nDialogue:\n[Wide-to-medium as Gary claims the room.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"That behind-the-scenes clip sold me on this workshop.\"\n[Gentle push-in as Linda pauses the setup.]\nLinda: (rapid brisk energetic, soothing certainty, faux-zen, shrill, Smile tightens; eyes widen) \"Vibrational frequency first; my comfort notes precede every take.\"\n[Over Gary's shoulder toward Chloe's live reaction.]\nChloe: (rapid brisk energetic, meme-dry, fry, pr shark, One finger up; sharp smile; two eyes only) \"My live vote asks: genius take or scripted stumble?\"\n\nCamera: Wide establish, cut between speakers, hold the listening faces. Native spoken audio.\n\nSFX: Quiet room tone; a soft recording beep.",
+        "source_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Linda,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Linda>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, treating spontaneity as a controllable craft | Linda: wellness-minded, brisk disclaimer phrasing | Chloe: internet-poll logic, dry meme timing.\n\nLock: County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; softly dim display. Framing now: Wide establish; full set depth. Prop lock: One fixed dim teleprompter otherwise empty hands. Pace: Breezy workshop setup, brisk overlapping reactions.\n\nDialogue:\n[Wide-to-medium as Gary claims the room.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"That behind-the-scenes clip sold me on this workshop.\"\n[Gentle push-in as Linda pauses the setup.]\nLinda: (rapid brisk energetic, soothing certainty, faux-zen, shrill, Smile tightens; eyes widen) \"Vibrational frequency first; my comfort notes precede every take.\"\n[Over Gary's shoulder toward Chloe's live reaction.]\nChloe: (rapid brisk energetic, meme-dry, fry, pr shark, One finger up; sharp smile; two eyes only) \"My live vote asks: genius take or scripted stumble?\"\n\nCamera: Wide establish, cut between speakers, hold the listening faces. Native spoken audio.\n\nSFX: Quiet room tone; a soft recording beep.",
+        "vidu_prompt_chars": 1762,
+        "prompt_budget_chars": 2000,
+        "vidu_duration_sec": 11
+      },
+      {
+        "scene_id": 2,
+        "title": "A Stumble With Scheduling",
+        "duration_sec": 11,
+        "location": "County library community media lab",
+        "camera_cue": "Profile coverage along the worktable, keeping all listeners visible.",
+        "scene_action": "Gary firm-nods, jaw set, open hands near chest. Linda's smile tightens; eyes widen; palms on chest. Chris gives a small shrug, flat stare aside, earbuds stay on. Chloe raises one finger, sharp smile, phone still at chest.",
+        "sfx": "A short prompt tone under the room hum.",
+        "prop_lock": "Prop lock: Keep the teleprompter fixed and dim; no loose props.",
+        "pace": "Pace: Tighter turns, with a brief pause after each claim.",
+        "camera_footer": "Profile coverage, speaker cuts, listeners held in frame.",
+        "cast_behavior": "Cast behavior: Gary: grievance-rally cadence, measuring every beat | Linda: wellness-minded, careful but increasingly firm phrasing | Chris: low-energy drawl, dry systems commentary.",
+        "characters": [
+          "linda",
+          "chris",
+          "gary",
+          "chloe"
+        ],
+        "dialogue": [
+          {
+            "character": "gary",
+            "text": "Accidental Movie Magic needs one scripted stumble in my earpiece.",
+            "voice_tag": "rapid brisk energetic grievance-rally",
+            "action": "Firm nod; jaw set; open hands near chest.",
+            "camera_cue": "Medium two-shot as Gary assigns the cue.",
+            "sfx": ""
+          },
+          {
+            "character": "linda",
+            "text": "Community media needs comfort notes before another take.",
+            "voice_tag": "rapid brisk energetic, reassuring insistence",
+            "action": "Smile tightens; eyes widen; palms on chest.",
+            "camera_cue": "Over Gary's shoulder as Linda stops the rhythm.",
+            "sfx": ""
+          },
+          {
+            "character": "chris",
+            "text": "Late-stage capitalism schedules spontaneity down to syllables.",
+            "voice_tag": "rapid brisk deadpan",
+            "action": "Small shrug; flat stare aside; earbuds stay on.",
+            "camera_cue": "Doorway profile, Chris framed beside the dim prompt.",
+            "sfx": ""
+          }
+        ],
+        "set_bible": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+        "set_lock": "muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display. Framing now: Medium; furniture in frame.",
+        "time_start_sec": 11,
+        "time_end_sec": 22,
+        "time_range": "00:11\u201300:22",
+        "vidu_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Linda,[@reference_image_3]+[reference_audio_3]=Chris,[@reference_image_4]=Height chart(Gary>Chris>Linda,scale only).\n\nCast behavior: Gary: grievance-rally cadence, measuring every beat | Linda: wellness-minded, careful but increasingly firm phrasing | Chris: low-energy drawl, dry systems commentary.\n\nLock: muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display. Framing now: Medium; furniture in frame. Prop lock: Keep the teleprompter fixed dim no loose props. Pace: Tighter turns, with a brief pause after each claim.\n\nDialogue:\n[Medium two-shot as Gary assigns the cue.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Accidental Movie Magic needs one scripted stumble in my earpiece.\"\n[Over Gary's shoulder as Linda stops the rhythm.]\nLinda: (rapid brisk energetic, reassuring insistence, faux-zen, shrill, Smile tightens; eyes widen) \"Community media needs comfort notes before another take.\"\n[Doorway profile, Chris framed beside the dim prompt.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Late-stage capitalism schedules spontaneity down to syllables.\"\n\nCamera: Profile coverage, speaker cuts, listeners held in frame. Native spoken audio.\n\nSFX: A short prompt tone under the room hum.",
+        "source_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Linda,[@reference_image_3]+[reference_audio_3]=Chris,[@reference_image_4]=Height chart(Gary>Chris>Linda,scale only).\n\nCast behavior: Gary: grievance-rally cadence, measuring every beat | Linda: wellness-minded, careful but increasingly firm phrasing | Chris: low-energy drawl, dry systems commentary.\n\nLock: muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display. Framing now: Medium; furniture in frame. Prop lock: Keep the teleprompter fixed dim no loose props. Pace: Tighter turns, with a brief pause after each claim.\n\nDialogue:\n[Medium two-shot as Gary assigns the cue.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Accidental Movie Magic needs one scripted stumble in my earpiece.\"\n[Over Gary's shoulder as Linda stops the rhythm.]\nLinda: (rapid brisk energetic, reassuring insistence, faux-zen, shrill, Smile tightens; eyes widen) \"Community media needs comfort notes before another take.\"\n[Doorway profile, Chris framed beside the dim prompt.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Late-stage capitalism schedules spontaneity down to syllables.\"\n\nCamera: Profile coverage, speaker cuts, listeners held in frame. Native spoken audio.\n\nSFX: A short prompt tone under the room hum.",
+        "vidu_prompt_chars": 1748,
+        "prompt_budget_chars": 2000,
+        "vidu_duration_sec": 11
+      },
+      {
+        "scene_id": 3,
+        "title": "The Prompt Goes Live",
+        "duration_sec": 11,
+        "location": "County library community media lab",
+        "camera_cue": "Closer coverage as the dim prompt changes and the group clocks it.",
+        "scene_action": "Gary firm-nods, jaw set, open hands near chest. Linda's smile tightens; eyes widen; palms on chest. Chris gives a small shrug, flat stare aside, earbuds stay on. Chloe raises one finger, sharp smile, phone still at chest.",
+        "sfx": "A faint electronic chirp, then room tone.",
+        "prop_lock": "Prop lock: The fixed dim teleprompter is the only visible tech prop.",
+        "pace": "Pace: Reveal the prompt change, then let the reactions land.",
+        "camera_footer": "Speaker cuts, reaction holds, restrained push-in on the reveal.",
+        "cast_behavior": "Cast behavior: Gary: grievance-rally cadence, trying to reclaim the take | Chris: low-energy drawl, calmly owning the technical detour | Chloe: internet-poll logic, unimpressed and quick.",
+        "characters": [
+          "chloe",
+          "chris",
+          "gary",
+          "linda"
+        ],
+        "dialogue": [
+          {
+            "character": "chris",
+            "text": "I set experimental mode; your earpiece cues broadcast aloud.",
+            "voice_tag": "rapid brisk deadpan",
+            "action": "Small shrug; flat stare aside; earbuds stay on.",
+            "camera_cue": "Push in from the dim prompt to Chris.",
+            "sfx": ""
+          },
+          {
+            "character": "gary",
+            "text": "Holding space for this take, though my cue says reset.",
+            "voice_tag": "rapid brisk energetic grievance-rally",
+            "action": "Firm nod; jaw set; open hands near chest.",
+            "camera_cue": "Close speaker shot, then Gary's listeners in frame.",
+            "sfx": ""
+          },
+          {
+            "character": "chloe",
+            "text": "Cooked. Not the movie, Gary; viewers vote on outtakes.",
+            "voice_tag": "rapid brisk energetic, meme-dry",
+            "action": "One finger up; sharp smile; phone still at chest.",
+            "camera_cue": "Reaction close-up as Chloe delivers the poll verdict.",
+            "sfx": ""
+          }
+        ],
+        "set_bible": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+        "set_lock": "honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; muted sage walls. Framing now: Left bias; key light in view.",
+        "time_start_sec": 22,
+        "time_end_sec": 33,
+        "time_range": "00:22\u201300:33",
+        "vidu_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Chris,[@reference_image_2]+[reference_audio_2]=Gary,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, trying to reclaim the take | Chris: low-energy drawl, calmly owning the technical detour | Chloe: internet-poll logic, unimpressed and quick.\n\nLock: honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; muted sage walls. Framing now: Left bias; key light in view. Prop lock: The fixed dim teleprompter is the only visible tech prop. Pace: Reveal the prompt change, then let the reactions land.\n\nDialogue:\n[Push in from the dim prompt to Chris.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"I set experimental mode; your earpiece cues broadcast aloud.\"\n[Close speaker shot, then Gary's listeners in frame.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Holding space for this take, though my cue says reset.\"\n[Reaction close-up as Chloe delivers the poll verdict.]\nChloe: (rapid brisk energetic, meme-dry, fry, pr shark, One finger up; sharp smile; two eyes only) \"Cooked. Not the movie, Gary; viewers vote on outtakes.\"\n\nCamera: Speaker cuts, reaction holds, restrained push-in on the reveal. Native spoken audio.\n\nSFX: A faint electronic chirp, then room tone.",
+        "source_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Chris,[@reference_image_2]+[reference_audio_2]=Gary,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, trying to reclaim the take | Chris: low-energy drawl, calmly owning the technical detour | Chloe: internet-poll logic, unimpressed and quick.\n\nLock: honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; muted sage walls. Framing now: Left bias; key light in view. Prop lock: The fixed dim teleprompter is the only visible tech prop. Pace: Reveal the prompt change, then let the reactions land.\n\nDialogue:\n[Push in from the dim prompt to Chris.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"I set experimental mode; your earpiece cues broadcast aloud.\"\n[Close speaker shot, then Gary's listeners in frame.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Holding space for this take, though my cue says reset.\"\n[Reaction close-up as Chloe delivers the poll verdict.]\nChloe: (rapid brisk energetic, meme-dry, fry, pr shark, One finger up; sharp smile; two eyes only) \"Cooked. Not the movie, Gary; viewers vote on outtakes.\"\n\nCamera: Speaker cuts, reaction holds, restrained push-in on the reveal. Native spoken audio.\n\nSFX: A faint electronic chirp, then room tone.",
+        "vidu_prompt_chars": 1763,
+        "prompt_budget_chars": 2000,
+        "vidu_duration_sec": 11
+      },
+      {
+        "scene_id": 4,
+        "title": "Gary Demands a Director\u2019s Cut",
+        "duration_sec": 11,
+        "location": "County library community media lab",
+        "camera_cue": "Wide on the room hearing the cue, then push toward Gary.",
+        "scene_action": "Gary's jaw sets; he firm-nods, open hands near chest. Linda's smile tightens; eyes widen; palms on chest. Chris gives a small shrug, flat stare aside, earbuds stay on. Chloe raises one finger, sharp smile, phone still at chest.",
+        "sfx": "Gary's cue echoes; anonymous audience applause rises.",
+        "prop_lock": "Prop lock: Empty hands; teleprompter remains fixed in the background.",
+        "pace": "Pace: Let the accidental monologue peak, then hold for applause.",
+        "camera_footer": "Room-wide reaction, cut to Gary, hold on the group's response.",
+        "cast_behavior": "Cast behavior: Gary: grievance-rally cadence, converting embarrassment into a claim | Chris: low-energy drawl, matter-of-fact about the failure | Chloe: poll-driven certainty, seeing the outtake win.",
+        "characters": [
+          "chloe",
+          "chris",
+          "gary",
+          "linda"
+        ],
+        "dialogue": [
+          {
+            "character": "chris",
+            "text": "Your earpiece broadcasts each frantic direction through speakers.",
+            "voice_tag": "rapid brisk deadpan",
+            "action": "Small shrug; flat stare aside; earbuds stay on.",
+            "camera_cue": "Profile on Chris, with the room listening behind him.",
+            "sfx": ""
+          },
+          {
+            "character": "gary",
+            "text": "Then certify this accidental monologue as a director\u2019s cut.",
+            "voice_tag": "rapid brisk energetic grievance-rally",
+            "action": "Firm nod; jaw set; open hands near chest.",
+            "camera_cue": "Brisk push-in as Gary turns the echo into a demand.",
+            "sfx": ""
+          },
+          {
+            "character": "chloe",
+            "text": "The vote flipped; they loved the outtake, not the film.",
+            "voice_tag": "rapid brisk energetic, amused deadpan",
+            "action": "One finger up; sharp smile; phone still at chest.",
+            "camera_cue": "Over Gary's shoulder to Chloe holding her verdict.",
+            "sfx": ""
+          }
+        ],
+        "set_bible": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+        "set_lock": "two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab. Framing now: Right bias; side set edge.",
+        "time_start_sec": 33,
+        "time_end_sec": 44,
+        "time_range": "00:33\u201300:44",
+        "vidu_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Chris,[@reference_image_2]+[reference_audio_2]=Gary,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, converting embarrassment into a claim | Chris: low-energy drawl, matter-of-fact about the failure | Chloe: poll-driven certainty, seeing the outtake win.\n\nLock: two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab. Framing now: Right bias; side set edge. Prop lock: Empty hands teleprompter remains fixed in the background. Pace: Let the accidental monologue peak, then hold for applause.\n\nDialogue:\n[Profile on Chris, with the room listening behind him.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Your earpiece broadcasts each frantic direction through speakers.\"\n[Brisk push-in as Gary turns the echo into a demand.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Then certify this accidental monologue as a director\u2019s cut.\"\n[Over Gary's shoulder to Chloe holding her verdict.]\nChloe: (rapid brisk energetic, amused deadpan, fry, pr shark, One finger up; sharp smile; two eyes only) \"The vote flipped; they loved the outtake, not the film.\"\n\nCamera: Room-wide reaction, cut to Gary, hold on the group's response. Native spoken audio.\n\nSFX: Gary's cue echoes; anonymous audience applause rises.",
+        "source_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Chris,[@reference_image_2]+[reference_audio_2]=Gary,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, converting embarrassment into a claim | Chris: low-energy drawl, matter-of-fact about the failure | Chloe: poll-driven certainty, seeing the outtake win.\n\nLock: two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab. Framing now: Right bias; side set edge. Prop lock: Empty hands teleprompter remains fixed in the background. Pace: Let the accidental monologue peak, then hold for applause.\n\nDialogue:\n[Profile on Chris, with the room listening behind him.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Your earpiece broadcasts each frantic direction through speakers.\"\n[Brisk push-in as Gary turns the echo into a demand.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Then certify this accidental monologue as a director\u2019s cut.\"\n[Over Gary's shoulder to Chloe holding her verdict.]\nChloe: (rapid brisk energetic, amused deadpan, fry, pr shark, One finger up; sharp smile; two eyes only) \"The vote flipped; they loved the outtake, not the film.\"\n\nCamera: Room-wide reaction, cut to Gary, hold on the group's response. Native spoken audio.\n\nSFX: Gary's cue echoes; anonymous audience applause rises.",
+        "vidu_prompt_chars": 1818,
+        "prompt_budget_chars": 2000,
+        "vidu_duration_sec": 11
+      },
+      {
+        "scene_id": 5,
+        "title": "The Outtake Gets Its Title",
+        "duration_sec": 11,
+        "location": "County library community media lab",
+        "camera_cue": "Group two-shot into a close finish on Chloe's punchline.",
+        "scene_action": "Gary firm-nods, jaw set, open hands near chest. Linda's smile tightens; eyes widen; palms on chest. Chris gives a small shrug, flat stare aside, earbuds stay on. Chloe raises one finger, sharp smile, phone still at chest.",
+        "sfx": "Applause trails off beneath a final soft prompt tone.",
+        "prop_lock": "Prop lock: No handled props; only the fixed dim prompt remains.",
+        "pace": "Pace: Brief acknowledgment, then a clean punchline hold.",
+        "camera_footer": "Group coverage, cut to Chloe, hold the final reaction beat.",
+        "cast_behavior": "Cast behavior: Gary: grievance-rally cadence, solemnly claiming the mishap | Chris: low-energy drawl, refusing to inflate the result | Chloe: concise sales logic, turning the vote into a title.",
+        "characters": [
+          "chloe",
+          "chris",
+          "gary",
+          "linda"
+        ],
+        "dialogue": [
+          {
+            "character": "gary",
+            "text": "Please certify the director\u2019s cut; applause counts as paperwork.",
+            "voice_tag": "rapid brisk energetic grievance-rally",
+            "action": "Firm nod; jaw set; open hands near chest.",
+            "camera_cue": "Medium on Gary with the applauding room behind him.",
+            "sfx": ""
+          },
+          {
+            "character": "chris",
+            "text": "Speakers repeated your cues, not the version you planned.",
+            "voice_tag": "rapid brisk deadpan",
+            "action": "Small shrug; flat stare aside; earbuds stay on.",
+            "camera_cue": "Side two-shot as Chris punctures Gary's claim.",
+            "sfx": ""
+          },
+          {
+            "character": "chloe",
+            "text": "The caps sold out: I Wasn't Acting.",
+            "voice_tag": "rapid brisk energetic, satisfied deadpan",
+            "action": "One finger up; sharp smile; phone still at chest.",
+            "camera_cue": "Close on Chloe for the title and final hold.",
+            "sfx": ""
+          }
+        ],
+        "set_bible": "County library community media lab; muted sage walls; honey-oak floor; two low gray chairs and a narrow worktable; tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display",
+        "set_lock": "tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab; muted sage walls; honey-oak floor. Framing now: OTS push; set still readable.",
+        "time_start_sec": 44,
+        "time_end_sec": 55,
+        "time_range": "00:44\u201300:55",
+        "vidu_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Chris,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, solemnly claiming the mishap | Chris: low-energy drawl, refusing to inflate the result | Chloe: concise sales logic, turning the vote into a title.\n\nLock: tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab; muted sage walls; honey-oak floor. Framing now: OTS push; set still readable. Prop lock: No handled props only the fixed dim prompt remains. Pace: Brief acknowledgment, then a clean punchline hold.\n\nDialogue:\n[Medium on Gary with the applauding room behind him.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Please certify the director\u2019s cut; applause counts as paperwork.\"\n[Side two-shot as Chris punctures Gary's claim.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Speakers repeated your cues, not the version you planned.\"\n[Close on Chloe for the title and final hold.]\nChloe: (rapid brisk energetic, satisfied deadpan, fry, pr shark, One finger up; sharp smile; two eyes only) \"The caps sold out: I Wasn't Acting.\"\n\nCamera: Group coverage, cut to Chloe, hold the final reaction beat. Native spoken audio.\n\nSFX: Applause trails off beneath a final soft prompt tone.",
+        "source_prompt": "Stylized 2D/3D cartoon/cel-shaded only\u2014bold outlines, flat color, sitcom faces; never photoreal, live-action, or realistic refs. Exactly 2 hands+2 eyes/character(1 pupil/eye\u2014never 4). No on-screen text; screens=matte/dim; lip-sync; minimal props.\n\nRefs(face/clothes): [@reference_image_1]+[reference_audio_1]=Gary,[@reference_image_2]+[reference_audio_2]=Chris,[@reference_image_3]+[reference_audio_3]=Chloe,[@reference_image_4]=Height chart(Gary>Chris>Chloe,scale only).\n\nCast behavior: Gary: grievance-rally cadence, solemnly claiming the mishap | Chris: low-energy drawl, refusing to inflate the result | Chloe: concise sales logic, turning the vote into a title.\n\nLock: tall window at frame left casts cool afternoon light; one fixed teleprompter has a matte-charcoal; softly dim display; County library community media lab; muted sage walls; honey-oak floor. Framing now: OTS push; set still readable. Prop lock: No handled props only the fixed dim prompt remains. Pace: Brief acknowledgment, then a clean punchline hold.\n\nDialogue:\n[Medium on Gary with the applauding room behind him.]\nGary: (rapid brisk energetic grievance-rally, therapist, Firm nod; jaw set) \"Please certify the director\u2019s cut; applause counts as paperwork.\"\n[Side two-shot as Chris punctures Gary's claim.]\nChris: (rapid brisk deadpan, monotone, Small shrug; flat stare aside) \"Speakers repeated your cues, not the version you planned.\"\n[Close on Chloe for the title and final hold.]\nChloe: (rapid brisk energetic, satisfied deadpan, fry, pr shark, One finger up; sharp smile; two eyes only) \"The caps sold out: I Wasn't Acting.\"\n\nCamera: Group coverage, cut to Chloe, hold the final reaction beat. Native spoken audio.\n\nSFX: Applause trails off beneath a final soft prompt tone.",
+        "vidu_prompt_chars": 1756,
+        "prompt_budget_chars": 2000,
+        "vidu_duration_sec": 11
+      }
+    ],
+    "dialogue_lines": [
+      {
+        "index": 1,
+        "line_id": "line_1",
+        "scene_id": 1,
+        "character": "gary",
+        "time_start": 0.0,
+        "time_end": 3.7,
+        "camera_cue": "Wide-to-medium as Gary claims the room.",
+        "text": "That behind-the-scenes clip sold me on this workshop.",
+        "emotion": "rapid brisk energetic grievance-rally",
+        "voice_tag": "rapid brisk energetic grievance-rally",
+        "action": "Firm nod; jaw set; open hands near chest.",
+        "vidu_action": "Firm nod; jaw set; open hands near chest.",
+        "sfx": ""
+      },
+      {
+        "index": 2,
+        "line_id": "line_2",
+        "scene_id": 1,
+        "character": "linda",
+        "time_start": 3.7,
+        "time_end": 7.3,
+        "camera_cue": "Gentle push-in as Linda pauses the setup.",
+        "text": "Vibrational frequency first; my comfort notes precede every take.",
+        "emotion": "rapid brisk energetic, soothing certainty",
+        "voice_tag": "rapid brisk energetic, soothing certainty",
+        "action": "Smile tightens; eyes widen; palms on chest.",
+        "vidu_action": "Smile tightens; eyes widen; palms on chest.",
+        "sfx": ""
+      },
+      {
+        "index": 3,
+        "line_id": "line_3",
+        "scene_id": 1,
+        "character": "chloe",
+        "time_start": 7.3,
+        "time_end": 11.0,
+        "camera_cue": "Over Gary's shoulder toward Chloe's live reaction.",
+        "text": "My live vote asks: genius take or scripted stumble?",
+        "emotion": "rapid brisk energetic, meme-dry",
+        "voice_tag": "rapid brisk energetic, meme-dry",
+        "action": "One finger up; sharp smile; phone still at chest.",
+        "vidu_action": "One finger up; sharp smile; phone still at chest.",
+        "sfx": ""
+      },
+      {
+        "index": 4,
+        "line_id": "line_4",
+        "scene_id": 2,
+        "character": "gary",
+        "time_start": 11.0,
+        "time_end": 14.7,
+        "camera_cue": "Medium two-shot as Gary assigns the cue.",
+        "text": "Accidental Movie Magic needs one scripted stumble in my earpiece.",
+        "emotion": "rapid brisk energetic grievance-rally",
+        "voice_tag": "rapid brisk energetic grievance-rally",
+        "action": "Firm nod; jaw set; open hands near chest.",
+        "vidu_action": "Firm nod; jaw set; open hands near chest.",
+        "sfx": ""
+      },
+      {
+        "index": 5,
+        "line_id": "line_5",
+        "scene_id": 2,
+        "character": "linda",
+        "time_start": 14.7,
+        "time_end": 18.3,
+        "camera_cue": "Over Gary's shoulder as Linda stops the rhythm.",
+        "text": "Community media needs comfort notes before another take.",
+        "emotion": "rapid brisk energetic, reassuring insistence",
+        "voice_tag": "rapid brisk energetic, reassuring insistence",
+        "action": "Smile tightens; eyes widen; palms on chest.",
+        "vidu_action": "Smile tightens; eyes widen; palms on chest.",
+        "sfx": ""
+      },
+      {
+        "index": 6,
+        "line_id": "line_6",
+        "scene_id": 2,
+        "character": "chris",
+        "time_start": 18.3,
+        "time_end": 22.0,
+        "camera_cue": "Doorway profile, Chris framed beside the dim prompt.",
+        "text": "Late-stage capitalism schedules spontaneity down to syllables.",
+        "emotion": "rapid brisk deadpan",
+        "voice_tag": "rapid brisk deadpan",
+        "action": "Small shrug; flat stare aside; earbuds stay on.",
+        "vidu_action": "Small shrug; flat stare aside; earbuds stay on.",
+        "sfx": ""
+      },
+      {
+        "index": 7,
+        "line_id": "line_7",
+        "scene_id": 3,
+        "character": "chris",
+        "time_start": 22.0,
+        "time_end": 25.7,
+        "camera_cue": "Push in from the dim prompt to Chris.",
+        "text": "I set experimental mode; your earpiece cues broadcast aloud.",
+        "emotion": "rapid brisk deadpan",
+        "voice_tag": "rapid brisk deadpan",
+        "action": "Small shrug; flat stare aside; earbuds stay on.",
+        "vidu_action": "Small shrug; flat stare aside; earbuds stay on.",
+        "sfx": ""
+      },
+      {
+        "index": 8,
+        "line_id": "line_8",
+        "scene_id": 3,
+        "character": "gary",
+        "time_start": 25.7,
+        "time_end": 29.3,
+        "camera_cue": "Close speaker shot, then Gary's listeners in frame.",
+        "text": "Holding space for this take, though my cue says reset.",
+        "emotion": "rapid brisk energetic grievance-rally",
+        "voice_tag": "rapid brisk energetic grievance-rally",
+        "action": "Firm nod; jaw set; open hands near chest.",
+        "vidu_action": "Firm nod; jaw set; open hands near chest.",
+        "sfx": ""
+      },
+      {
+        "index": 9,
+        "line_id": "line_9",
+        "scene_id": 3,
+        "character": "chloe",
+        "time_start": 29.3,
+        "time_end": 33.0,
+        "camera_cue": "Reaction close-up as Chloe delivers the poll verdict.",
+        "text": "Cooked. Not the movie, Gary; viewers vote on outtakes.",
+        "emotion": "rapid brisk energetic, meme-dry",
+        "voice_tag": "rapid brisk energetic, meme-dry",
+        "action": "One finger up; sharp smile; phone still at chest.",
+        "vidu_action": "One finger up; sharp smile; phone still at chest.",
+        "sfx": ""
+      },
+      {
+        "index": 10,
+        "line_id": "line_10",
+        "scene_id": 4,
+        "character": "chris",
+        "time_start": 33.0,
+        "time_end": 36.7,
+        "camera_cue": "Profile on Chris, with the room listening behind him.",
+        "text": "Your earpiece broadcasts each frantic direction through speakers.",
+        "emotion": "rapid brisk deadpan",
+        "voice_tag": "rapid brisk deadpan",
+        "action": "Small shrug; flat stare aside; earbuds stay on.",
+        "vidu_action": "Small shrug; flat stare aside; earbuds stay on.",
+        "sfx": ""
+      },
+      {
+        "index": 11,
+        "line_id": "line_11",
+        "scene_id": 4,
+        "character": "gary",
+        "time_start": 36.7,
+        "time_end": 40.3,
+        "camera_cue": "Brisk push-in as Gary turns the echo into a demand.",
+        "text": "Then certify this accidental monologue as a director\u2019s cut.",
+        "emotion": "rapid brisk energetic grievance-rally",
+        "voice_tag": "rapid brisk energetic grievance-rally",
+        "action": "Firm nod; jaw set; open hands near chest.",
+        "vidu_action": "Firm nod; jaw set; open hands near chest.",
+        "sfx": ""
+      },
+      {
+        "index": 12,
+        "line_id": "line_12",
+        "scene_id": 4,
+        "character": "chloe",
+        "time_start": 40.3,
+        "time_end": 44.0,
+        "camera_cue": "Over Gary's shoulder to Chloe holding her verdict.",
+        "text": "The vote flipped; they loved the outtake, not the film.",
+        "emotion": "rapid brisk energetic, amused deadpan",
+        "voice_tag": "rapid brisk energetic, amused deadpan",
+        "action": "One finger up; sharp smile; phone still at chest.",
+        "vidu_action": "One finger up; sharp smile; phone still at chest.",
+        "sfx": ""
+      },
+      {
+        "index": 13,
+        "line_id": "line_13",
+        "scene_id": 5,
+        "character": "gary",
+        "time_start": 44.0,
+        "time_end": 47.7,
+        "camera_cue": "Medium on Gary with the applauding room behind him.",
+        "text": "Please certify the director\u2019s cut; applause counts as paperwork.",
+        "emotion": "rapid brisk energetic grievance-rally",
+        "voice_tag": "rapid brisk energetic grievance-rally",
+        "action": "Firm nod; jaw set; open hands near chest.",
+        "vidu_action": "Firm nod; jaw set; open hands near chest.",
+        "sfx": ""
+      },
+      {
+        "index": 14,
+        "line_id": "line_14",
+        "scene_id": 5,
+        "character": "chris",
+        "time_start": 47.7,
+        "time_end": 51.3,
+        "camera_cue": "Side two-shot as Chris punctures Gary's claim.",
+        "text": "Speakers repeated your cues, not the version you planned.",
+        "emotion": "rapid brisk deadpan",
+        "voice_tag": "rapid brisk deadpan",
+        "action": "Small shrug; flat stare aside; earbuds stay on.",
+        "vidu_action": "Small shrug; flat stare aside; earbuds stay on.",
+        "sfx": ""
+      },
+      {
+        "index": 15,
+        "line_id": "line_15",
+        "scene_id": 5,
+        "character": "chloe",
+        "time_start": 51.3,
+        "time_end": 55.0,
+        "camera_cue": "Close on Chloe for the title and final hold.",
+        "text": "The caps sold out: I Wasn't Acting.",
+        "emotion": "rapid brisk energetic, satisfied deadpan",
+        "voice_tag": "rapid brisk energetic, satisfied deadpan",
+        "action": "One finger up; sharp smile; phone still at chest.",
+        "vidu_action": "One finger up; sharp smile; phone still at chest.",
+        "sfx": ""
+      }
+    ],
+    "prompt_budget_chars": 2000,
+    "script_mode": "ai_generated"
+  }
+}

@@ -1,0 +1,189 @@
+[
+  {
+    "pitch": "Keep the Mistake",
+    "eval": {
+      "score": 10,
+      "flaws": [],
+      "goods": [
+        "5 scenes",
+        "all prompts \u22642000",
+        "prop_lock varies",
+        "pace varies",
+        "linda lexicon \u22641",
+        "mid-nouns spoken=['wobbling camera mount', 'foam scenery', 'overbuilt prop rig']",
+        "climax tokens in S4/S5",
+        "merch in S5"
+      ],
+      "mid_nouns": [
+        "wobbling camera mount",
+        "foam scenery",
+        "overbuilt prop rig",
+        "padded rink barrier",
+        "town ice rink",
+        "his wobbling camera"
+      ],
+      "climax": "When Gary\u2019s overbuilt prop rig tips onto the padded rink barrier",
+      "titles": [
+        "Scheduled Spontaneity",
+        "The Engineered Cue",
+        "The Foam Scenery Test",
+        "The Barrier Becomes the Frame",
+        "The Blooper Gets the Final Edit"
+      ],
+      "merch": "Keep the Mistake"
+    },
+    "s5": [
+      "Feed keeps the stumble; your directing notes are gone.",
+      "Scoreboard logged the cue; accident remains technically scheduled.",
+      "The feed cut my genius, then begged me to Keep the Mistake."
+    ],
+    "titles": [
+      "Scheduled Spontaneity",
+      "The Engineered Cue",
+      "The Foam Scenery Test",
+      "The Barrier Becomes the Frame",
+      "The Blooper Gets the Final Edit"
+    ]
+  },
+  {
+    "pitch": "CPI at Checkout",
+    "eval": {
+      "score": 10,
+      "flaws": [],
+      "goods": [
+        "5 scenes",
+        "all prompts \u22642000",
+        "prop_lock varies",
+        "pace varies",
+        "gary lexicon \u22641",
+        "linda lexicon \u22641",
+        "mid-nouns spoken=['the inflation', 'board', 'already beaten inflation']",
+        "climax tokens in S4/S5",
+        "merch in S5"
+      ],
+      "mid_nouns": [
+        "the inflation",
+        "board",
+        "already beaten inflation",
+        "check",
+        "benchmark rate",
+        "tub of yogurt"
+      ],
+      "climax": "tub of yogurt",
+      "titles": [
+        "The Grocery Total Lands",
+        "The Board Makes Its Case",
+        "Personal Indicators",
+        "Yogurt Outvotes the Forecast",
+        "The Forecast Gets a New Title"
+      ],
+      "merch": "CPI at Checkout"
+    },
+    "s5": [
+      "The forecast is technically accurate, emotionally expensive.",
+      "The yogurt has more reach than our family budget.",
+      "The tub runs checkout now; call my forecast CPI at Checkout."
+    ],
+    "titles": [
+      "The Grocery Total Lands",
+      "The Board Makes Its Case",
+      "Personal Indicators",
+      "Yogurt Outvotes the Forecast",
+      "The Forecast Gets a New Title"
+    ]
+  },
+  {
+    "pitch": "Field Trip Firmware",
+    "eval": {
+      "score": 10,
+      "flaws": [],
+      "goods": [
+        "5 scenes",
+        "all prompts \u22642000",
+        "prop_lock varies",
+        "pace varies",
+        "gary lexicon \u22641",
+        "linda lexicon \u22641",
+        "mid-nouns spoken=['field-trip QR badges', 'connected car syncs', 'foam school-zone obstacles']",
+        "climax tokens in S4/S5",
+        "merch in S5"
+      ],
+      "mid_nouns": [
+        "field-trip QR badges",
+        "connected car syncs",
+        "foam school-zone obstacles",
+        "fake field-trip QR",
+        "a school",
+        "connected car"
+      ],
+      "climax": "Chloe streams his increasingly frantic run through the foam school-zone obstacles",
+      "titles": [
+        "The Dashboard Outs The Volunteer",
+        "QR Badges Meet The Sync",
+        "The Route Reaches School",
+        "Gary Becomes Part Of The Lane",
+        "The Car Gets A Personal Brand"
+      ],
+      "merch": "Field Trip Firmware"
+    },
+    "s5": [
+      "The livestream made Gary the expo\u2019s accidental demo.",
+      "Attendance synced; our absence has excellent mileage.",
+      "The car logged everything; I call that Field Trip Firmware."
+    ],
+    "titles": [
+      "The Dashboard Outs The Volunteer",
+      "QR Badges Meet The Sync",
+      "The Route Reaches School",
+      "Gary Becomes Part Of The Lane",
+      "The Car Gets A Personal Brand"
+    ]
+  },
+  {
+    "pitch": "Alibi at the Tee Box",
+    "eval": {
+      "score": 10,
+      "flaws": [],
+      "goods": [
+        "5 scenes",
+        "all prompts \u22642000",
+        "prop_lock varies",
+        "pace varies",
+        "gary lexicon \u22641",
+        "linda lexicon \u22641",
+        "mid-nouns spoken=['indoor golf simulator', 'launch monitor projects', 'launch monitor']",
+        "climax tokens in S4/S5",
+        "merch in S5"
+      ],
+      "mid_nouns": [
+        "indoor golf simulator",
+        "launch monitor projects",
+        "catches Chris vaping",
+        "launch monitor",
+        "homemade vapor-detection rig",
+        "off the simulator"
+      ],
+      "climax": "Chloe sells the clip\u2019s first batch of alibi cards.",
+      "titles": [
+        "Scores Go Public",
+        "The Parent Hearing",
+        "Eyebrow Detection",
+        "Alibi Cards Hit the Bay",
+        "The Family Brand"
+      ],
+      "merch": "Alibi at the Tee Box"
+    },
+    "s5": [
+      "I came to inspect a swing and launched a family brand.",
+      "Our household frequency now has a revenue stream.",
+      "My alibi cards outsold our score; Alibi at the Tee Box."
+    ],
+    "titles": [
+      "Scores Go Public",
+      "The Parent Hearing",
+      "Eyebrow Detection",
+      "Alibi Cards Hit the Bay",
+      "The Family Brand"
+    ]
+  }
+]

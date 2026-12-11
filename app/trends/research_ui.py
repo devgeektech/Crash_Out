@@ -2704,7 +2704,13 @@ def pitch_mode_for_selection(
     selected_ids: Sequence[str],
     user_id: Optional[int] = None,
 ) -> str:
-    """Return create | view | disabled based on current single selection."""
+    """
+    Cache-only create | view | disabled hint.
+
+    Studio UI overrides this via ``_pitch_btn_mode_for_selection`` so that any
+    existing episode for the topic forces View Pitch (Create Pitch only after
+    Mockup/scheduler for topics that have never been pitched).
+    """
     selected = [str(s).strip() for s in (selected_ids or []) if str(s).strip()]
     if not selected:
         return "disabled"

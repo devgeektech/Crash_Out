@@ -91,8 +91,252 @@ def _clean_roster_field(text: str, *, max_len: int = 0) -> str:
     return ""
 
 
+def _fit_story_field(text: str, *, max_len: int) -> str:
+    """
+    Keep as many whole sentences as fit in max_len (pitch fidelity needs the
+    mid-beats + climax, not only the opening clause). Never mid-string "…".
+    """
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return ""
+    if not max_len or len(cleaned) <= max_len:
+        return cleaned
+    parts = re.split(r"(?<=[.!?])\s+", cleaned)
+    kept: List[str] = []
+    total = 0
+    for part in parts:
+        piece = part.strip()
+        if not piece:
+            continue
+        add = len(piece) + (1 if kept else 0)
+        if total + add > max_len:
+            break
+        kept.append(piece)
+        total += add
+    if kept:
+        return " ".join(kept)
+    # Single oversized sentence — fall back to first clause helper.
+    return _clean_roster_field(cleaned, max_len=max_len)
+
+
 def _estimate_tokens(text: str) -> int:
     return estimate_prompt_tokens(text or "")
+
+
+def rewrite_merch_colon_label(text: str, merch_hook: str) -> str:
+    """
+    Convert `HOOK: explanation` S5 dumps into a spoken twist that still contains
+    the exact merch hook. Does not change Vidu section structure — dialogue text only.
+    """
+    raw = " ".join((text or "").split()).strip()
+    hook = " ".join((merch_hook or "").split()).strip()
+    if not raw or not hook:
+        return raw
+    # Exact `HOOK: rest` or `HOOK - rest` (optional quotes).
+    pat = re.compile(
+        rf'^[\"\']?{re.escape(hook)}[\"\']?\s*[:\-—–]\s*(.+)$',
+        re.IGNORECASE,
+    )
+    m = pat.match(raw)
+    if not m:
+        return raw
+    rest = m.group(1).strip().rstrip(".")
+    if not rest:
+        return hook
+    # Keep word budget roughly intact: rest first, hook as closing clause.
+    woven = f"{rest}; {hook}."
+    # Soft cap for hook line (14 words guidance) — prefer whole clauses.
+    words = woven.split()
+    if len(words) <= 16:
+        return woven
+    # If still long, keep short rest + hook.
+    rest_words = rest.split()
+    keep = " ".join(rest_words[:8]).rstrip(",;")
+    return f"{keep}; {hook}."
+
+
+# Stop-words for pitch noun extraction (keep concrete story props only).
+_PITCH_NOUN_STOP = {
+    "a", "an", "the", "and", "or", "but", "for", "with", "from", "into", "onto",
+    "about", "after", "before", "while", "when", "where", "that", "this", "these",
+    "those", "their", "there", "then", "than", "them", "they", "she", "her", "his",
+    "him", "who", "whom", "whose", "which", "what", "why", "how", "has", "have",
+    "had", "was", "were", "are", "is", "been", "being", "will", "would", "could",
+    "should", "can", "may", "might", "must", "does", "did", "done", "doing",
+    "family", "episode", "story", "pitch", "comedy", "angle", "moment", "thing",
+    "someone", "anyone", "everyone", "people", "person", "woman", "man", "visitor",
+    "stranger", "crowd", "viewers", "audience", "content", "live", "poll",
+}
+
+
+def extract_pitch_story_anchors(
+    storyline: str,
+    *,
+    comedy_angle: str = "",
+    involvement: str = "",
+    limit: int = 6,
+) -> Tuple[List[str], str]:
+    """
+    Pull concrete mid-story nouns + a climax object phrase from THIS pitch.
+    Used in the user prompt so Agent 1 does not stamp a generic kiosk/voucher checklist.
+    """
+    blob = " ".join(
+        part for part in (storyline or "", comedy_angle or "", involvement or "") if part
+    )
+    # Concrete set-piece / prop heads (1–3 words ending on the head noun).
+    head = (
+        r"kiosk|booth|tunnel|door|doors|ramp|garage|platform|podium|counter|conveyor|"
+        r"check|voucher|qr(?:\s*code)?|sofa|tripod|camera|curtain|screen|ring|"
+        r"auction|car|rent|hoodie|spreadsheet|odds|poll|livestream|badge|lien|"
+        r"keys?|envelope|vacuum|bay|lane|bench|mic|plaque|placard|goose|"
+        r"hearing|farewell|presser|inflation|rate|scandal|lobster|vape|vaping|"
+        r"lawsuit|school|workers?|movie|scene|hoop|rink|barrier|scoreboard|rig|"
+        r"monitor|simulator|yogurt|board|firmware|dashboard|booth|alibi|"
+        r"hood|cape|fan|bot|shelves?|demo|salon|livestream|printouts?|resale"
+    )
+    phrase_pats = [
+        rf"\b((?:foam|roll-?up|revolving|mock[- ]hearing|loading|receiving|appreciation|"
+        rf"delivery|vacuum|auction|lease|rent[- ]counseling|oversized|display|padded|"
+        rf"wobbling|overbuilt|launch|indoor|connected|fake\s+field[- ]trip|"
+        rf"anti[- ]humidity|portable|salon|beauty[- ]supply|arbitrage)\s+"
+        rf"[A-Za-z][A-Za-z'-]{{0,20}}(?:\s+[A-Za-z][A-Za-z'-]{{0,20}})?)\b",
+        rf"\b((?:[A-Za-z][A-Za-z'-]{{0,18}}\s+){{0,2}}(?:{head}))\b",
+    ]
+    phrases: List[str] = []
+    seen_l: set[str] = set()
+
+    def _accept(phrase: str) -> None:
+        phrase = " ".join(phrase.split()).strip(" ,.;:")
+        # Drop leading/trailing articles + conjunction debris from regex edges.
+        phrase = re.sub(
+            r"(?i)^(a|an|the|for|into|onto|with|from|as|of|at|and|while|then)\s+",
+            "",
+            phrase,
+        ).strip()
+        phrase = re.sub(
+            r"(?i)\s+(a|an|the|for|into|onto|with|from|as|of|at|and|while|then)$",
+            "",
+            phrase,
+        ).strip(" ,.;:")
+        key = phrase.lower()
+        if len(phrase) < 3 or key in seen_l or key in _PITCH_NOUN_STOP:
+            return
+        # Prefer ≤3 tokens.
+        if len(phrase.split()) > 3:
+            phrase = " ".join(phrase.split()[-3:])
+            key = phrase.lower()
+            if key in seen_l or key in _PITCH_NOUN_STOP:
+                return
+        # Reject possessive debris / trailing verbs from messy regex edges.
+        if phrase.lower().startswith(("s ", "'s ")) or phrase.lower() in {
+            "are",
+            "is",
+            "was",
+            "were",
+            "beaten",
+            "declares",
+            "catches",
+        }:
+            return
+        toks = phrase.lower().split()
+        if toks and toks[-1] in _PITCH_NOUN_STOP | {"are", "is", "was", "were", "beaten", "declares", "catches"}:
+            phrase = " ".join(phrase.split()[:-1]).strip()
+            key = phrase.lower()
+            if len(phrase) < 3 or key in seen_l or key in _PITCH_NOUN_STOP:
+                return
+        seen_l.add(key)
+        phrases.append(phrase)
+
+    for pat in phrase_pats:
+        for m in re.finditer(pat, blob, flags=re.IGNORECASE):
+            _accept(m.group(1))
+            if len(phrases) >= limit:
+                break
+        if len(phrases) >= limit:
+            break
+
+    if len(phrases) < 3:
+        tokens = re.findall(r"[A-Za-z][A-Za-z'-]{4,}", blob)
+        for tok in tokens:
+            key = tok.lower()
+            if key in _PITCH_NOUN_STOP or key in seen_l:
+                continue
+            seen_l.add(key)
+            phrases.append(tok)
+            if len(phrases) >= limit:
+                break
+
+    mid = phrases[:limit]
+    # Climax: last sentence, then compress to a short object/action clause.
+    climax = ""
+    story = " ".join((storyline or "").split()).strip()
+    if story:
+        parts = re.split(r"(?<=[.!?])\s+", story)
+        tail = (parts[-1] if parts else story).strip()
+        # Prefer a clause with a strong verb near the end.
+        for sep in (", while ", ", then ", "; ", " as ", " and "):
+            if sep in tail:
+                tail = tail.split(sep)[-1].strip()
+        climax = _clean_roster_field(tail, max_len=120)
+    if not climax and mid:
+        climax = mid[-1]
+    return mid, climax
+
+
+def _dialogue_blob(script: Dict[str, Any], *, scene_slice: Optional[slice] = None) -> str:
+    scenes = list(script.get("scenes") or [])
+    if scene_slice is not None:
+        scenes = scenes[scene_slice]
+    bits: List[str] = []
+    for sc in scenes:
+        for line in sc.get("dialogue") or []:
+            bits.append(str(line.get("text") or ""))
+    return " ".join(bits).lower()
+
+
+def _token_hit(needle: str, haystack: str) -> bool:
+    n = " ".join((needle or "").lower().split()).strip()
+    if len(n) < 3:
+        return False
+    if n in haystack:
+        return True
+    toks = [
+        t
+        for t in re.findall(r"[a-z][a-z'-]{3,}", n)
+        if t
+        not in {"with", "from", "into", "onto", "that", "this", "their", "about", "whether"}
+    ]
+    if not toks:
+        return False
+    hits = sum(1 for t in toks if t in haystack)
+    return hits >= max(1, (len(toks) + 1) // 2)
+
+
+def fidelity_gap_message(
+    script: Dict[str, Any],
+    *,
+    mid_nouns: List[str],
+    climax_object: str,
+) -> str:
+    """
+    Soft structural check for Agent 1 retries — does not change Vidu sections.
+    Requires ≥2 mid-nouns in S2–S4 and climax object/action evidence in S4/S5.
+    """
+    s2_s4 = _dialogue_blob(script, scene_slice=slice(1, 4))
+    s4_s5 = _dialogue_blob(script, scene_slice=slice(3, 5))
+    spoken = [n for n in (mid_nouns or []) if _token_hit(n, s2_s4)]
+    gaps: List[str] = []
+    if mid_nouns and len(spoken) < min(2, len(mid_nouns)):
+        gaps.append(
+            "Pitch Fidelity: speak ≥2 MID-STORYLINE NOUNS in S2–S4 "
+            f"(have {spoken or 'none'}; need from {mid_nouns[:5]})."
+        )
+    if climax_object and not _token_hit(climax_object, s4_s5):
+        gaps.append(
+            "Meaningful Climax: name CLIMAX OBJECT/ACTION in S4 or S5 dialogue "
+            f"({climax_object[:120]})."
+        )
+    return " ".join(gaps)
 
 
 def _clamp_score(value: Any) -> float:
@@ -261,35 +505,34 @@ EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
 2. Audience Resonance — Gen Z/millennial suburban status anxiety, meme sarcasm, parent panic; group-chat specific, not PSA.
 3. Generational Connection — Gary/Linda worldview vs Chris/Chloe internet logic; both sides briefly "right".
 4. Comedy Potential — Every scene has a clear gag (verbal/body/status/visual); plantable toppers.
-5. Pitch Fidelity — Keep EPISODE NAME / STORYLINE / INVOLVEMENT / COMEDY ANGLE / POTENTIAL / MERCH; no parallel plot. Mid-storyline nouns from POSSIBLE STORYLINE (kiosk/machine, upgrade gag, vouchers/chaos, non-entrant winner, etc.) MUST be spoken in S2–S4 by swapping abstract filler — same 3 lines/scene + word caps; never add lines/sections.
+5. Pitch Fidelity — Hard requirement: S1 trigger + CHARACTER INVOLVEMENT roles must match the pitch; S2–S4 MUST speak ≥2 distinct user MID-STORYLINE NOUNS (swap filler inside existing 3 lines — never invent generic kiosk/voucher/non-entrant unless listed). No parallel plot.
 6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
 7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
-8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only (Gary nod/jaw/open hands; Linda smile/palms; Chris shrug/earbuds; Chloe finger/phone). cast_behavior = non-visual vibe/talk only. Simple one-beat gestures; no thrash/accordion.
-9. Dialogue Quality — Distinct spoken voices; word budgets; concrete > abstract; no interchangeable quips.
+8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only; cast_behavior non-visual, emotion-shifted per scene; simple one-beat gestures.
+9. Dialogue Quality — Distinct voices; concrete > abstract; each Say: lexicon ≤1 use per character/episode.
 10. Dialogue→Story — Each line escalates, reveals, or pushes climax; cut pure reaction filler.
 11. Humour Development — Plant → callback → topper; S3–S5 funnier because of S1–S2.
 12. Escalation — S1 trigger → S2 pressure → S3/S4 crack → S5 peak; no early peak/flatline.
-13. Meaningful Climax — S4/S5 earned by earlier plants (polls/papers/claims); no random twist.
-14. Punchline Strength — Exact MERCH HOOK as S5 joke twist (key word by S3; plant S1–4); sharpest laugh last.
+13. Meaningful Climax — Hard requirement: S4 or S5 MUST speak the listed CLIMAX OBJECT/ACTION (concrete payoff from THIS storyline — hood/fan/cape/door/goose/etc., not a generic “refuse the prize” unless that IS the pitch). Plant that object earlier when possible.
+14. Punchline Strength — Exact MERCH HOOK as S5 twist; never `HOOK: explanation` colon-label; key word by S3; plant S1–4.
 15. Merchandise Potential — Hook short, hoodie-ready, story-earned; copy verbatim into merch_punchline_trigger + S5 line.
 
 APPLY WHILE WRITING:
-- S1: on-pitch trigger + plant; speaker lexicon + Library gesture in action.
-- S2: raise stakes; name 1 concrete STORYLINE prop/machine beat (kiosk/raffle gear/upgrade) inside an existing line — swap filler, do not add a 4th line.
-- S3: merch key-word + callback; plant mid-plot consequence noun (voucher/odds glitch/chaos) in ≤1 line.
-- S4: escalate exposure; speak the pitch payoff setup (prize refused / non-entrant wins / display car) in existing word caps.
-- S5: strongest punchline + exact MERCH HOOK (no new subplot nouns that bloat the line).
-- Across: Pitch Fidelity = roles + trigger + mid-storyline nouns + refuse/winner beat + merch; Consistency (voice_tag + action gestures; cast_behavior non-visual); Escalation; compounding jokes.
-- Self-check: all 15 EVAL ≥8 inside 5-scene/field budgets — no new scenes/props/named extras; Vidu section order + char cap unchanged.
-- Avoid: off-topic S1; one-generation-only; joke-vending cast; unearned climax; rewritten merch; flat S3–S5; skipping STORYLINE mid-beats for generic quips.
+- S1: on-pitch everyday trigger + plant the climax object when natural; match involvement roles; ≤1 Say: lexicon; Library gesture in action.
+- S2: raise stakes with THIS pitch's mid-beat; speak 1 listed MID-STORYLINE NOUN (swap filler — not abstract status talk).
+- S3: merch key-word + a DIFFERENT listed mid noun in ≤1 line; keep cause-and-effect toward the climax object.
+- S4: speak CLIMAX OBJECT/ACTION from the user list as the physical crack/reversal; scene title names THAT beat.
+- S5: finish the same climax object/action + exact MERCH HOOK as closing twist clause — not `HOOK: explanation`.
+- Across: ≥2 mid-nouns spoken in S2–S4 + climax object in S4/S5 + merch; vary prop_lock/pace/cast_behavior; Vidu section order + char cap unchanged.
+- Avoid: off-topic S1; abstract status talk with no pitch props; generic checklist nouns; cloned prop_lock/pace; rewritten merch; climax that ignores the listed object.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase.
 
 PROP / PACE / CAMERA FOOTER / CAST BEHAVIOR (AI-owned — appear in the Vidu prompt):
-- prop_lock: 1 short clause for THIS clip. Prefer empty hands; at most ONE simple fixed bg prop already in set_lock (door, counter, orchid display, mic, chair). Ban juggling, stacking, flying/floating props, ring lights, tumblers/cups/bottles, multi-prop gags. Start with "Prop lock:".
-- pace: 1 short clause for THIS clip (continuous dialogue, no dead air, brisk cuts). Start with "Pace:".
+- prop_lock: 1 short clause for THIS clip (must differ across scenes). Prefer empty hands; at most ONE simple fixed bg prop already in set_lock. Ban juggling, stacking, flying/floating props, ring lights, tumblers/cups/bottles, multi-prop gags. Start with "Prop lock:".
+- pace: 1 short clause for THIS clip (must differ across scenes — e.g. establish / overlap / reveal hold). Start with "Pace:".
 - camera_footer: clip-wide filming grammar for THIS scene (cut-to-speaker, listeners in frame, locked set, beat-specific push-in/hold). Ban whip/orbit/hand-only inserts. Do NOT write 9:16 or "Medium upper-body" as a blanket default. Start with coverage words only (pipeline prefixes "Camera:").
-- cast_behavior: one NON-VISUAL line for speakers in THIS clip only (≤{MAX_VIDU_SOUNDS}). MUST follow Character Library non-visual SoT (style/archetype comedy vibe + tone + pacing / how they talk). Format: `Cast behavior: Name: comic vibe; how they talk | Name: ...`. Ban on-screen gestures (nods, jaw, hands, palms, shrugs, smiles, eyes, finger, phone-at-chest) — those belong ONLY in dialogue[].action / scene_action. No outfit/wardrobe words. Silent extras omitted.
+- cast_behavior: one NON-VISUAL line for speakers in THIS clip only (≤{MAX_VIDU_SOUNDS}). MUST follow Character Library non-visual SoT but shift vibe to the scene's emotion. Format: `Cast behavior: Name: comic vibe; how they talk | Name: ...`. Ban on-screen gestures (nods, jaw, hands, palms, shrugs, smiles, eyes, finger, phone-at-chest) — those belong ONLY in dialogue[].action / scene_action. No outfit/wardrobe words. Silent extras omitted.
 
 Return ONLY JSON:
 {{"location":"...","set_lock":"...","merch_punchline_trigger":"<exact MERCH HOOK verbatim>","scenes":[{{"scene_id":1,"title":"...","duration_sec":{_DEFAULT_CLIP_SEC},"location":"...","camera_cue":"...","scene_action":"ALL cast visible/reacting...","sfx":"...","prop_lock":"Prop lock: ...","pace":"Pace: ...","camera_footer":"...","cast_behavior":"Cast behavior: ...","characters":[{valid_ids_formatted}],"dialogue":[{{"character":"<id from cast>","text":"...","voice_tag":"rapid brisk energetic ...","action":"...","camera_cue":"...","sfx":""}}]}}]}}
@@ -667,9 +910,11 @@ class Agent1Scriptwriter:
             f"Required keys: {area_keys}. "
             "Include short notes that cite concrete evidence from the script. "
             "Rubric:\n"
-            "- story_structure: clear 5-beat escalate across scenes.\n"
+            "- story_structure: clear 5-beat escalate; score down if mid-story pitch props "
+            "are missing from S2–S4 or the climax ignores the pitch's physical payoff object.\n"
             "- character_consistency: roster voice/mannerisms stay consistent.\n"
-            "- comedy_and_escalation: each scene adds a new comedic beat.\n"
+            "- comedy_and_escalation: each scene adds a new comedic beat tied to THIS pitch "
+            "(not generic status talk); climax must feel earned by earlier plants.\n"
             "- merch_hook_integration: hook feels natural; exact merch phrase in climax.\n"
             "- vidu_compatibility: <=3 speakers/clip, prompt budget OK, cartoon-safe cues.\n"
             "- safety_and_audit_rules: ONLY dock for real Agent 1 audit violations. "
@@ -826,33 +1071,47 @@ class Agent1Scriptwriter:
             if sensitivity_flag:
                 meta_bits.append(f"sensitivity={sensitivity_flag}")
             meta_line = (" | ".join(meta_bits) + "\n") if meta_bits else ""
+            mid_nouns, climax_object = extract_pitch_story_anchors(
+                possible_storyline,
+                comedy_angle=comedy_angle,
+                involvement=character_involvement,
+                limit=6,
+            )
+            mid_nouns_line = ", ".join(mid_nouns) if mid_nouns else "(derive 3–5 concrete nouns from POSSIBLE STORYLINE)"
+            climax_line = climax_object or "(last concrete payoff object/action from POSSIBLE STORYLINE)"
             user_prompt = (
                 f"Write {SCENE_COUNT}×{_DEFAULT_CLIP_SEC}s CRASH OUT script JSON from this approved pitch card.\n"
-                f"EPISODE NAME: {_clean_roster_field(episode_name, max_len=160)}\n"
+                f"EPISODE NAME: {_clean_roster_field(episode_name, max_len=240)}\n"
                 f"MERCH PUNCHLINE (exact — copy into merch_punchline_trigger verbatim; same as EPISODE NAME): "
-                f"{_clean_roster_field(merch_hook, max_len=80)}\n"
-                f"EPISODE POTENTIAL: {_clean_roster_field(episode_potential, max_len=280)}\n"
-                f"CHARACTER INVOLVEMENT: {_clean_roster_field(character_involvement, max_len=400)}\n"
-                f"POSSIBLE STORYLINE: {_clean_roster_field(possible_storyline, max_len=520)}\n"
-                f"COMEDY ANGLE: {_clean_roster_field(comedy_angle, max_len=280)}\n"
+                f"{_clean_roster_field(merch_hook, max_len=160)}\n"
+                f"EPISODE POTENTIAL: {_fit_story_field(episode_potential, max_len=1600)}\n"
+                f"CHARACTER INVOLVEMENT: {_fit_story_field(character_involvement, max_len=2000)}\n"
+                f"POSSIBLE STORYLINE: {_fit_story_field(possible_storyline, max_len=2500)}\n"
+                f"COMEDY ANGLE: {_fit_story_field(comedy_angle, max_len=1600)}\n"
+                f"MID-STORYLINE NOUNS (speak ≥2 of these in S2–S4 by swapping filler — do NOT invent a generic "
+                f"kiosk/voucher/non-entrant checklist unless listed here): {mid_nouns_line}\n"
+                f"CLIMAX OBJECT/ACTION (MUST be spoken in S4 or S5 dialogue): {climax_line}\n"
                 f"SOURCES: {_clean_roster_field(sources_line, max_len=180)}\n"
                 f"{meta_line}"
                 f"FULL CAST REQUIRED ON SCREEN: {full_cast_csv}\n"
                 f"Rules: stay faithful to POSSIBLE STORYLINE + COMEDY ANGLE; lead/comic beats follow "
                 f"CHARACTER INVOLVEMENT while every cast id stays visible each scene; "
                 f"≤{MAX_VIDU_SOUNDS} speakers/scene; no named extras (anonymous crowd only); "
-                f"speak mid-STORYLINE nouns in S2–S4 (machine/kiosk/upgrade, voucher/chaos, "
-                f"non-entrant/refuse-prize payoff) by swapping filler inside existing 3 lines/"
-                f"7–10 words — do not add lines or change Vidu section structure; "
-                f"merch key-word by S3, exact MERCH PUNCHLINE joke in S5; "
+                f"speak the listed MID-STORYLINE NOUNS in S2–S4 inside existing 3 lines/7–10 words; "
+                f"speak CLIMAX OBJECT/ACTION in S4 or S5; each Say: lexicon ≤1 use per character/episode; "
+                f"vary prop_lock + pace + cast_behavior vibe per scene; scene titles describe THIS beat "
+                f"(never stamp The Refusal/Voucher/Upgrade unless those words are in the pitch); "
+                f"S5 earns MERCH PUNCHLINE as a spoken twist — NEVER `MERCH: explanation` colon-label; "
+                f"do not add lines or change Vidu section structure; "
                 f"merch_punchline_trigger MUST equal MERCH PUNCHLINE exactly (no rewrite/summary); "
                 f"scene Vidu prompts ≤{_SCENE_PROMPT_TARGET_CHARS} chars (fixed Style/Refs/"
                 f"Cast behavior/Lock/Dialogue/Camera/SFX).\n"
             )
             if attempt > 1 and last_error:
                 user_prompt += (
-                    f"\nFIX PREVIOUS QA FAILURE:\n"
-                    f"{_clean_roster_field(last_error, max_len=400)}\n"
+                    f"\nFIX PREVIOUS QA FAILURE (keep Vidu section order/budgets; swap filler "
+                    f"inside existing 3 lines only):\n"
+                    f"{_fit_story_field(last_error, max_len=520)}\n"
                 )
 
             system_tokens = _estimate_tokens(system_prompt)
@@ -961,49 +1220,105 @@ class Agent1Scriptwriter:
                 )
                 # Ensure merch trigger survives flatten + equals episode name.
                 candidate_script["merch_punchline_trigger"] = merch_hook
+                # Soft-fix S5 `HOOK: explanation` dumps (dialogue text only — Vidu sections unchanged).
+                scenes_out = list(candidate_script.get("scenes") or [])
+                if scenes_out:
+                    for line in (scenes_out[-1].get("dialogue") or []):
+                        if isinstance(line, dict):
+                            line["text"] = rewrite_merch_colon_label(
+                                str(line.get("text") or ""), merch_hook
+                            )
+                for row in candidate_script.get("dialogue_lines") or []:
+                    if isinstance(row, dict):
+                        row["text"] = rewrite_merch_colon_label(
+                            str(row.get("text") or ""), merch_hook
+                        )
 
                 passed, qa_msg = orchestrator.validate_script_qa(candidate_script)
-                if passed:
-                    logger.info("Agent 1: Script QA Passed successfully on attempt %d! (%s)", attempt, qa_msg)
-                    # Live QA ratings are deferred to script_job after the UI is unblocked.
-                    candidate_script.pop("qa_ratings", None)
-                    try:
-                        from types import SimpleNamespace
-
-                        from app.studio.episode_text_archive import write_episode_archive
-
-                        archive_ep = None
-                        try:
-                            from app.state import store
-
-                            archive_ep = store.get_episode(str(meta["episode_id"]))
-                        except Exception:
-                            archive_ep = None
-                        if archive_ep is None:
-                            archive_ep = SimpleNamespace(
-                                id=meta["episode_id"],
-                                title=meta["episode_title"],
-                                output_folder=None,
-                                selected_concept=c,
-                                available_concepts=[c] if c else [],
-                                script=candidate_script,
-                            )
-                        else:
-                            archive_ep.script = candidate_script
-                        write_episode_archive(
-                            archive_ep,
-                            concept=c or getattr(archive_ep, "selected_concept", None),
-                            script=candidate_script,
-                            system_prompt=system_prompt,
-                            user_prompt=user_prompt,
-                            model=model,
-                        )
-                    except Exception as archive_exc:
-                        logger.warning("Agent 1: temp text archive skipped: %s", archive_exc)
-                    return candidate_script
-                else:
+                if not passed:
                     last_error = qa_msg
                     logger.warning("Agent 1 attempt %d Script QA failed: %s", attempt, qa_msg)
+                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "8"))
+                    if attempt < max_retries:
+                        logger.info(
+                            "Agent 1: Waiting %ds before retry attempt %d/%d...",
+                            retry_delay_sec,
+                            attempt + 1,
+                            max_retries,
+                        )
+                        time.sleep(retry_delay_sec)
+                    continue
+
+                # Soft pitch-fidelity gate (dialogue content only — Vidu structure untouched).
+                fidelity_gap = fidelity_gap_message(
+                    candidate_script,
+                    mid_nouns=mid_nouns,
+                    climax_object=climax_object,
+                )
+                if fidelity_gap and attempt < max_retries:
+                    last_error = fidelity_gap
+                    logger.warning(
+                        "Agent 1 attempt %d soft fidelity gap (retrying): %s",
+                        attempt,
+                        fidelity_gap,
+                    )
+                    retry_delay_sec = int(os.getenv("AGENT_RETRY_INTERVAL_SECONDS", "8"))
+                    logger.info(
+                        "Agent 1: Waiting %ds before retry attempt %d/%d...",
+                        retry_delay_sec,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    time.sleep(retry_delay_sec)
+                    continue
+                if fidelity_gap:
+                    logger.warning(
+                        "Agent 1: accepting script with residual fidelity gap on final attempt: %s",
+                        fidelity_gap,
+                    )
+
+                logger.info(
+                    "Agent 1: Script QA Passed successfully on attempt %d! (%s)",
+                    attempt,
+                    qa_msg,
+                )
+                # Live QA ratings are deferred to script_job after the UI is unblocked.
+                candidate_script.pop("qa_ratings", None)
+                try:
+                    from types import SimpleNamespace
+
+                    from app.studio.episode_text_archive import write_episode_archive
+
+                    # Prefer the live Studio episode so debug path matches UI output_folder.
+                    archive_ep = None
+                    try:
+                        from app.state import state_manager
+
+                        archive_ep = state_manager.episodes.get(str(meta["episode_id"]))
+                    except Exception:
+                        archive_ep = None
+                    if archive_ep is None:
+                        archive_ep = SimpleNamespace(
+                            id=meta["episode_id"],
+                            title=meta["episode_title"],
+                            output_folder=None,
+                            selected_concept=c,
+                            available_concepts=[c] if c else [],
+                            script=candidate_script,
+                        )
+                    else:
+                        archive_ep.script = candidate_script
+                    write_episode_archive(
+                        archive_ep,
+                        concept=c or getattr(archive_ep, "selected_concept", None),
+                        script=candidate_script,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        model=model,
+                    )
+                except Exception as archive_exc:
+                    logger.warning("Agent 1: temp text archive skipped: %s", archive_exc)
+                return candidate_script
             except Exception as exc:
                 last_error = f"Execution exception: {exc}"
                 logger.warning("Agent 1 attempt %d error: %s", attempt, exc)

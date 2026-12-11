@@ -384,14 +384,20 @@
     document.body.addEventListener("htmx:afterSwap", () => {
         autosizeAllTitleFields(document);
         document.querySelectorAll("textarea[data-live-char-count]").forEach(updatePromptCharBadge);
+        // OOB ephemeral #toast only — sticky pitch/script slots are managed separately.
         const toast = document.getElementById("toast");
         if (toast && toast.classList.contains("show") && !toast.hidden) {
-            window.clearTimeout(window.__toastTimer);
-            window.__toastTimer = window.setTimeout(() => {
-                toast.classList.remove("show");
-                toast.hidden = true;
+            window.clearTimeout(window.__toastTimers && window.__toastTimers.ephemeral);
+            window.__toastTimers = window.__toastTimers || {};
+            window.__toastTimers.ephemeral = window.setTimeout(() => {
+                const el = document.getElementById("toast");
+                if (!el) return;
+                el.classList.remove("show");
+                el.hidden = true;
+                if (typeof syncToastHostLayout === "function") syncToastHostLayout();
             }, 3200);
         }
+        if (typeof restoreAllStickyToasts === "function") restoreAllStickyToasts();
 
         const player = document.getElementById("main-video-player");
         if (player && !player._hasTimelineListener) {
@@ -494,50 +500,119 @@
     }
 
     document.body.addEventListener("htmx:responseError", () => {
-        const toast = document.getElementById("toast");
-        if (!toast) return;
-        toast.hidden = false;
-        toast.className = "toast toast-error show";
-        toast.textContent = "Request failed. Try again.";
+        if (window.showInAppToast) {
+            window.showInAppToast("Request failed. Try again.", "error", 4000);
+        }
     });
 
     document.body.addEventListener("htmx:sendError", () => {
-        const toast = document.getElementById("toast");
-        if (!toast) return;
-        toast.hidden = false;
-        toast.className = "toast toast-error show";
-        toast.textContent = "Network error. Could not reach the server.";
+        if (window.showInAppToast) {
+            window.showInAppToast("Network error. Could not reach the server.", "error", 4000);
+        }
     });
 
-    // Sticky script toast (Agent 1 writing…) must survive New Pitch / other UI toasts.
+    // Multi-toast stack: sticky job alerts (pitch + script) sit side-by-side in #toast-host.
     window.__stickyToasts = window.__stickyToasts || {};
+    window.__toastTimers = window.__toastTimers || {};
     window.__scriptToastMessage = window.__scriptToastMessage || "";
 
-    function restoreStickyScriptToast() {
-        const toast = document.getElementById("toast");
-        if (!toast) return;
-        const sticky =
-            (window.__stickyToasts && window.__stickyToasts.script) ||
-            (window.__scriptBusy && window.__scriptToastMessage
-                ? { message: window.__scriptToastMessage, kind: "info" }
-                : null);
-        if (!window.__scriptBusy || !sticky || !sticky.message) {
-            return false;
+    function getToastHost() {
+        let host = document.getElementById("toast-host");
+        if (!host) {
+            host = document.createElement("div");
+            host.id = "toast-host";
+            document.body.appendChild(host);
         }
-        window.clearTimeout(window.__toastTimer);
-        toast.hidden = false;
-        toast.className = `toast toast-${sticky.kind || "info"} show`;
-        toast.textContent = sticky.message;
-        return true;
+        return host;
     }
 
-    // Global helper to trigger in-app toast alerts
+    function syncToastHostLayout() {
+        const host = document.getElementById("toast-host");
+        if (!host) return;
+        const visible = host.querySelectorAll(".toast.show:not([hidden])").length;
+        host.classList.toggle("is-multi", visible >= 2);
+    }
+
+    function toastSlotId(key) {
+        const k = String(key || "ephemeral");
+        return k === "ephemeral" ? "toast" : `toast-${k}`;
+    }
+
+    function getOrCreateToastSlot(key) {
+        const host = getToastHost();
+        const id = toastSlotId(key);
+        let el = document.getElementById(id);
+        if (el) return el;
+        el = document.createElement("div");
+        el.id = id;
+        el.className = "toast";
+        el.hidden = true;
+        el.setAttribute("role", "status");
+        el.setAttribute("data-toast-key", String(key || "ephemeral"));
+        // Keep ephemeral #toast first; sticky slots append after it.
+        if (id === "toast") {
+            host.insertBefore(el, host.firstChild);
+        } else {
+            host.appendChild(el);
+        }
+        return el;
+    }
+
+    function hideToastSlot(key) {
+        const el = document.getElementById(toastSlotId(key));
+        if (!el) return;
+        el.classList.remove("show");
+        el.hidden = true;
+        if (window.__toastTimers && window.__toastTimers[key]) {
+            window.clearTimeout(window.__toastTimers[key]);
+            delete window.__toastTimers[key];
+        }
+        syncToastHostLayout();
+    }
+
+    function paintToastSlot(key, message, kind) {
+        const el = getOrCreateToastSlot(key);
+        el.hidden = false;
+        el.className = `toast toast-${kind || "info"} show`;
+        el.textContent = String(message || "");
+        el.setAttribute("data-toast-key", String(key || "ephemeral"));
+        syncToastHostLayout();
+        return el;
+    }
+
+    function restoreAllStickyToasts() {
+        const stickies = window.__stickyToasts || {};
+        let any = false;
+        Object.keys(stickies).forEach((key) => {
+            const sticky = stickies[key];
+            if (!sticky || !sticky.message) return;
+            if (key === "script" && !window.__scriptBusy) return;
+            paintToastSlot(key, sticky.message, sticky.kind || "info");
+            any = true;
+        });
+        // Backward-compat: script busy flag without sticky map entry.
+        if (
+            window.__scriptBusy &&
+            window.__scriptToastMessage &&
+            !(stickies.script && stickies.script.message)
+        ) {
+            paintToastSlot("script", window.__scriptToastMessage, "info");
+            any = true;
+        }
+        syncToastHostLayout();
+        return any;
+    }
+
+    function restoreStickyScriptToast() {
+        return restoreAllStickyToasts();
+    }
+
+    // Global helper to trigger in-app toast alerts (supports concurrent sticky slots).
     window.showInAppToast = function(message, kind = "info", duration = 4000, opts) {
-        const toast = document.getElementById("toast");
-        if (!toast) return;
         const options = opts || {};
-        const stickyKey = options.stickyKey || "";
+        const stickyKey = String(options.stickyKey || "");
         const text = String(message || "");
+        const slotKey = stickyKey || "ephemeral";
 
         if (stickyKey) {
             window.__stickyToasts = window.__stickyToasts || {};
@@ -547,27 +622,24 @@
             }
         }
 
-        // While Agent 1 is writing, keep that corner message as the sticky baseline.
-        // Other sticky toasts (e.g. Regenerating pitch…) must not wipe it — modal shows regen state.
-        if (
-            window.__scriptBusy &&
-            stickyKey !== "script" &&
-            duration === 0 &&
-            window.__scriptToastMessage
-        ) {
-            return;
+        window.__toastTimers = window.__toastTimers || {};
+        if (window.__toastTimers[slotKey]) {
+            window.clearTimeout(window.__toastTimers[slotKey]);
+            delete window.__toastTimers[slotKey];
         }
 
-        window.clearTimeout(window.__toastTimer);
-        toast.hidden = false;
-        toast.className = `toast toast-${kind} show`;
-        toast.textContent = text;
+        paintToastSlot(slotKey, text, kind);
 
-        if (duration > 0) {
-            window.__toastTimer = window.setTimeout(() => {
-                if (restoreStickyScriptToast()) return;
-                toast.classList.remove("show");
-                toast.hidden = true;
+        // Sticky jobs (duration 0) stay until clearStickyToast / job finish.
+        if (duration > 0 && !stickyKey) {
+            window.__toastTimers[slotKey] = window.setTimeout(() => {
+                hideToastSlot(slotKey);
+                restoreAllStickyToasts();
+            }, duration);
+        } else if (duration > 0 && stickyKey) {
+            // Timed sticky update (rare) — still keep sticky map until cleared.
+            window.__toastTimers[slotKey] = window.setTimeout(() => {
+                // Keep sticky visible; only ephemeral timers hide.
             }, duration);
         }
     };
@@ -577,6 +649,8 @@
         if (!key) return;
         if (window.__stickyToasts) delete window.__stickyToasts[key];
         if (key === "script") window.__scriptToastMessage = "";
+        hideToastSlot(key);
+        restoreAllStickyToasts();
     };
 
     // Opening a signal remounts #research-root — keep window + list scroll put.
@@ -683,7 +757,7 @@
         const newBtn = document.getElementById("research-new-pitch-btn");
         if (newBtn) newBtn.disabled = true;
         if (window.showInAppToast) {
-            window.showInAppToast("Regenerating pitch…", "info", 0);
+            window.showInAppToast("Creating Pitch…", "info", 0, { stickyKey: "pitch" });
         }
         window.htmx.ajax("POST", "/ui/agent0/regenerate-pitch", {
             target: "#research-pitch-modal-host",
@@ -906,7 +980,13 @@
                 if (regen) regen.disabled = true;
             }
             if (window.showInAppToast) {
-                window.showInAppToast("Regenerating pitch…", "info", 0);
+                window.showInAppToast("Creating Pitch…", "info", 0, { stickyKey: "pitch" });
+            }
+            return;
+        }
+        if (path.includes("/ui/agent0/create-pitch")) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Creating Pitch…", "info", 0, { stickyKey: "pitch" });
             }
             return;
         }
@@ -933,6 +1013,9 @@
 
     document.body.addEventListener("htmx:afterRequest", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/agent0/create-pitch") && !evt.detail?.successful) {
+            if (window.clearStickyToast) window.clearStickyToast("pitch");
+        }
         if (
             !path.includes("/ui/agent0/approve-pitch") &&
             !path.includes("/ui/gateway/1/approve")
@@ -947,7 +1030,7 @@
                 window.showInAppToast("Script generation failed", "error", 4000);
             }
         } else if (window.__scriptBusy) {
-            restoreStickyScriptToast();
+            restoreAllStickyToasts();
         }
     });
 
@@ -977,12 +1060,12 @@
                 if (window.htmx) window.htmx.process(host);
             }
         }
+        if (window.clearStickyToast) window.clearStickyToast("pitch");
         if (window.showInAppToast && detail.toast) {
-            // Brief pitch toast, then restore Agent 1 sticky message if still writing.
+            // Brief success; sticky script toast stays in its own slot if still writing.
             window.showInAppToast(detail.toast, detail.toast_kind || "success", 2500);
-        } else if (window.__scriptBusy) {
-            restoreStickyScriptToast();
         }
+        if (window.__scriptBusy) restoreAllStickyToasts();
     });
 
     document.body.addEventListener("htmx:afterRequest", (evt) => {
@@ -1011,6 +1094,7 @@
         }
         const newBtn = document.getElementById("research-new-pitch-btn");
         if (newBtn && !newBtn.hidden) newBtn.disabled = false;
+        if (window.clearStickyToast) window.clearStickyToast("pitch");
         if (window.showInAppToast) {
             window.showInAppToast("Could not update pitch", "error", 4000);
         }
@@ -1046,6 +1130,7 @@
         }
         const newBtn = document.getElementById("research-new-pitch-btn");
         if (newBtn && !newBtn.hidden) newBtn.disabled = false;
+        if (window.clearStickyToast) window.clearStickyToast("pitch");
         if (window.showInAppToast) {
             window.showInAppToast(detail.message || "Pitch creation failed", "error", 4000);
         }
@@ -1325,7 +1410,26 @@
     };
 
     document.body.addEventListener("scriptGenerationStarted", (evt) => {
-        window.startScriptGenerationPolling(evt.detail || {});
+        const detail = evt.detail || {};
+        window.startScriptGenerationPolling(detail);
+        // Approve Pitch → never show Create Pitch again for this topic.
+        const sid =
+            String(detail.signal_id || "").trim() ||
+            String(
+                document.getElementById("research-create-pitches-btn")?.dataset
+                    ?.selectedSignalId || ""
+            ).trim();
+        if (sid && window.syncResearchPitchButton) {
+            const pitchOpts = {
+                show_new_pitch: detail.show_new_pitch !== false,
+                pitch_episode_id:
+                    detail.pitch_episode_id || detail.episode_id || "",
+            };
+            window.syncResearchPitchButton("view", sid, pitchOpts);
+            requestAnimationFrame(() =>
+                window.syncResearchPitchButton("view", sid, pitchOpts)
+            );
+        }
     });
 
     // Resume Searching / script-generation state after any full/partial page load.

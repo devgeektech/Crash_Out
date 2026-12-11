@@ -723,7 +723,14 @@ def _sanitize_simple_prop_lock(text: str, *, cast: Sequence[str] | None = None) 
     )
     cleaned = re.sub(r"(?i)\b(?:juggle|juggling|stacking|orbiting|flying)\b", "", cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned)
-    cleaned = re.sub(r"(?:\s*(?:,|;|and|while|with|then)\s*)+", " ", cleaned)
+    # Word-boundary connectors only — bare "and"/"with" used to eat the middle of
+    # "hands" / "handles" → "h s" / "h les".
+    cleaned = re.sub(
+        r"(?:\s*(?:,|;|\band\b|\bwhile\b|\bwith\b|\bthen\b)\s*)+",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     cleaned = cleaned.strip(" ,.;")
     safe_enough = bool(
         re.search(

@@ -1444,10 +1444,11 @@ def _show_new_pitch_for_selection(
 ) -> bool:
     """
     Research detail buttons:
-      - Create Pitch → first pitch for a topic (no cache yet)
-      - View Pitch only → pitch exists but none approved yet
+      - Create Pitch → only before any episode/pitch exists for this topic
+        (fresh board after scheduler / Mockup)
+      - View Pitch only → pitch created, not yet Gate-1 approved
       - New Pitch + View Pitch → ≥1 approved pitch for this topic
-        (stays visible even if a newer unapproved New Pitch draft exists)
+        (includes script pending/done; stays even if a newer draft exists)
     """
     if _pitch_btn_mode_for_selection(selected_ids, user_id=user_id) != "view":
         return False
@@ -1570,17 +1571,39 @@ def _history_cards_28d(cards: list) -> list:
 
 
 def _pitch_btn_mode_for_selection(selected_ids: list, user_id: Optional[int] = None) -> str:
-    """Create / view / disabled, clearing orphan pitch caches when the episode was deleted."""
-    from app.trends.research_ui import clear_pitch_for_signal, pitch_mode_for_selection
+    """
+    Create / view / disabled for the Trend Research detail CTA.
 
-    mode = pitch_mode_for_selection(selected_ids, user_id=user_id)
-    if mode != "view":
-        return mode
-    sid = str((selected_ids or [None])[0] or "").strip()
-    if sid and not _episode_for_pitch_signal(sid, user_id=user_id):
+    Create Pitch is only for topics with no Studio episode yet (post-Mockup /
+    scheduler virgin topic). Once Create Pitch (or Approve) has produced an
+    episode for the signal — including after script generation — always use
+    View Pitch. Hydrate the in-memory pitch cache from the episode so reloads
+    do not flip the button back to Create Pitch.
+    """
+    from app.trends.research_ui import (
+        clear_pitch_for_signal,
+        get_pitch_for_signal,
+        set_pitch_for_signal,
+    )
+
+    selected = [str(s).strip() for s in (selected_ids or []) if str(s).strip()]
+    if not selected:
+        return "disabled"
+    sid = selected[0]
+    ep = _episode_for_pitch_signal(sid, user_id=user_id)
+    cached = get_pitch_for_signal(sid, user_id=user_id)
+
+    if ep:
+        if not cached:
+            pitch = _pitch_from_episode(ep)
+            if pitch:
+                set_pitch_for_signal(sid, pitch, user_id=user_id)
+        return "view"
+
+    # No episode for this topic — Create Pitch only if there is also no orphan cache.
+    if cached:
         clear_pitch_for_signal(sid, user_id=user_id)
-        return "create"
-    return "view"
+    return "create"
 
 
 def _research_reset_requested(request: Request) -> bool:
@@ -3658,6 +3681,11 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
                 "queued": bool(job.get("queued")),
                 "episode_id": job.get("episode_id") or ep.id,
                 "message": msg,
+                # After Approve Pitch this topic permanently leaves Create Pitch.
+                "signal_id": sid,
+                "pitch_btn_mode": "view",
+                "show_new_pitch": True,
+                "pitch_episode_id": ep.id,
             }
         }
     )
