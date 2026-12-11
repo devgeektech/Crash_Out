@@ -5,7 +5,7 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 
 **Refs:** [JD_RFP_CRASH_OUT.md](JD_RFP_CRASH_OUT.md) (idea) · [ARCHITECTURE.md](ARCHITECTURE.md) · `README.md` · `AGENTS.md`
 
-**Snapshot date:** 2026-12-10  
+**Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Video_@` @ `e0175d4`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** last recorded pull on `54.166.201.137` → `c9c6988`
@@ -127,9 +127,15 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 ---
 
-## 4. Last 7 days (2026-12-04 → 2026-12-10)
+## 4. Last 7 days (2026-12-04 → 2026-12-11)
 
 ~28 non-merge commits across `2026-12-04`, `12-07`, `12-08`, `12-10`. Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
+
+### 2026-12-11 — OpenAI Admin Costs 429 fix (Credits 7d/30d/90d)
+
+- Live Credits chips were each calling Costs + Usage with wrong pagination (`limit` capped at 31; API allows 180), so 90d alone used up to ~6 Admin HTTP calls; switching 7→30→90 stampeded the org **30 req/min** cap.
+- Fix: one 90d pull (≤2 HTTP calls), disk-backed cache shared across workers, slice 1d/7d/30d from daily series, global backoff after HTTP 429, skip Usage when Costs already rate-limited.
+- Key file: `app/infra/openai_usage.py` (cache → `outputs/openai_admin_live_cache.json`).
 
 ### 2026-12-10 — Vidu prompt SoT + New Pitch UX + height refs
 
