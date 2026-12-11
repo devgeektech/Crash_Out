@@ -8,7 +8,7 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Video_@` @ `e0175d4`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** last recorded pull on `54.166.201.137` → `c9c6988`
+**Live:** last recorded pull on `54.166.201.137` → `6c82fc8` (Usage `limit>31` follow-up pending)
 
 ---
 
@@ -133,9 +133,11 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 ### 2026-12-11 — OpenAI Admin Costs 429 fix (Credits 7d/30d/90d)
 
-- Live Credits chips were each calling Costs + Usage with wrong pagination (`limit` capped at 31; API allows 180), so 90d alone used up to ~6 Admin HTTP calls; switching 7→30→90 stampeded the org **30 req/min** cap.
-- Fix: one 90d pull (≤2 HTTP calls), disk-backed cache shared across workers, slice 1d/7d/30d from daily series, global backoff after HTTP 429, skip Usage when Costs already rate-limited.
+- Live Credits chips stampeded the org **30 req/min** Admin cap (per-window Costs+Usage, no shared cache).
+- Fix: one 90d pull, disk-backed cache, slice 1d/7d/30d, global 429 backoff, skip Usage after Costs rate-limit.
+- Follow-up (live HTTP 400): Completions Usage max `limit=31` for `bucket_width=1d` (Costs still ≤180). Split per-endpoint caps; page Usage for 90d (≤3 pages).
 - Key file: `app/infra/openai_usage.py` (cache → `outputs/openai_admin_live_cache.json`).
+- Live pull recorded: master → `6c82fc8`; Usage-limit follow-up still local until commit/deploy.
 
 ### 2026-12-10 — Vidu prompt SoT + New Pitch UX + height refs
 
