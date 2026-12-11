@@ -492,7 +492,7 @@ CAST PRESENCE (mandatory):
 - ≤{MAX_VIDU_SOUNDS} unique SPEAKERS per scene (Vidu voice limit); remaining cast stay silent but visible.
 - NEVER invent a named new character / one-off person with dialogue or a character id. Anonymous crowd/public only as unnamed background (no names, no dialogue ids). Non-cast voices only as short sfx quotes (≤10 words).
 
-LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). GLOBAL: NEVER write outfit/wardrobe/clothing/hair/makeup/shoes or "outfit unchanged" in camera_cue, action, scene_action, set_lock, or dialogue staging — face+clothes come ONLY from Vidu reference PNGs (Refs line). Describe motion/face beats only. One location for the episode. Episode `set_lock` = concrete set bible (180–320 chars): name wall color, floor, furniture pieces, window/light side, 0–1 fixed bg prop — NO words like "same as scene 1/2/3", "identical", or "every clip" (each Vidu job is a fresh prompt). Pipeline writes a unique Set lock heading per scene that restates those nouns with different framing. No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. CAMERA: write natural sitcom coverage that serves EACH beat — vary across the episode (wide establish, medium two-shot, over-shoulder, doorway/profile with set props, brisk push-in on speaker, closer face for punchline). scene camera_cue + every dialogue[].camera_cue MUST differ when the blocking differs; NEVER stamp the same framing (esp. "Medium upper-body") on every line/scene. Ban hand-only inserts, whip pans, orbits, and ECU on isolated hands. Aspect is API-owned — do not write 9:16. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves.
+LOOK / PACE: Cartoon only; screens = matte charcoal/soft dim UI (never bright blank glow/photos). 2 hands attached to arms+torso (never floating/orphan hands; never hand-only mouse/controller inserts) + 2 eyes/1 pupil (Chloe never 4 eyes). GLOBAL: NEVER write outfit/wardrobe/clothing/hair/makeup/shoes or "outfit unchanged" in camera_cue, action, scene_action, set_lock, or dialogue staging — face+clothes come ONLY from Vidu reference PNGs (Refs line). Describe motion/face beats only. One location for the episode. Episode `set_lock` = concrete set bible (180–320 chars): name SOLID FLAT wall color (never ruled/grid/notebook/height-chart lines on walls), floor, furniture pieces, window/light side, 0–1 fixed bg prop — NO words like "same as scene 1/2/3", "identical", or "every clip" (each Vidu job is a fresh prompt). Pipeline writes a unique Set lock heading per scene that restates those nouns with different framing. No on-screen text. ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban juggling, ring-lights, tumbler overlays. CAMERA: invent a FRESH coverage mix for THIS episode — vary S1–S5 (wide, two-shot, OTS, doorway/profile, reverse, reaction insert, push-in) and do NOT reuse the same Wide→Medium→Left→Right→OTS ladder every show. scene camera_cue + every dialogue[].camera_cue MUST differ when the blocking differs; NEVER stamp the same framing (esp. "Medium upper-body" or "Cut to speaker; listeners in frame") on every line/scene. Ban hand-only inserts, whip pans, orbits, and ECU on isolated hands. Aspect is API-owned — do not write 9:16. Subtle grounded overlapping reactions — no crouch-spin/twitchy thrash. Lip-sync; rapid ~10% faster; voice_tag starts "rapid brisk energetic" (Chris: "rapid brisk deadpan"). Brisk face/torso moves; vary gestures per scene (not one cloned pose).
 
 GOALS: (1) Scene1 opens on pitch everyday trigger. (2) Humor escalates each scene. (3) Climax consequence in S4/S5. (4) Exact merch hook as joke twist in S5; key word spoken by S3; plant setup in S1–4.
 
@@ -523,15 +523,16 @@ APPLY WHILE WRITING:
 - S3: merch key-word + a DIFFERENT listed mid noun in ≤1 line; keep cause-and-effect toward the climax object.
 - S4: speak CLIMAX OBJECT/ACTION from the user list as the physical crack/reversal; scene title names THAT beat.
 - S5: finish the same climax object/action + exact MERCH HOOK as closing twist clause — not `HOOK: explanation`.
-- Across: ≥2 mid-nouns spoken in S2–S4 + climax object in S4/S5 + merch; vary prop_lock/pace/cast_behavior; Vidu section order + char cap unchanged.
-- Avoid: off-topic S1; abstract status talk with no pitch props; generic checklist nouns; cloned prop_lock/pace; rewritten merch; climax that ignores the listed object.
+- Across: ≥2 mid-nouns spoken in S2–S4 + climax object in S4/S5 + merch; vary prop_lock/pace/cast_behavior/camera_footer/camera_cue/action gestures; Vidu section order + char cap unchanged.
+- Avoid: off-topic S1; abstract status talk with no pitch props; generic checklist nouns; cloned prop_lock/pace/camera; rewritten merch; climax that ignores the listed object; the SAME Wide→Medium→Left→Right→OTS ladder every episode.
 
-FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase.
+FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); walls = solid flat color (NEVER ruled/grid/notebook/height-chart lines); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase. Rotate coverage across S1–S5 AND invent a fresh mix for THIS episode (do not clone yesterday's ladder).
 
 PROP / PACE / CAMERA FOOTER / CAST BEHAVIOR (AI-owned — appear in the Vidu prompt):
 - prop_lock: 1 short clause for THIS clip (must differ across scenes). Prefer empty hands; at most ONE simple fixed bg prop already in set_lock. Ban juggling, stacking, flying/floating props, ring lights, tumblers/cups/bottles, multi-prop gags. Start with "Prop lock:".
 - pace: 1 short clause for THIS clip (must differ across scenes — e.g. establish / overlap / reveal hold). Start with "Pace:".
-- camera_footer: clip-wide filming grammar for THIS scene (cut-to-speaker, listeners in frame, locked set, beat-specific push-in/hold). Ban whip/orbit/hand-only inserts. Do NOT write 9:16 or "Medium upper-body" as a blanket default. Start with coverage words only (pipeline prefixes "Camera:").
+- camera_footer: clip-wide filming grammar UNIQUE to THIS scene (must differ across S1–S5). Mix cut-to-speaker / two-shot / OTS / reverse / reaction insert / wide-then-push — pick what the beat needs. Ban cloning "Cut to speaker; listeners in frame" on every scene. Ban whip/orbit/hand-only inserts. Do NOT write 9:16 or "Medium upper-body" as a blanket default. Start with coverage words only (pipeline prefixes "Camera:").
+- dialogue[].action: vary Library-style gestures per line/scene (not the same firm-nod / finger-up stamp every clip).
 - cast_behavior: one NON-VISUAL line for speakers in THIS clip only (≤{MAX_VIDU_SOUNDS}). MUST follow Character Library non-visual SoT but shift vibe to the scene's emotion. Format: `Cast behavior: Name: comic vibe; how they talk | Name: ...`. Ban on-screen gestures (nods, jaw, hands, palms, shrugs, smiles, eyes, finger, phone-at-chest) — those belong ONLY in dialogue[].action / scene_action. No outfit/wardrobe words. Silent extras omitted.
 
 Return ONLY JSON:
@@ -663,7 +664,20 @@ class Agent1Scriptwriter:
         Never mid-string truncates scene_action / action with "…" or hard char slices.
         """
         weak = ("nod", "stands", "looks", "react", "listening", "watches", "present")
+        ep_seed = "|".join(
+            [
+                str((scenes[0] or {}).get("location") or "") if scenes else "",
+                str((scenes[0] or {}).get("set_bible") or (scenes[0] or {}).get("set_lock") or "")
+                if scenes
+                else "",
+                ",".join(roster or []),
+            ]
+        )
         for sc in scenes:
+            try:
+                sid = int(sc.get("scene_id") or 1)
+            except (TypeError, ValueError):
+                sid = 1
             present = [
                 str(c).lower().strip()
                 for c in (sc.get("characters") or roster or [])
@@ -682,8 +696,10 @@ class Agent1Scriptwriter:
             if truncated:
                 # Rebuild a complete blocking line from library gestures — never keep a sliced stub.
                 bits: List[str] = []
-                for cid in present:
-                    gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                for i, cid in enumerate(present):
+                    gesture = resolve_visible_gesture(
+                        cid, scene_id=sid, variety_seed=ep_seed, line_index=i
+                    ) or get_visible_gesture_short(cid)
                     if not gesture:
                         continue
                     name = (CHARACTERS.get(cid) or {}).get("name") or cid.capitalize()
@@ -694,8 +710,10 @@ class Agent1Scriptwriter:
                 sc["scene_action"] = action
             lower = action.lower()
             missing_gestures: List[str] = []
-            for cid in present:
-                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+            for i, cid in enumerate(present):
+                gesture = resolve_visible_gesture(
+                    cid, scene_id=sid, variety_seed=ep_seed, line_index=i
+                ) or get_visible_gesture_short(cid)
                 if not gesture:
                     continue
                 # Heuristic: if none of the gesture keywords appear, append a short beat.
@@ -710,11 +728,13 @@ class Agent1Scriptwriter:
             elif action:
                 sc["scene_action"] = action
 
-            for d in sc.get("dialogue") or []:
+            for li, d in enumerate(sc.get("dialogue") or []):
                 if not isinstance(d, dict):
                     continue
                 cid = str(d.get("character") or "").lower().strip()
-                gesture = resolve_visible_gesture(cid) or get_visible_gesture_short(cid)
+                gesture = resolve_visible_gesture(
+                    cid, scene_id=sid, variety_seed=ep_seed, line_index=li
+                ) or get_visible_gesture_short(cid)
                 if not gesture:
                     continue
                 act = str(d.get("action") or d.get("vidu_action") or "").strip()

@@ -4,7 +4,9 @@ CRASH OUT character bible + production episode templates.
 Visuals are locked to the official 9:16 reference PNGs used by Vidu Q4 Preview.
 Behavior / relationships follow the CRASH OUT Personas specification.
 """
-from typing import Any, Dict, List, Tuple
+import hashlib
+import random
+from typing import Any, Dict, List, Optional, Tuple
 
 # Hard limit for per-scene Vidu prompt text (chars — unchanged).
 VIDU_PROMPT_MAX_CHARS = 2000
@@ -35,7 +37,8 @@ CARTOON_STYLE_LOCK = (
 STYLE_SHORT = (
     f"{CARTOON_STYLE_LOCK} "
     "Exactly 2 hands+2 eyes/character(1 pupil/eye—never 4). "
-    "No on-screen text; screens=matte/dim; lip-sync; minimal props."
+    "No on-screen text; screens=matte/dim; lip-sync; minimal props. "
+    "Solid flat walls—never ruled/height-chart lines."
 )
 
 
@@ -72,6 +75,38 @@ VISIBLE_GESTURE_SHORT: Dict[str, str] = {
     "linda": "smile tightens; eyes widen; palms on chest",
     "chris": "small shrug; flat stare aside; earbuds stay on",
     "chloe": "one finger up; sharp smile; phone still at chest",
+}
+
+# Per-character gesture variants — pick by scene/episode seed so clips don't clone one pose.
+VISIBLE_GESTURE_VARIANTS: Dict[str, Tuple[str, ...]] = {
+    "gary": (
+        "firm nod; jaw set; open hands near chest",
+        "lean in; brows knit; one palm flat on table",
+        "point down for emphasis; tight smile; shoulders square",
+        "step half forward; chin up; fists unclench near hips",
+        "slow head shake; mouth flat; hands stay empty at sides",
+    ),
+    "linda": (
+        "smile tightens; eyes widen; palms on chest",
+        "soft gasp; brows up; one hand near collarbone",
+        "polite lean; warm eyes; fingers steeple then drop",
+        "quick head tilt; reassuring smile; palms open low",
+        "chin dip; concerned eyes; hands fold at waist",
+    ),
+    "chris": (
+        "small shrug; flat stare aside; earbuds stay on",
+        "deadpan blink; mouth barely moves; hands in pockets vibe",
+        "sideways glance; tiny nod; shoulders stay loose",
+        "look past speaker; dry smirk; arms hang empty",
+        "slow exhale look; eyebrow twitch; earbuds untouched",
+    ),
+    "chloe": (
+        "one finger up; sharp smile; phone still at chest",
+        "eyebrow flick; phone hugged close; quick chin jut",
+        "smirk aside; two-finger point; phone stays pocketed at chest",
+        "eye roll soft; phone glow dim; hip cock half-step",
+        "fast nod-cut; phone still; finger taps air once",
+    ),
 }
 
 
@@ -322,6 +357,29 @@ def get_visible_traits(char_id: str) -> str:
 def get_visible_gesture_short(char_id: str) -> str:
     cid = (char_id or "").lower().strip()
     return str(VISIBLE_GESTURE_SHORT.get(cid) or get_visible_traits(cid) or "").strip()
+
+
+def pick_visible_gesture(
+    char_id: str,
+    *,
+    scene_id: int = 1,
+    variety_seed: str = "",
+    line_index: int = 0,
+) -> str:
+    """
+    Pick a Vidu-safe on-screen gesture for this character.
+
+    Uses scene/episode seed so clips and episodes don't stamp the same pose every time.
+    """
+    cid = (char_id or "").lower().strip()
+    variants = list(VISIBLE_GESTURE_VARIANTS.get(cid) or ())
+    if not variants:
+        return get_visible_gesture_short(cid)
+    digest = hashlib.md5(
+        f"{variety_seed}|{cid}|{int(scene_id or 1)}|{int(line_index or 0)}".encode("utf-8")
+    ).hexdigest()
+    rng = random.Random(int(digest[:16], 16))
+    return rng.choice(variants)
 
 
 # Fixed production script from EPISODE SCRIPT: THE HOA VIOLATION (attached PDF).

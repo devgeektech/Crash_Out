@@ -7,8 +7,10 @@ Reference PNGs carry visual identity — character bible blocks are stripped for
 """
 from __future__ import annotations
 
+import hashlib
+import random
 import re
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.core.personas import (
     CARTOON_STYLE_LOCK,
@@ -58,9 +60,15 @@ def height_scale_phrase(cast: Sequence[str] | None) -> str:
 
 
 def height_ref_binding_chunk(image_index: int, cast: Sequence[str] | None = None) -> str:
-    """Image-only binding — never pairs with reference_audio."""
+    """Image-only binding — never pairs with reference_audio.
+
+    Explicitly bans copying chart backdrop/ruler lines into the episode set.
+    """
     scale = height_scale_phrase(cast)
-    return f"[@reference_image_{int(image_index)}]=Height chart({scale},scale only)"
+    return (
+        f"[@reference_image_{int(image_index)}]="
+        f"Height chart({scale};scale/silhouette ONLY;ignore backdrop;no ruler/grid lines on walls)"
+    )
 
 
 def append_height_ref_binding(
@@ -277,14 +285,80 @@ _RELATIVE_SET_RE = re.compile(
     r")\b"
 )
 
-# Short per-scene framing (same Lock structure every clip — keep these tight for ≤2000).
-_SET_FRAME_BY_SCENE: Dict[int, str] = {
-    1: "Wide establish; full set depth",
-    2: "Medium; furniture in frame",
-    3: "Left bias; key light in view",
-    4: "Right bias; side set edge",
-    5: "OTS push; set still readable",
-}
+# Framing pool — episodes shuffle these so S1–S5 are not a fixed Wide→OTS ladder.
+_SET_FRAME_POOL: Tuple[str, ...] = (
+    "Wide establish; full set depth",
+    "Medium; furniture in frame",
+    "Left bias; key light in view",
+    "Right bias; side set edge",
+    "OTS push; set still readable",
+    "Tight two-shot; faces clear",
+    "Low angle; ceiling edge peek",
+    "High angle; floor readable",
+    "Profile cross; depth layers",
+    "Doorway frame; set beyond",
+    "Reaction insert then widen",
+    "Center hold; soft push-in",
+    "Over-shoulder reverse ready",
+    "Corner angle; both walls lit",
+    "Table-level; props readable",
+)
+
+# Clip-wide Camera footer pool (fallback when AI omits camera_footer).
+_CAMERA_FOOTER_POOL: Tuple[str, ...] = (
+    "Cut to speaker; listeners in frame; locked set; soft hold on punchline",
+    "Two-shot hold; cut in on reaction; locked set; no whip",
+    "OTS on speaker; reverse for reply; listeners readable; locked set",
+    "Wide then push to faces; cut on laugh; locked set; no orbit",
+    "Single on speaker; peek listeners; locked set; hold on beat",
+    "Cross-cut speakers; shared two-shot bridges; locked set",
+    "Profile then front; cut to listener nod; locked set; no hand-only",
+    "Group three-shot; punch-in on line; locked set; no whip",
+)
+
+
+def _prompt_rng(*parts: Any) -> random.Random:
+    """Stable per-episode / per-scene RNG so variety is deterministic but not cloned."""
+    raw = "|".join(str(p or "") for p in parts)
+    digest = hashlib.md5(raw.encode("utf-8")).hexdigest()
+    return random.Random(int(digest[:16], 16))
+
+
+def pick_scene_framing(*, scene_id: int = 1, variety_seed: str = "") -> str:
+    """
+    Pick a framing for this scene that differs across the episode and across episodes.
+
+    Uses variety_seed (set bible / location / episode id) so every show does not
+    stamp the same Wide→Medium→Left→Right→OTS ladder.
+    """
+    sid = max(int(scene_id or 1), 1)
+    pool = list(_SET_FRAME_POOL)
+    # Episode-level shuffle of the pool, then assign distinct slots to scenes 1–5.
+    order = list(range(len(pool)))
+    _prompt_rng(variety_seed, "frame-order").shuffle(order)
+    pick = order[(sid - 1) % len(order)]
+    return pool[pick]
+
+
+def pick_camera_footer_fallback(*, scene_id: int = 1, variety_seed: str = "") -> str:
+    """Varied Camera footer when the script omits camera_footer."""
+    sid = max(int(scene_id or 1), 1)
+    pool = list(_CAMERA_FOOTER_POOL)
+    order = list(range(len(pool)))
+    _prompt_rng(variety_seed, "cam-order").shuffle(order)
+    return pool[order[(sid - 1) % len(order)]]
+
+
+def _variety_seed_from_scene(scene_data: Optional[Dict[str, Any]]) -> str:
+    sc = scene_data or {}
+    return "|".join(
+        [
+            str(sc.get("episode_id") or ""),
+            str(sc.get("set_bible") or sc.get("set_lock") or ""),
+            str(sc.get("location") or ""),
+            str(sc.get("title") or ""),
+        ]
+    )
 
 
 def _strip_relative_set_language(text: str) -> str:
@@ -296,24 +370,46 @@ def _strip_relative_set_language(text: str) -> str:
     return cleaned.strip(" ,;:.—|-")
 
 
+def _ban_ruled_wall_language(text: str) -> str:
+    """Keep set walls solid/flat — strip ruled/notebook/height-chart line cues."""
+    cleaned = text or ""
+    cleaned = re.sub(
+        r"(?i)\b(?:ruled|notebook|graph[- ]?paper|lined|ruler|height[- ]?chart)\s+"
+        r"(?:walls?|backdrop|background|lines?|grid)\b",
+        "solid flat walls",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"(?i)\b(?:horizontal|grid|ruler)\s+lines?\s+(?:on\s+)?(?:the\s+)?walls?\b",
+        "solid flat wall color",
+        cleaned,
+    )
+    return cleaned
+
+
 def _concrete_set_bible(location: str = "", seed: str = "") -> str:
     """Noun-heavy set description with no cross-clip relative language."""
     loc = _collapse(location) or "plain suburban cartoon interior"
     base = _strip_relative_set_language(_collapse(seed))
     base = re.sub(r"(?i)^set\s*lock\s*:\s*", "", base).strip()
     base = re.sub(r"(?i)\s*Framing(?:\s+now)?\s*:.*$", "", base).strip()
+    base = _ban_ruled_wall_language(base)
     if (not base) or _VAGUE_SET_RE.search(base):
         return (
-            f"{loc}: warm neutral wall color with simple trim, matte floor boards, "
+            f"{loc}: solid flat warm-neutral wall color (no ruled/grid/notebook lines), "
+            "simple trim, matte floor boards, "
             "one seating cluster and one low console or table in fixed positions, "
             "a single window with cool key light from the left, "
             "at most one fixed background prop, empty of crowds/posters/readable lettering; "
             "no handheld prop juggling."
         )
     if len(base) >= SET_LOCK_MIN_CHARS:
+        if not re.search(r"(?i)\b(?:solid|flat)\b.*\bwalls?\b|\bwalls?\b.*\b(?:solid|flat)\b", base):
+            base = f"{base.rstrip('.')}; solid flat wall color with no ruled/grid lines"
         return base
     return (
-        f"{base.rstrip('.')}; warm neutral walls, matte floor, fixed furniture depth, "
+        f"{base.rstrip('.')}; solid flat warm-neutral walls (no ruled/grid lines), "
+        "matte floor, fixed furniture depth, "
         "cool key light from the window side, 0–1 fixed background prop, "
         "no crowds/posters/readable lettering; no handheld prop juggling."
     )
@@ -354,6 +450,7 @@ def render_scene_set_lock(
     scene_id: int = 1,
     location: str = "",
     camera_cue: str = "",
+    variety_seed: str = "",
 ) -> str:
     """
     Unique Set lock heading for one Vidu job.
@@ -370,16 +467,16 @@ def render_scene_set_lock(
         clauses = clauses[rot:] + clauses[:rot]
     body = "; ".join(clauses)
     # Leave room for "Framing now: …" inside Lock (short frame strings).
-    framing_budget = 36
+    framing_budget = 40
     body = _fit_whole_clauses(body, max_chars=max(120, SET_LOCK_MAX_CHARS - framing_budget))
     if not body:
         loc = _collapse(location) or "plain suburban cartoon interior"
         body = (
-            f"{loc}: warm walls, matte floor, fixed furniture, cool key light, "
+            f"{loc}: solid flat walls, matte floor, fixed furniture, cool key light, "
             "0-1 fixed bg prop"
         )
-    idx = ((max(int(scene_id or 1), 1) - 1) % 5) + 1
-    framing = _SET_FRAME_BY_SCENE[idx]
+    seed = variety_seed or f"{location}|{bible}"
+    framing = pick_scene_framing(scene_id=scene_id, variety_seed=seed)
     # camera_cue belongs in Dialogue turn brackets / global Camera footer — not Lock.
     _ = camera_cue
     return f"{body}. Framing now: {framing}."
@@ -393,45 +490,42 @@ def resolve_set_lock(scene_data: Dict[str, Any] | None = None, *, max_chars: int
         scene_id = int(sc.get("scene_id") or 1)
     except (TypeError, ValueError):
         scene_id = 1
+    seed = _variety_seed_from_scene(sc)
     raw = str(
         sc.get("set_lock")
         or sc.get("set_bible")
         or sc.get("background_lock")
         or ""
     ).strip()
-    # Already a per-scene heading (has Framing now) — keep unique wording.
+    # Already a per-scene heading (has Framing now) — keep unique wording,
+    # but re-roll fixed legacy ladders so old scripts pick up episode variety.
     if raw and re.search(r"(?i)\bFraming\s+now\s*:", raw):
         cleaned = _strip_relative_set_language(_collapse(raw))
+        cleaned = _ban_ruled_wall_language(cleaned)
         # Drop legacy "camera beat" clauses so Lock does not fight Dialogue / Camera footer.
         cleaned = re.sub(r"(?i);\s*camera beat\s*[:;]?\s*[^.;]*", "", cleaned)
         cleaned = re.sub(r"(?i)\bFraming\s+now\s*;", "Framing now:", cleaned)
+        # Replace the stamped Wide→OTS ladder with a seed-varied framing.
+        framing = pick_scene_framing(scene_id=scene_id, variety_seed=seed)
+        if re.search(r"(?i)\bFraming\s+now\s*:", cleaned):
+            cleaned = re.sub(
+                r"(?i)\bFraming\s+now\s*:[^.]*\.?",
+                f"Framing now: {framing}.",
+                cleaned,
+                count=1,
+            )
         return cleaned.strip(" ,.;")
     bible = normalize_set_lock(
         str(sc.get("set_bible") or raw or ""),
         location=location,
         max_chars=max_chars,
     )
-    # If caller only stored the shared bible, render a scene-unique heading.
-    if raw and raw == str(sc.get("set_bible") or "").strip():
-        return render_scene_set_lock(
-            bible,
-            scene_id=scene_id,
-            location=location,
-            camera_cue=str(sc.get("camera_cue") or ""),
-        )
-    if raw and not sc.get("set_bible"):
-        # Legacy single lock — still emit a scene-unique heading from it.
-        return render_scene_set_lock(
-            bible,
-            scene_id=scene_id,
-            location=location,
-            camera_cue=str(sc.get("camera_cue") or ""),
-        )
     return render_scene_set_lock(
         bible,
         scene_id=scene_id,
         location=location,
         camera_cue=str(sc.get("camera_cue") or ""),
+        variety_seed=seed,
     )
 
 
@@ -478,6 +572,7 @@ def stamp_set_lock_on_scenes(
             scene_id=sid,
             location=loc,
             camera_cue=str(sc.get("camera_cue") or ""),
+            variety_seed=_variety_seed_from_scene({**sc, "set_bible": bible, "location": loc}),
         )
     return bible
 
@@ -699,10 +794,12 @@ _PACE_LOCK_CLAUSE = "Pace: continuous dialogue; no dead air"
 _CAMERA_GLOBAL_LINE = "Cut to speaker; listeners in frame; locked set; no whip/orbit/hand-only"
 
 # Fixed Vidu prompt style header — identical on every scene (compact for ≤2000).
+# Ban height-chart ruler bleed: Vidu otherwise paints ruled lines onto set walls.
 _STYLE_PROMPT_LINE = (
     f"{CARTOON_STYLE_LOCK} "
     "Exactly 2 hands+2 eyes/character(1 pupil/eye—never 4). "
-    "No on-screen text; screens=matte/dim; lip-sync; minimal props."
+    "No on-screen text; screens=matte/dim; lip-sync; minimal props. "
+    "Solid flat walls—never ruled/height-chart lines."
 )
 _SFX_FALLBACK = "ambient room tone"
 
@@ -760,11 +857,17 @@ def _sanitize_pace_lock(text: str) -> str:
     return f"Pace: {body}"
 
 
-def _sanitize_camera_footer(text: str) -> str:
+def _sanitize_camera_footer(
+    text: str,
+    *,
+    scene_id: int = 1,
+    variety_seed: str = "",
+) -> str:
     """AI clip-wide Camera footer — strip hand-only / whip / aspect noise."""
     raw = _collapse(text)
+    fallback = pick_camera_footer_fallback(scene_id=scene_id, variety_seed=variety_seed)
     if not raw:
-        return _CAMERA_GLOBAL_LINE
+        return fallback
     body = re.sub(r"(?i)^camera\s*:\s*", "", raw).strip(" ,.;")
     body = re.sub(r"(?i)\bnative spoken audio\.?\s*$", "", body).strip(" ,.;")
     body = re.sub(r"(?i)\b9\s*:\s*16\b", "", body)
@@ -773,7 +876,7 @@ def _sanitize_camera_footer(text: str) -> str:
     if _HAND_ONLY_CAMERA_RE.search(body) or _FLOATING_LIMB_RE.search(body):
         body = _SAFE_CAMERA_FALLBACK
     if not body or len(body) < 12:
-        return _CAMERA_GLOBAL_LINE
+        return fallback
     # Never mid-string truncate — keep full sanitized clause.
     return body
 
@@ -789,7 +892,16 @@ def resolve_pace_lock(scene_data: Dict[str, Any] | None) -> str:
 
 
 def resolve_camera_footer(scene_data: Dict[str, Any] | None) -> str:
-    return _sanitize_camera_footer(str((scene_data or {}).get("camera_footer") or ""))
+    sc = scene_data or {}
+    try:
+        sid = int(sc.get("scene_id") or 1)
+    except (TypeError, ValueError):
+        sid = 1
+    return _sanitize_camera_footer(
+        str(sc.get("camera_footer") or ""),
+        scene_id=sid,
+        variety_seed=_variety_seed_from_scene(sc),
+    )
 
 
 def _cast_behavior_mentions_cast(text: str, cast_ids: Sequence[str]) -> bool:
@@ -1956,7 +2068,7 @@ def format_vidu_prompt(text: str) -> str:
         sections.append(dialogue_block)
     # Preserve AI Camera footer from the stored prompt when present.
     if camera or "native spoken audio" in text.lower() or dialogue_block:
-        footer = _sanitize_camera_footer(camera) if camera else _CAMERA_GLOBAL_LINE
+        footer = _sanitize_camera_footer(camera, variety_seed=refs or style_scene or "")
         sections.append(f"Camera: {footer}. Native spoken audio.")
     if sfx:
         sections.append(f"SFX: {sfx}.")
@@ -2154,7 +2266,12 @@ def build_scene_prompt(
         Fixed section order for every scene — never omit / never restructure:
         Style, Refs, Cast behavior, Lock, Dialogue, Camera, SFX.
         """
-        footer = (camera_footer or "").strip() or _CAMERA_GLOBAL_LINE
+        footer = (camera_footer or "").strip()
+        if not footer:
+            footer = pick_camera_footer_fallback(
+                scene_id=int(scene_data.get("scene_id") or 1),
+                variety_seed=_variety_seed_from_scene(scene_data),
+            )
         footer = re.sub(r"(?i)^camera\s*:\s*", "", footer).strip(" .")
         footer = re.sub(r"(?i)\bnative spoken audio\.?\s*$", "", footer).strip(" .")
         sfx_body = (sfx or "").strip() or _SFX_FALLBACK

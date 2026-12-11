@@ -131,6 +131,18 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
 
+### 2026-12-11 — Height-chart wall lines + cloned camera/gestures
+
+**Bugs:** Vidu painted faint horizontal ruler lines from `assets/height-ref.png` onto set walls. Camera framing / cuts / gestures followed the same Wide→OTS ladder and stamped poses across episodes.
+
+**Fix**
+- Strip height-chart ruler lines on save/rebuild (`strip_height_chart_ruler_lines`); regenerated PNG + Vidu JPG.
+- Style + height-ref binding + set bible ban ruled/grid/height-chart lines on walls.
+- Episode-seeded framing + camera-footer pools (no fixed S1–S5 ladder); gesture variant pools per cast.
+- Agent 1 instructions require fresh coverage/gesture mixes per episode.
+
+Files: `app/studio/character_media.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`, `assets/height-ref.*`
+
 ### 2026-12-11 — Full episode no longer shows sibling/stale masters while clips render
 
 **Bug:** Animation stage could show **Full episode → Ready** with another episode’s merged MP4 while the current episode’s scene clips were still at “Rendering…”.
