@@ -20,8 +20,9 @@ from app.paths import OUTPUT_DIR
 
 logger = logging.getLogger("app.openai_usage")
 
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 _USAGE_FILE = os.path.join(OUTPUT_DIR, "openai_usage.json")
+_LIVE_CACHE_FILE = os.path.join(OUTPUT_DIR, "openai_admin_live_cache.json")
 _MAX_ENTRIES = 2000
 _LIVE_CACHE: Dict[int, Dict[str, Any]] = {}  # window days → {at, payload, ttl}
 # Admin org Costs/Usage is capped at 30 req/min — keep TTL high and coalesce in-flight fetches.
@@ -29,13 +30,19 @@ _LIVE_CACHE_TTL_SEC = 600.0  # 10 minutes for healthy responses
 _LIVE_CACHE_ERROR_TTL_SEC = 120.0  # short TTL for generic failures
 _LIVE_CACHE_RATE_LIMIT_TTL_SEC = 300.0  # 5 minutes after HTTP 429
 _ALLOWED_WINDOWS = (1, 7, 30, 90)
-_ADMIN_HTTP_TIMEOUT_SEC = 8.0
-_ADMIN_MAX_PAGES = 4  # ceil(90/31) ≈ 3; hard cap keeps us well under 30/min
-_ADMIN_MIN_INTERVAL_SEC = 2.2  # self-throttle (~27/min max even under stampede)
+_FETCH_BASE_DAYS = 90  # one Admin pull covers every Credits chip via slicing
+_ADMIN_HTTP_TIMEOUT_SEC = 12.0
+# Costs/Usage bucket limit is 1–180 (not 31). One page covers our max 90d window.
+_ADMIN_BUCKET_LIMIT = 180
+_ADMIN_MAX_PAGES = 1
+_ADMIN_MIN_INTERVAL_SEC = 2.5  # self-throttle (~24/min max even under stampede)
+_ADMIN_BACKOFF_DEFAULT_SEC = 75.0
 _admin_inflight: Dict[int, threading.Event] = {}
 _admin_inflight_result: Dict[int, Dict[str, Any]] = {}
 _admin_last_call_at = 0.0
 _admin_call_lock = threading.Lock()
+_admin_backoff_until = 0.0
+_disk_cache_loaded = False
 
 
 def extract_usage(payload: Optional[Dict[str, Any]]) -> Dict[str, int]:
@@ -456,9 +463,80 @@ def _cache_ttl_for_payload(payload: Dict[str, Any]) -> float:
     return _LIVE_CACHE_TTL_SEC
 
 
+def _is_rate_limit_error(err: Optional[str]) -> bool:
+    text = str(err or "")
+    return "429" in text or "rate limit" in text.lower()
+
+
+def _set_admin_backoff(seconds: Optional[float] = None) -> None:
+    """Pause all Admin API traffic after a 429 so chip switching cannot stampede."""
+    global _admin_backoff_until
+    wait = float(seconds if seconds is not None else _ADMIN_BACKOFF_DEFAULT_SEC)
+    wait = max(30.0, min(wait, 300.0))
+    until = time.time() + wait
+    with _admin_call_lock:
+        _admin_backoff_until = max(float(_admin_backoff_until or 0), until)
+    logger.warning("OpenAI Admin API backoff · pause=%.0fs", wait)
+
+
+def _admin_backoff_remaining() -> float:
+    with _admin_call_lock:
+        return max(0.0, float(_admin_backoff_until or 0) - time.time())
+
+
+def _ensure_disk_cache_loaded() -> None:
+    """Hydrate in-memory live cache from disk (shared across uvicorn workers)."""
+    global _disk_cache_loaded
+    if _disk_cache_loaded:
+        return
+    with _LOCK:
+        if _disk_cache_loaded:
+            return
+        _disk_cache_loaded = True
+        try:
+            if not os.path.isfile(_LIVE_CACHE_FILE):
+                return
+            with open(_LIVE_CACHE_FILE, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            windows = data.get("windows") if isinstance(data, dict) else None
+            if not isinstance(windows, dict):
+                return
+            now = time.time()
+            for key, entry in windows.items():
+                try:
+                    days = int(key)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(entry, dict) or entry.get("payload") is None:
+                    continue
+                ttl = float(entry.get("ttl") or _LIVE_CACHE_TTL_SEC)
+                at = float(entry.get("at") or 0)
+                if (now - at) >= ttl:
+                    continue
+                _LIVE_CACHE[days] = {"at": at, "ttl": ttl, "payload": dict(entry["payload"])}
+        except Exception as exc:
+            logger.debug("OpenAI Admin live cache load skipped: %s", exc)
+
+
+def _persist_disk_cache() -> None:
+    try:
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        payload = {
+            "updated_at": time.time(),
+            "windows": {str(k): v for k, v in _LIVE_CACHE.items() if isinstance(v, dict)},
+        }
+        tmp = f"{_LIVE_CACHE_FILE}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        os.replace(tmp, _LIVE_CACHE_FILE)
+    except Exception as exc:
+        logger.debug("OpenAI Admin live cache persist skipped: %s", exc)
+
+
 def _read_live_cache(window_days: int, *, now: float, force: bool) -> Optional[Dict[str, Any]]:
     if force:
         return None
+    _ensure_disk_cache_loaded()
     cached = _LIVE_CACHE.get(window_days)
     if not isinstance(cached, dict) or cached.get("payload") is None:
         return None
@@ -470,16 +548,123 @@ def _read_live_cache(window_days: int, *, now: float, force: bool) -> Optional[D
 
 def _write_live_cache(window_days: int, payload: Dict[str, Any], *, now: Optional[float] = None) -> None:
     ts = float(now if now is not None else time.time())
-    _LIVE_CACHE[window_days] = {
-        "at": ts,
-        "ttl": _cache_ttl_for_payload(payload),
-        "payload": dict(payload),
+    with _LOCK:
+        _LIVE_CACHE[window_days] = {
+            "at": ts,
+            "ttl": _cache_ttl_for_payload(payload),
+            "payload": dict(payload),
+        }
+        _persist_disk_cache()
+
+
+def _day_cutoff(window_days: int, *, now: Optional[float] = None) -> float:
+    return float(now if now is not None else time.time()) - (int(window_days) * 86400)
+
+
+def _slice_daily_rows(rows: List[Dict[str, Any]], *, cutoff: float) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for row in rows or []:
+        try:
+            start = float(row.get("start_time") or 0)
+        except (TypeError, ValueError):
+            continue
+        if start >= cutoff:
+            out.append(dict(row))
+    return out
+
+
+def _payload_from_daily(
+    *,
+    window_days: int,
+    currency: str,
+    daily_spend: List[Dict[str, Any]],
+    daily_usage: List[Dict[str, Any]],
+    fetched_at: float,
+    error: Optional[str] = None,
+) -> Dict[str, Any]:
+    spend_usd = 0.0
+    for row in daily_spend:
+        try:
+            spend_usd += float(row.get("spend_usd") or 0)
+        except (TypeError, ValueError):
+            pass
+    input_tokens = output_tokens = requests_count = 0
+    for row in daily_usage:
+        try:
+            input_tokens += int(row.get("input_tokens") or 0)
+        except (TypeError, ValueError):
+            pass
+        try:
+            output_tokens += int(row.get("output_tokens") or 0)
+        except (TypeError, ValueError):
+            pass
+        try:
+            requests_count += int(row.get("num_model_requests") or 0)
+        except (TypeError, ValueError):
+            pass
+    total_tokens = input_tokens + output_tokens
+    avg_daily = round(spend_usd / window_days, 4) if window_days and spend_usd else 0.0
+    available = error is None
+    return {
+        "available": available,
+        "live": True,
+        "error": error,
+        "spend_usd": round(spend_usd, 4) if available or spend_usd > 0 else None,
+        "avg_daily_spend_usd": avg_daily if (available or spend_usd > 0) else None,
+        "currency": currency or "usd",
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "num_model_requests": requests_count,
+        "days": window_days,
+        "daily_spend": daily_spend[-14:],
+        "daily_spend_full": daily_spend,
+        "daily_usage_full": daily_usage,
+        "fetched_at": fetched_at,
     }
+
+
+def _derive_from_larger_cache(window_days: int, *, now: float, force: bool) -> Optional[Dict[str, Any]]:
+    """Reuse a cached longer Admin window so 7d/30d chips do not re-hit the API."""
+    if force:
+        return None
+    _ensure_disk_cache_loaded()
+    cutoff = _day_cutoff(window_days, now=now)
+    for larger in sorted(_ALLOWED_WINDOWS, reverse=True):
+        if larger < window_days:
+            continue
+        source = _read_live_cache(larger, now=now, force=False)
+        if not source or not source.get("available"):
+            continue
+        daily_spend = list(source.get("daily_spend_full") or source.get("daily_spend") or [])
+        daily_usage = list(source.get("daily_usage_full") or [])
+        if larger == window_days:
+            return dict(source)
+        if not daily_spend and not daily_usage:
+            continue
+        sliced_spend = _slice_daily_rows(daily_spend, cutoff=cutoff)
+        sliced_usage = _slice_daily_rows(daily_usage, cutoff=cutoff)
+        derived = _payload_from_daily(
+            window_days=window_days,
+            currency=str(source.get("currency") or "usd"),
+            daily_spend=sliced_spend,
+            daily_usage=sliced_usage,
+            fetched_at=float(source.get("fetched_at") or now),
+        )
+        _write_live_cache(window_days, derived, now=now)
+        return derived
+    return None
 
 
 def _throttle_admin_call() -> None:
     """Space Admin API calls so we stay under OpenAI's 30 req/min org cap."""
     global _admin_last_call_at
+    remaining = _admin_backoff_remaining()
+    if remaining > 0:
+        raise RuntimeError(
+            f"HTTP 429: Admin API cooling down for {int(remaining)}s "
+            f"(30 requests / minute org limit)"
+        )
     with _admin_call_lock:
         now = time.time()
         wait = _ADMIN_MIN_INTERVAL_SEC - (now - float(_admin_last_call_at or 0))
@@ -493,51 +678,95 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
     Live organization spend + completion tokens via Admin API.
     Requires OPENAI_ADMIN_KEY. Falls back gracefully when missing/unreachable.
 
-    OpenAI Admin rate limit is 30 requests / minute. Each Credits panel load can
-    need 2–6 HTTP calls (costs + usage, paginated). We cache aggressively and
-    coalesce concurrent fetches for the same window.
+    OpenAI Admin rate limit is 30 requests / minute. We always pull the max
+    90d window in at most 2 HTTP calls (costs + usage, limit≤180), cache to
+    disk, and slice 1d/7d/30d from that series so chip switching stays free.
     """
     now = time.time()
     window_days = normalize_usage_window(days)
     hit = _read_live_cache(window_days, now=now, force=force)
     if hit is not None:
         return hit
+    derived = _derive_from_larger_cache(window_days, now=now, force=force)
+    if derived is not None:
+        return derived
 
-    # Single-flight: if another thread is already fetching this window, wait for it.
+    remaining = _admin_backoff_remaining()
+    if remaining > 0 and not force:
+        return {
+            "available": False,
+            "live": True,
+            "error": (
+                f"costs request failed: HTTP 429: Admin API cooling down for "
+                f"{int(remaining)}s (30 requests / minute org limit)"
+            ),
+            "spend_usd": None,
+            "currency": "usd",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "num_model_requests": 0,
+            "days": window_days,
+            "fetched_at": now,
+        }
+
+    # Single-flight on the base 90d pull — every chip waits on the same fetch.
+    flight_key = _FETCH_BASE_DAYS
     leader = False
     wait_event: Optional[threading.Event] = None
     with _LOCK:
         hit = _read_live_cache(window_days, now=time.time(), force=force)
         if hit is not None:
             return hit
-        existing = _admin_inflight.get(window_days)
+        derived = _derive_from_larger_cache(window_days, now=time.time(), force=force)
+        if derived is not None:
+            return derived
+        existing = _admin_inflight.get(flight_key)
         if existing is not None and not force:
             wait_event = existing
         else:
             wait_event = threading.Event()
-            _admin_inflight[window_days] = wait_event
+            _admin_inflight[flight_key] = wait_event
             leader = True
 
     if not leader and wait_event is not None:
-        wait_event.wait(timeout=30.0)
-        result = _admin_inflight_result.get(window_days)
-        if isinstance(result, dict):
-            return dict(result)
+        wait_event.wait(timeout=45.0)
+        result = _admin_inflight_result.get(flight_key)
+        if isinstance(result, dict) and result.get("available"):
+            sliced = _derive_from_larger_cache(window_days, now=time.time(), force=False)
+            if sliced is not None:
+                return sliced
+            if window_days == _FETCH_BASE_DAYS:
+                return dict(result)
         hit = _read_live_cache(window_days, now=time.time(), force=False)
         if hit is not None:
             return hit
+        if isinstance(result, dict):
+            # Propagate rate-limit / error payload for the requested window.
+            err_payload = dict(result)
+            err_payload["days"] = window_days
+            return err_payload
 
     try:
-        payload = _fetch_openai_org_live_uncached(window_days=window_days)
-        _write_live_cache(window_days, payload)
-        _admin_inflight_result[window_days] = dict(payload)
+        payload = _fetch_openai_org_live_uncached(window_days=_FETCH_BASE_DAYS)
+        _write_live_cache(_FETCH_BASE_DAYS, payload)
+        _admin_inflight_result[flight_key] = dict(payload)
+        if payload.get("available") and window_days != _FETCH_BASE_DAYS:
+            sliced = _derive_from_larger_cache(window_days, now=time.time(), force=False)
+            if sliced is not None:
+                return sliced
+        if window_days != _FETCH_BASE_DAYS:
+            out = dict(payload)
+            out["days"] = window_days
+            _write_live_cache(window_days, out)
+            return out
         return dict(payload)
     finally:
         if leader and wait_event is not None:
             wait_event.set()
             with _LOCK:
-                if _admin_inflight.get(window_days) is wait_event:
-                    _admin_inflight.pop(window_days, None)
+                if _admin_inflight.get(flight_key) is wait_event:
+                    _admin_inflight.pop(flight_key, None)
 
 
 def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
@@ -562,8 +791,8 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
-    # Admin API caps 1d buckets at 31 per request — page only as needed.
-    page_limit = min(31, max(1, window_days))
+    # Official Admin Costs/Usage limit is 1–180 buckets; one page covers ≤90d.
+    page_limit = min(_ADMIN_BUCKET_LIMIT, max(1, window_days))
     max_pages = min(_ADMIN_MAX_PAGES, max(1, (window_days + page_limit - 1) // page_limit))
 
     def _paged_get(url: str) -> List[Dict[str, Any]]:
@@ -584,6 +813,14 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
                 params=params,
                 timeout=_ADMIN_HTTP_TIMEOUT_SEC,
             )
+            if resp.status_code == 429:
+                retry_after = None
+                try:
+                    retry_after = float(resp.headers.get("Retry-After") or 0) or None
+                except (TypeError, ValueError):
+                    retry_after = None
+                _set_admin_backoff(retry_after or _ADMIN_BACKOFF_DEFAULT_SEC)
+                raise RuntimeError(f"HTTP 429: {(resp.text or '')[:180]}")
             if resp.status_code not in (200, 201):
                 raise RuntimeError(f"HTTP {resp.status_code}: {(resp.text or '')[:180]}")
             body = resp.json() or {}
@@ -626,33 +863,54 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
                 )
             return spend, curr, day_rows, None
         except Exception as exc:
-            return spend, curr, day_rows, f"costs request failed: {exc}"
+            err = f"costs request failed: {exc}"
+            if _is_rate_limit_error(err):
+                _set_admin_backoff()
+            return spend, curr, day_rows, err
 
-    def _fetch_usage() -> Tuple[int, int, int, Optional[str]]:
-        inp = out = reqs = 0
+    def _fetch_usage() -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        day_rows: List[Dict[str, Any]] = []
         try:
             for bucket in _paged_get("https://api.openai.com/v1/organization/usage/completions"):
+                day_in = day_out = day_reqs = 0
                 for row in bucket.get("results") or []:
                     try:
-                        inp += int(row.get("input_tokens") or 0)
+                        day_in += int(row.get("input_tokens") or 0)
                     except (TypeError, ValueError):
                         pass
                     try:
-                        out += int(row.get("output_tokens") or 0)
+                        day_out += int(row.get("output_tokens") or 0)
                     except (TypeError, ValueError):
                         pass
                     try:
-                        reqs += int(row.get("num_model_requests") or 0)
+                        day_reqs += int(row.get("num_model_requests") or 0)
                     except (TypeError, ValueError):
                         pass
-            return inp, out, reqs, None
+                day_rows.append(
+                    {
+                        "start_time": bucket.get("start_time"),
+                        "end_time": bucket.get("end_time"),
+                        "input_tokens": day_in,
+                        "output_tokens": day_out,
+                        "num_model_requests": day_reqs,
+                    }
+                )
+            return day_rows, None
         except Exception as exc:
-            return inp, out, reqs, f"usage request failed: {exc}"
+            err = f"usage request failed: {exc}"
+            if _is_rate_limit_error(err):
+                _set_admin_backoff()
+            return day_rows, err
 
     # Sequential on purpose: parallel costs+usage doubles burst rate against the
     # shared 30/min Admin cap (and both share the throttle lock anyway).
     spend_usd, currency, daily_spend, costs_err = _fetch_costs()
-    input_tokens, output_tokens, requests_count, usage_err = _fetch_usage()
+    # Never pile on with usage after a rate limit — that is what trips chip switches.
+    if _is_rate_limit_error(costs_err):
+        daily_usage: List[Dict[str, Any]] = []
+        usage_err: Optional[str] = None
+    else:
+        daily_usage, usage_err = _fetch_usage()
 
     err = None
     if costs_err and usage_err:
@@ -662,23 +920,19 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
     elif usage_err:
         err = usage_err
 
-    total_tokens = input_tokens + output_tokens
-    avg_daily = round(spend_usd / window_days, 4) if window_days and spend_usd else 0.0
-    return {
-        "available": err is None,
-        "live": True,
-        "error": err,
-        "spend_usd": round(spend_usd, 4) if err is None or spend_usd > 0 else None,
-        "avg_daily_spend_usd": avg_daily if (err is None or spend_usd > 0) else None,
-        "currency": currency,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "total_tokens": total_tokens,
-        "num_model_requests": requests_count,
-        "days": window_days,
-        "daily_spend": daily_spend[-14:],
-        "fetched_at": now,
-    }
+    payload = _payload_from_daily(
+        window_days=window_days,
+        currency=currency,
+        daily_spend=daily_spend,
+        daily_usage=daily_usage,
+        fetched_at=now,
+        error=err,
+    )
+    # Prefer explicit costs total when usage was skipped after 429.
+    if spend_usd > 0 and payload.get("spend_usd") is None:
+        payload["spend_usd"] = round(spend_usd, 4)
+        payload["avg_daily_spend_usd"] = round(spend_usd / window_days, 4) if window_days else 0.0
+    return payload
 
 
 def summarize_openai_usage_with_live(
