@@ -6,7 +6,7 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Refs:** [JD_RFP_CRASH_OUT.md](JD_RFP_CRASH_OUT.md) (idea) · [ARCHITECTURE.md](ARCHITECTURE.md) · `README.md` · `AGENTS.md`
 
 **Snapshot date:** 2026-12-11  
-**Active branch:** `users/vikas/Agent3_Video_@` @ `e0175d4`  
+**Active branch:** `users/vikas/Agent3_Video_@` (local uncommitted Agent 1 quality loop)  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** last recorded pull on `54.166.201.137` → `c9c6988`
 
@@ -24,8 +24,8 @@ Crash Out is a working **FastAPI + Jinja/HTMX HITL studio** that runs a multi-ag
 | Gateway 2 Script & Vidu prompt review | Live — QA ratings, merch hook card, structured scene prompts |
 | Agent 2/3 Vidu Q4 `reference2video` + FFmpeg merge | Live — credit-safe resume, kinetic captions, master stitch |
 | Gateway 3 Master video review | Live — Gate 3 no longer auto-publishes to Episodes library |
-| Agent 4 Merch / social drafts | Live (draft packages) |
-| Agent 5 Guerrilla seeding drafts | Live (draft packages) |
+| Agent 4 Merch / social drafts | Live — Studio Gate 4 UI enabled (episode preview, YT/TT/IG approve, Shopify tab) |
+| Agent 5 Guerrilla seeding drafts | Draft packages ready; Studio Gate 5 still locked (“coming soon”) |
 | Agent M orchestrator + incidents / HITL pager | Live |
 | Auth / settings / credits sidebar | Live — SQLite credentials; Vidu + OpenAI usage panels |
 | Fallback-first (no OpenAI / no Postgres / no S3 / no Temporal) | Enforced across agents & studio |
@@ -129,13 +129,121 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 ## 4. Last 7 days (2026-12-04 → 2026-12-11)
 
-~28 non-merge commits across `2026-12-04`, `12-07`, `12-08`, `12-10`. Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
+Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
 
-### 2026-12-11 — OpenAI Admin Costs 429 fix (Credits 7d/30d/90d)
+### 2026-12-11 — Height-chart wall lines + cloned camera/gestures
 
-- Live Credits chips were each calling Costs + Usage with wrong pagination (`limit` capped at 31; API allows 180), so 90d alone used up to ~6 Admin HTTP calls; switching 7→30→90 stampeded the org **30 req/min** cap.
-- Fix: one 90d pull (≤2 HTTP calls), disk-backed cache shared across workers, slice 1d/7d/30d from daily series, global backoff after HTTP 429, skip Usage when Costs already rate-limited.
-- Key file: `app/infra/openai_usage.py` (cache → `outputs/openai_admin_live_cache.json`).
+**Bugs:** Vidu painted faint horizontal ruler lines from `assets/height-ref.png` onto set walls. Camera framing / cuts / gestures followed the same Wide→OTS ladder and stamped poses across episodes.
+
+**Fix**
+- Strip height-chart ruler lines on save/rebuild (`strip_height_chart_ruler_lines`); regenerated PNG + Vidu JPG.
+- Style + height-ref binding + set bible ban ruled/grid/height-chart lines on walls.
+- Episode-seeded framing + camera-footer pools (no fixed S1–S5 ladder); gesture variant pools per cast.
+- Agent 1 instructions require fresh coverage/gesture mixes per episode.
+
+Files: `app/studio/character_media.py`, `app/core/prompts.py`, `app/core/personas.py`, `app/studio/characters.py`, `app/agents/agent_1_scriptwriter.py`, `assets/height-ref.*`
+
+### 2026-12-11 — Full episode no longer shows sibling/stale masters while clips render
+
+**Bug:** Animation stage could show **Full episode → Ready** with another episode’s merged MP4 while the current episode’s scene clips were still at “Rendering…”.
+
+**Root cause:** `_hydrate_renders_from_siblings` copied sibling `scene_videos` / `merged_video_url`, and `_resolve_master_video` / `_attach_local_renders` accepted title-only legacy folder collisions without ownership checks. Ready badge also lit from `ep.scenes_merged` alone.
+
+**Fix**
+- Master / scene attach only accept paths owned by this episode (`media_belongs_to_episode`).
+- Sibling hydrate copies script/merch only — never MP4s or merge URLs.
+- Full episode panel stays Pending/Assembling until all clips of **this** episode are ready; Ready requires `all_clips_ready` + owned master.
+- Generate Video / Generate all clears foreign/stale masters before queueing.
+
+Files: `app/ui.py`, `app/templates/partials/master_video_panel.html`
+
+### 2026-12-11 — Multi sticky corner toasts (pitch + script)
+
+- `#toast-host` is a stack: Create Pitch / New Pitch shows sticky **Creating Pitch…** until ready/error; Approve Pitch keeps sticky **Generating Script…**.
+- Both can show at once (side-by-side on wider screens, stacked on narrow) — script no longer blocks pitch sticky.
+- `showInAppToast(..., { stickyKey })` paints per-slot elements (`#toast-pitch`, `#toast-script`) plus ephemeral `#toast`.
+
+Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/toast.html`, `toast_oob.html`
+
+### 2026-12-11 — Pitch Fidelity + Meaningful Climax hardening
+
+**Root cause:** POSSIBLE STORYLINE was clipped via first-clause `_clean_roster_field(..., max_len=520)`, so mid-beats and climax objects never reached Agent 1. Soft QA also did not retry when mid-nouns/climax were missing from dialogue.
+
+**Fixes (Vidu section order/budgets unchanged)**
+- `_fit_story_field`: keep whole sentences up to high safety ceilings (storyline **2500**, involvement **2000**, comedy/potential **1600**) so typical Agent 0 cards pass through whole; name/merch caps raised to 240/160.
+- Stronger EVAL 5/13 + APPLY (plant climax early; S4 speaks climax object; ≥2 mid-nouns in S2–S4).
+- `fidelity_gap_message` soft retry before accept (dialogue-only; final attempt may still ship).
+- Noun heads expanded (hood/cape/fan/bot/demo/salon/…); FIX PREVIOUS uses fitted gap text.
+
+**Live check:** Create Pitch `I Wasn't Acting` → Agent 1 script **10/10**, fidelity gap none, ≥2 mid-nouns + director’s cut climax spoken (`scratch/loop_runs/fidelity_single_20261211_125001.json`).
+
+Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`, `scratch/pitch_script_loop.py`
+
+### 2026-12-11 — Gate 4 Publishing UI: sequential layout
+
+- Flow: Social (YT/TT/IG) → Shopify card → header Authorize (no bottom authorize block / no episode preview).
+- Card polish: darker field labels, trimmed fields (no Schedule / Sound / disclosure), pitch-only YT title.
+- Shopify card restructured to match social cards (header / mockup+details / approve).
+- Dummy Authorize: overlay steps through YT→TT→IG→Shopify→Complete, then Gate 4 approve + complete banner.
+- TEMP reset icon before Authorize (`POST /ui/publish/reset`) clears approvals / rolls back Gate 4 for UI re-test.
+- Files: `stage_4.html`, `app.css`, `ui.js`, `agent_4_publisher.py`, `ui.py`.
+
+### 2026-12-11 — Client PDF: Social Publishing API enablement
+
+- Added client handoff PDF for enabling YouTube Shorts, TikTok, and Instagram Reels APIs (steps, credentials checklist).
+- Removed ownership-split section; product status renumbered to §6.
+- Generator: `scratch/make_social_api_pdf.py` → `docs/SOCIAL_API_ENABLEMENT.pdf`.
+
+### 2026-12-11 — Trend Research: Create Pitch only once per topic
+
+- **Create Pitch** only when a topic has no Studio episode yet (fresh after Mockup / scheduler).
+- Once Create Pitch / Approve has created an episode (including after script generation), the detail CTA stays **View Pitch**; **New Pitch** appears after Gate 1 approval.
+- Button mode now hydrates from linked episodes (not only the in-memory pitch cache), so reloads / script completion no longer flip back to Create Pitch.
+- Approve Pitch HX-Trigger + JS force View + New Pitch immediately.
+
+Files: `app/ui.py`, `app/trends/research_ui.py`, `app/static/js/ui.js`
+
+### 2026-12-11 — Agent 4 Publishing & Merchandising Studio UI
+
+**Enabled Gate 4 in Studio**
+- Removed stage 4 from `DISABLED_STAGES` (A5 seeding remains locked).
+- `workspace.html` now renders `stage_4.html` instead of `stage_locked.html`.
+
+**Complete Gate 4 UI**
+- Full episode preview reuses the master 9:16 player.
+- Tabbed layout: **Social platforms** | **Shopify**.
+- Per-channel Approve for YouTube Shorts, TikTok, Instagram Reels + Shopify listing approve.
+- Final **Authorize publish** requires all four approvals; then drafts Agent 5 seeding (A5 UI still coming soon).
+- Theme-matched tabs/cards/pills using existing Space Grotesk / DM Sans / brand tokens.
+
+**Persistence**
+- `Episode.publish_approvals` tracks `youtube_shorts` / `tiktok` / `instagram_reels` / `shopify`.
+- New HTMX route: `POST /ui/publish/approve/{channel}`.
+
+**Key files:** `app/ui.py`, `app/state.py`, `app/main.py`, `app/templates/partials/stages/stage_4.html`, `app/templates/partials/workspace.html`, `app/static/css/app.css`, `docs/SESSION_STATE.md`
+
+### 2026-12-11 — Single local debug archive path (match UI folder)
+
+- `temp/episodes/` debug dumps are local-only (gitignored): **one folder + one overwritten `.txt` per episode**, keyed to Studio `output_folder` / UI title.
+- No more `Name (2).txt` versioning; sibling `ep_<id>_*` folders from title renames are pruned on write.
+- Agent 1 archive write uses `state_manager` episode (not a title-only namespace) so paths stay aligned with UI.
+- Consolidated `Frizz at the Deep End` → `temp/episodes/ep_1796970744_EP_2026-Dec-11 (2)/EP_2026-Dec-11 (2) - Frizz at the Deep End.txt`.
+
+Files: `app/studio/episode_text_archive.py`, `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-11 — Agent 1 quality loop (pitch-derived nouns, no Vidu structure change)
+
+**Fixes (dialogue/prompt fill only — Style→Refs→Cast behavior→Lock→Dialogue→Camera→SFX unchanged, ≤2000)**
+- Prop-lock sanitizer: word-boundary connectors so `hands`/`handles` no longer become `h s` / `h les`.
+- Mid-storyline nouns extracted from THIS pitch (`extract_pitch_story_anchors`) and injected into the user prompt — dropped hardcoded kiosk/voucher/non-entrant checklist.
+- Lexicon ≤1 use/character/episode; vary prop_lock/pace/cast_behavior per scene; ban stamped Refusal/Voucher/Upgrade titles unless in pitch.
+- S5 merch: forbid `HOOK: explanation` colon-label; soft rewrite via `rewrite_merch_colon_label`.
+
+**Loop test (same UI Create Pitch → Agent 1 flow)**
+- 10 diverse topics → 10/10 scripts ok, avg score **9.6** (`scratch/loop_runs/loop_20261211_114116.json`).
+- Remaining flaws (3 merch-label + 1 noisy mid-noun eval) fixed and retested **4/4 clean @ 10/10** (`scratch/loop_runs/retest_failed.json`).
+
+**Key files:** `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `scratch/pitch_script_loop.py`, `docs/SESSION_STATE.md`
 
 ### 2026-12-10 — Vidu prompt SoT + New Pitch UX + height refs
 
