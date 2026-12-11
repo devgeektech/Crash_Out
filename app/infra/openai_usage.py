@@ -32,9 +32,10 @@ _LIVE_CACHE_RATE_LIMIT_TTL_SEC = 300.0  # 5 minutes after HTTP 429
 _ALLOWED_WINDOWS = (1, 7, 30, 90)
 _FETCH_BASE_DAYS = 90  # one Admin pull covers every Credits chip via slicing
 _ADMIN_HTTP_TIMEOUT_SEC = 12.0
-# Costs/Usage bucket limit is 1–180 (not 31). One page covers our max 90d window.
-_ADMIN_BUCKET_LIMIT = 180
-_ADMIN_MAX_PAGES = 1
+# Costs API allows up to 180 daily buckets; Completions Usage caps 1d at 31.
+_ADMIN_COSTS_BUCKET_LIMIT = 180
+_ADMIN_USAGE_BUCKET_LIMIT = 31
+_ADMIN_MAX_PAGES = 4  # ceil(90/31) ≈ 3 usage pages; costs stays 1 page
 _ADMIN_MIN_INTERVAL_SEC = 2.5  # self-throttle (~24/min max even under stampede)
 _ADMIN_BACKOFF_DEFAULT_SEC = 75.0
 _admin_inflight: Dict[int, threading.Event] = {}
@@ -679,8 +680,9 @@ def fetch_openai_org_live(*, days: int = 30, force: bool = False) -> Dict[str, A
     Requires OPENAI_ADMIN_KEY. Falls back gracefully when missing/unreachable.
 
     OpenAI Admin rate limit is 30 requests / minute. We always pull the max
-    90d window in at most 2 HTTP calls (costs + usage, limit≤180), cache to
-    disk, and slice 1d/7d/30d from that series so chip switching stays free.
+    90d window once (1 costs page limit≤180 + up to 3 usage pages limit≤31),
+    cache to disk, and slice 1d/7d/30d from that series so chip switching
+    stays free.
     """
     now = time.time()
     window_days = normalize_usage_window(days)
@@ -791,11 +793,14 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
-    # Official Admin Costs/Usage limit is 1–180 buckets; one page covers ≤90d.
-    page_limit = min(_ADMIN_BUCKET_LIMIT, max(1, window_days))
-    max_pages = min(_ADMIN_MAX_PAGES, max(1, (window_days + page_limit - 1) // page_limit))
 
-    def _paged_get(url: str) -> List[Dict[str, Any]]:
+    def _paged_get(url: str, *, bucket_limit: int) -> List[Dict[str, Any]]:
+        """Page Admin buckets. Costs allows ≤180/day; Completions Usage ≤31/day."""
+        page_limit = min(max(1, int(bucket_limit)), max(1, window_days))
+        max_pages = min(
+            _ADMIN_MAX_PAGES,
+            max(1, (window_days + page_limit - 1) // page_limit),
+        )
         buckets: List[Dict[str, Any]] = []
         page: Optional[str] = None
         for page_idx in range(max_pages):
@@ -829,10 +834,11 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
             if not page:
                 break
             logger.info(
-                "OpenAI Admin paging · url=%s · page=%d/%d · buckets=%d",
+                "OpenAI Admin paging · url=%s · page=%d/%d · limit=%d · buckets=%d",
                 url.rsplit("/", 1)[-1],
                 page_idx + 1,
                 max_pages,
+                page_limit,
                 len(buckets),
             )
         return buckets
@@ -842,7 +848,10 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
         curr = "usd"
         day_rows: List[Dict[str, Any]] = []
         try:
-            for bucket in _paged_get("https://api.openai.com/v1/organization/costs"):
+            for bucket in _paged_get(
+                "https://api.openai.com/v1/organization/costs",
+                bucket_limit=_ADMIN_COSTS_BUCKET_LIMIT,
+            ):
                 day_spend = 0.0
                 for row in bucket.get("results") or []:
                     amount = row.get("amount") or {}
@@ -871,7 +880,10 @@ def _fetch_openai_org_live_uncached(*, window_days: int) -> Dict[str, Any]:
     def _fetch_usage() -> Tuple[List[Dict[str, Any]], Optional[str]]:
         day_rows: List[Dict[str, Any]] = []
         try:
-            for bucket in _paged_get("https://api.openai.com/v1/organization/usage/completions"):
+            for bucket in _paged_get(
+                "https://api.openai.com/v1/organization/usage/completions",
+                bucket_limit=_ADMIN_USAGE_BUCKET_LIMIT,
+            ):
                 day_in = day_out = day_reqs = 0
                 for row in bucket.get("results") or []:
                     try:
