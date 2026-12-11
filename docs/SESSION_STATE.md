@@ -24,8 +24,8 @@ Crash Out is a working **FastAPI + Jinja/HTMX HITL studio** that runs a multi-ag
 | Gateway 2 Script & Vidu prompt review | Live — QA ratings, merch hook card, structured scene prompts |
 | Agent 2/3 Vidu Q4 `reference2video` + FFmpeg merge | Live — credit-safe resume, kinetic captions, master stitch |
 | Gateway 3 Master video review | Live — Gate 3 no longer auto-publishes to Episodes library |
-| Agent 4 Merch / social drafts | Live (draft packages) |
-| Agent 5 Guerrilla seeding drafts | Live (draft packages) |
+| Agent 4 Merch / social drafts | Live — Studio Gate 4 UI enabled (episode preview, YT/TT/IG approve, Shopify tab) |
+| Agent 5 Guerrilla seeding drafts | Draft packages ready; Studio Gate 5 still locked (“coming soon”) |
 | Agent M orchestrator + incidents / HITL pager | Live |
 | Auth / settings / credits sidebar | Live — SQLite credentials; Vidu + OpenAI usage panels |
 | Fallback-first (no OpenAI / no Postgres / no S3 / no Temporal) | Enforced across agents & studio |
@@ -179,6 +179,21 @@ Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/
 
 Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`, `scratch/pitch_script_loop.py`
 
+### 2026-12-11 — Gate 4 Publishing UI: sequential layout
+
+- Flow: Social (YT/TT/IG) → Shopify card → header Authorize (no bottom authorize block / no episode preview).
+- Card polish: darker field labels, trimmed fields (no Schedule / Sound / disclosure), pitch-only YT title.
+- Shopify card restructured to match social cards (header / mockup+details / approve).
+- Dummy Authorize: overlay steps through YT→TT→IG→Shopify→Complete, then Gate 4 approve + complete banner.
+- TEMP reset icon before Authorize (`POST /ui/publish/reset`) clears approvals / rolls back Gate 4 for UI re-test.
+- Files: `stage_4.html`, `app.css`, `ui.js`, `agent_4_publisher.py`, `ui.py`.
+
+### 2026-12-11 — Client PDF: Social Publishing API enablement
+
+- Added client handoff PDF for enabling YouTube Shorts, TikTok, and Instagram Reels APIs (steps, credentials checklist).
+- Removed ownership-split section; product status renumbered to §6.
+- Generator: `scratch/make_social_api_pdf.py` → `docs/SOCIAL_API_ENABLEMENT.pdf`.
+
 ### 2026-12-11 — Trend Research: Create Pitch only once per topic
 
 - **Create Pitch** only when a topic has no Studio episode yet (fresh after Mockup / scheduler).
@@ -187,6 +202,25 @@ Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`,
 - Approve Pitch HX-Trigger + JS force View + New Pitch immediately.
 
 Files: `app/ui.py`, `app/trends/research_ui.py`, `app/static/js/ui.js`
+
+### 2026-12-11 — Agent 4 Publishing & Merchandising Studio UI
+
+**Enabled Gate 4 in Studio**
+- Removed stage 4 from `DISABLED_STAGES` (A5 seeding remains locked).
+- `workspace.html` now renders `stage_4.html` instead of `stage_locked.html`.
+
+**Complete Gate 4 UI**
+- Full episode preview reuses the master 9:16 player.
+- Tabbed layout: **Social platforms** | **Shopify**.
+- Per-channel Approve for YouTube Shorts, TikTok, Instagram Reels + Shopify listing approve.
+- Final **Authorize publish** requires all four approvals; then drafts Agent 5 seeding (A5 UI still coming soon).
+- Theme-matched tabs/cards/pills using existing Space Grotesk / DM Sans / brand tokens.
+
+**Persistence**
+- `Episode.publish_approvals` tracks `youtube_shorts` / `tiktok` / `instagram_reels` / `shopify`.
+- New HTMX route: `POST /ui/publish/approve/{channel}`.
+
+**Key files:** `app/ui.py`, `app/state.py`, `app/main.py`, `app/templates/partials/stages/stage_4.html`, `app/templates/partials/workspace.html`, `app/static/css/app.css`, `docs/SESSION_STATE.md`
 
 ### 2026-12-11 — Single local debug archive path (match UI folder)
 

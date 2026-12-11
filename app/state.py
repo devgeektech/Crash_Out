@@ -146,6 +146,8 @@ class Episode(BaseModel):
     social_posts: Dict[str, Any] = {}
     merch_mockup_url: Optional[str] = None
     merch_listing: Dict[str, Any] = {}
+    # Gate 4 per-channel sign-off: youtube_shorts | tiktok | instagram_reels | shopify
+    publish_approvals: Dict[str, bool] = {}
 
     seeding_drafts: List[Dict[str, Any]] = []
     revision_notes: List[Dict[str, Any]] = []

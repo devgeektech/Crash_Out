@@ -937,6 +937,9 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     ep.social_posts = deploy_result.get("social", {})
     ep.merch_listing = deploy_result.get("merch", {})
     ep.merch_mockup_url = deploy_result.get("mockup_url")
+    from app.ui import _default_publish_approvals
+
+    ep.publish_approvals = _default_publish_approvals()
     # Gate 3 stays in Studio; Episode Management is Gate 5 only.
     set_production_status(ep, "review")
     state_manager.save()
@@ -1115,6 +1118,16 @@ def approve_gateway_4(payload: Dict[str, Any] = Body(...)):
     ep = state_manager.get_active_episode()
     if not ep:
         raise HTTPException(status_code=404, detail="No active episode")
+
+    from app.ui import _all_publish_channels_approved
+
+    if not (ep.social_posts or ep.merch_listing):
+        raise HTTPException(status_code=400, detail="Publish package missing.")
+    if not _all_publish_channels_approved(ep):
+        raise HTTPException(
+            status_code=400,
+            detail="Approve YouTube Shorts, TikTok, Instagram Reels, and Shopify first.",
+        )
 
     orchestrator.approve_gateway(ep.id, 4, payload)
     orchestrator.log(ep.id, "Agent 5 drafting community seeding responses...")

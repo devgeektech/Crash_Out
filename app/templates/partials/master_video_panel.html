@@ -1,9 +1,10 @@
 {# Full-episode player — polls while clips render or FFmpeg merge is still pending. #}
 {% set master_ready = master_video is defined and master_video.has_video and master_video.playable_url %}
 {% set awaiting_master = awaiting_master|default(false) %}
+{% set master_panel_compact = master_panel_compact|default(false) %}
 <div
     id="master-video-panel"
-    class="master-merged-wrapper{% if awaiting_master %} is-awaiting-master{% endif %}"
+    class="master-merged-wrapper{% if awaiting_master %} is-awaiting-master{% endif %}{% if master_panel_compact %} is-compact{% endif %}"
     {% if awaiting_master %}
     hx-get="/ui/video/master-panel"
     hx-trigger="every 3s, clipReady from:body, masterRefresh from:body"
@@ -35,6 +36,7 @@
         </div>
         {% endif %}
     </div>
+    {% if not master_panel_compact %}
     <div class="master-controls-pane">
         <div class="master-title-row">
             <div class="master-title">Full episode</div>
@@ -66,4 +68,5 @@
             <div class="stat-box"><div class="k">Duration</div><div class="v">~55 seconds</div></div>
         </div>
     </div>
+    {% endif %}
 </div>

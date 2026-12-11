@@ -9,6 +9,7 @@ from typing import Dict, Any
 from PIL import Image, ImageDraw, ImageFont
 
 from app.paths import episode_dir, ensure_episode_output_folder, public_url
+from app.studio.naming import pitch_name_only
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "..", "static", "assets", "templates")
 
@@ -87,10 +88,11 @@ class Agent4Publisher:
         """Generate platform social metadata and Print-on-Demand payload."""
         mockup_url = self.generate_merch_mockup(merch_punchline, episode_id)
 
-        # Social metadata
+        # Social metadata — YouTube title uses pitch name only (no EP_YYYY-Mon-DD prefix).
+        yt_title = pitch_name_only(episode_title) or (episode_title or "").strip() or "Crash Out"
         social = {
             "youtube_shorts": {
-                "title": f"{episode_title} #CrashOut #GenZ #Shorts",
+                "title": f"{yt_title} #CrashOut #GenZ #Shorts",
                 "description": (
                     f"Dad is having a full public meltdown. Watch the full animated episode!\n\n"
                     f"🛒 Official Limited Merch Drop ('{merch_punchline}'): https://crashout.shop/products/{episode_id}\n\n"

@@ -1,53 +1,328 @@
-<section class="panel stage-card">
+{% set approvals = publish_approvals|default({}) %}
+{% set yt = ep.social_posts.youtube_shorts if ep.social_posts is mapping else {} %}
+{% set tt = ep.social_posts.tiktok if ep.social_posts is mapping else {} %}
+{% set ig = ep.social_posts.instagram_reels if ep.social_posts is mapping else {} %}
+{% set listing = ep.merch_listing if ep.merch_listing is mapping else {} %}
+{% set package_ready = publish_package_ready|default(false) %}
+{% set all_approved = publish_all_approved|default(false) %}
+{% set gate_done = (ep.current_gateway|default(1)) >= 5 %}
+{% set social_all_approved = approvals.youtube_shorts and approvals.tiktok and approvals.instagram_reels %}
+
+<section class="panel stage-card stage-publish">
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Publishing & Merchandising</h1>
-            <p class="panel-desc">Publishing & Merchandising · Review social metadata and the print mockup before distribution.</p>
+            <p class="panel-desc">Approve each social channel, then sign off the Shopify listing.</p>
         </div>
         <div class="panel-actions">
+            {# TEMP: reset Gate 4 UI for single-screen validation — remove later #}
             <button
-                class="btn btn-primary"
+                class="btn btn-ghost publish-reset-btn"
                 type="button"
-                hx-post="/ui/gateway/4/approve"
+                title="TEMP: Reset publish approvals"
+                aria-label="Reset publish UI"
+                hx-post="/ui/publish/reset"
                 hx-target="#workspace"
                 hx-swap="outerHTML"
                 hx-indicator="#busy"
-                {% if not ep.merch_listing and not ep.social_posts %}disabled{% endif %}
+                hx-confirm="Reset publish approvals so you can re-test this screen?"
+            >
+                <svg class="publish-reset-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                    <path fill="currentColor" d="M12 6V3L8 7l4 4V8c2.76 0 5 2.24 5 5a5 5 0 0 1-8.66 3.54l-1.42 1.42A7 7 0 0 0 19 13c0-3.87-3.13-7-7-7zm-5 7c0-.7.13-1.37.36-2L5.74 9.4A6.97 6.97 0 0 0 5 13a7 7 0 0 0 11.08 5.66l-1.42-1.42A5 5 0 0 1 7 13z"/>
+                </svg>
+            </button>
+            {% if gate_done %}
+            <span class="badge badge-ok">Publish complete</span>
+            {% else %}
+            <button
+                id="authorize-publish-btn"
+                class="btn btn-primary"
+                type="button"
+                {% if package_ready and all_approved %}
+                onclick="return window.startDummyPublishAuthorize && window.startDummyPublishAuthorize(this)"
+                {% else %}
+                disabled
+                title="Approve YouTube Shorts, TikTok, Instagram Reels, and Shopify first"
+                {% endif %}
             >Authorize publish</button>
+            {% endif %}
         </div>
     </div>
 
-    {% if not ep.merch_listing and not ep.social_posts %}
-    <div class="empty-state">Approve the video in Gateway 4 to build the publish package.</div>
-    {% else %}
-    <div class="merch-preview-grid">
-        <div class="mockup-img-frame">
-            {% if ep.merch_mockup_url %}
-            <img src="{{ ep.merch_mockup_url }}" alt="Merch mockup">
-            {% else %}
-            <div class="scene-video-placeholder tall">Mockup pending</div>
-            {% endif %}
-        </div>
-        <div class="listing-box">
-            <span class="badge badge-warn">Print listing</span>
-            <h4>{{ ep.merch_listing.product_title or 'Merch title' }}</h4>
-            <div class="profit-line">
-                {% if ep.merch_listing.profit_margin_usd is defined %}
-                ${{ '%.2f'|format(ep.merch_listing.profit_margin_usd) }} profit / unit
-                {% else %}
-                Profit pending
-                {% endif %}
-            </div>
-            <p class="panel-desc">Variants S–2XL · direct-to-garment</p>
-            <div class="meta-block">
-                <div class="label">YouTube Shorts title</div>
-                <div class="value">{{ ep.social_posts.youtube_shorts.title if ep.social_posts.youtube_shorts is mapping else '—' }}</div>
-            </div>
-            <div class="meta-block">
-                <div class="label">TikTok caption</div>
-                <div class="value">{{ ep.social_posts.tiktok.caption if ep.social_posts.tiktok is mapping else '—' }}</div>
-            </div>
+    {% if gate_done %}
+    <div class="publish-complete-banner" role="status">
+        <div class="publish-complete-icon" aria-hidden="true">✓</div>
+        <div>
+            <h3>Publish complete</h3>
+            <p>YouTube Shorts, TikTok, Instagram Reels, and Shopify were signed off. Community seeding drafts are ready when Agent 5 unlocks.</p>
         </div>
     </div>
     {% endif %}
+
+    {% if not package_ready %}
+    <div class="empty-state">Approve the master video in Animation &amp; Rendering to build the publish package.</div>
+    {% else %}
+
+    {# —— Social platforms —— #}
+    <div class="section-block publish-step">
+        <div class="section-head">
+            <div>
+                <h3>Social platforms</h3>
+                <p>Review captions for YouTube Shorts, TikTok, and Instagram Reels — approve each channel.</p>
+            </div>
+            {% if not gate_done %}
+            {% if social_all_approved %}
+            <span class="btn btn-ghost disabled">All approved</span>
+            {% else %}
+            <button
+                class="btn btn-primary publish-approve-all-btn"
+                type="button"
+                hx-post="/ui/publish/approve-social-all"
+                hx-target="#workspace"
+                hx-swap="outerHTML"
+                hx-indicator="#busy"
+            >Approve all</button>
+            {% endif %}
+            {% endif %}
+        </div>
+
+        <div class="publish-platform-grid">
+            {# YouTube Shorts #}
+            <article class="publish-platform-card {% if approvals.youtube_shorts %}is-approved{% endif %}">
+                <div class="publish-platform-head">
+                    <div class="publish-platform-identity">
+                        <span class="publish-platform-mark publish-platform-mark-yt">YT</span>
+                        <h4>YouTube Shorts</h4>
+                    </div>
+                    {% if approvals.youtube_shorts %}
+                    <span class="badge badge-ok">Approved</span>
+                    {% endif %}
+                </div>
+
+                <div class="publish-platform-body">
+                    <div class="publish-field">
+                        <div class="publish-field-label">Title</div>
+                        <div class="publish-field-value">{% if yt is mapping and yt.title %}{{ pitch_name_only(yt.title) }}{% else %}—{% endif %}</div>
+                    </div>
+                    <div class="publish-field">
+                        <div class="publish-field-label">Description</div>
+                        <div class="publish-field-value">{{ yt.description if yt is mapping else '—' }}</div>
+                    </div>
+                    <div class="publish-field">
+                        <div class="publish-field-label">Tags</div>
+                        <div class="publish-field-value publish-field-value-tags">{% if yt is mapping and yt.tags %}<div class="publish-tag-row">{% for tag in yt.tags %}<span class="publish-tag">{{ tag }}</span>{% endfor %}</div>{% else %}—{% endif %}</div>
+                    </div>
+                </div>
+
+                <div class="publish-platform-actions">
+                    {% if approvals.youtube_shorts or gate_done %}
+                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% else %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        hx-post="/ui/publish/approve/youtube_shorts"
+                        hx-target="#workspace"
+                        hx-swap="outerHTML"
+                        hx-indicator="#busy"
+                    >Approve YouTube</button>
+                    {% endif %}
+                </div>
+            </article>
+
+            {# TikTok #}
+            <article class="publish-platform-card {% if approvals.tiktok %}is-approved{% endif %}">
+                <div class="publish-platform-head">
+                    <div class="publish-platform-identity">
+                        <span class="publish-platform-mark publish-platform-mark-tt">TT</span>
+                        <h4>TikTok</h4>
+                    </div>
+                    {% if approvals.tiktok %}
+                    <span class="badge badge-ok">Approved</span>
+                    {% endif %}
+                </div>
+
+                <div class="publish-platform-body">
+                    <div class="publish-field">
+                        <div class="publish-field-label">Caption</div>
+                        <div class="publish-field-value">{{ tt.caption if tt is mapping else '—' }}</div>
+                    </div>
+                </div>
+
+                <div class="publish-platform-actions">
+                    {% if approvals.tiktok or gate_done %}
+                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% else %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        hx-post="/ui/publish/approve/tiktok"
+                        hx-target="#workspace"
+                        hx-swap="outerHTML"
+                        hx-indicator="#busy"
+                    >Approve TikTok</button>
+                    {% endif %}
+                </div>
+            </article>
+
+            {# Instagram Reels #}
+            <article class="publish-platform-card {% if approvals.instagram_reels %}is-approved{% endif %}">
+                <div class="publish-platform-head">
+                    <div class="publish-platform-identity">
+                        <span class="publish-platform-mark publish-platform-mark-ig">IG</span>
+                        <h4>Instagram Reels</h4>
+                    </div>
+                    {% if approvals.instagram_reels %}
+                    <span class="badge badge-ok">Approved</span>
+                    {% endif %}
+                </div>
+
+                <div class="publish-platform-body">
+                    <div class="publish-field">
+                        <div class="publish-field-label">Caption</div>
+                        <div class="publish-field-value">{{ ig.caption if ig is mapping else '—' }}</div>
+                    </div>
+                </div>
+
+                <div class="publish-platform-actions">
+                    {% if approvals.instagram_reels or gate_done %}
+                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% else %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        hx-post="/ui/publish/approve/instagram_reels"
+                        hx-target="#workspace"
+                        hx-swap="outerHTML"
+                        hx-indicator="#busy"
+                    >Approve Instagram</button>
+                    {% endif %}
+                </div>
+            </article>
+        </div>
+    </div>
+
+    {# —— Shopify —— #}
+    <div class="section-block publish-step">
+        <div class="section-head">
+            <div>
+                <h3>Shopify merch drop</h3>
+                <p>Review the Printify listing and punchline, then approve the store listing.</p>
+            </div>
+        </div>
+
+        <article class="publish-platform-card publish-shopify-card {% if approvals.shopify %}is-approved{% endif %}">
+            <div class="publish-platform-head">
+                <div class="publish-platform-identity">
+                    <span class="publish-platform-mark publish-platform-mark-shop">SH</span>
+                    <div>
+                        <div class="publish-shopify-kicker">Shopify · Printify</div>
+                        <h4>{{ listing.product_title or 'Merch title' }}</h4>
+                    </div>
+                </div>
+                {% if approvals.shopify %}
+                <span class="badge badge-ok">Approved</span>
+                {% endif %}
+            </div>
+
+            <div class="publish-platform-body publish-shopify-body">
+                <div class="publish-shopify-layout">
+                    <div class="publish-shopify-mockup">
+                        {% if ep.merch_mockup_url %}
+                        <img src="{{ ep.merch_mockup_url }}" alt="Merch mockup">
+                        {% elif listing.mockup_preview_url %}
+                        <img src="{{ listing.mockup_preview_url }}" alt="Merch mockup">
+                        {% else %}
+                        <div class="publish-shopify-mockup-empty">Mockup pending</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="publish-shopify-details">
+                        <div class="publish-price-row">
+                            <div class="stat-box">
+                                <div class="k">Retail</div>
+                                <div class="v">
+                                    {% if listing.retail_price_usd is defined %}
+                                    ${{ '%.2f'|format(listing.retail_price_usd) }}
+                                    {% else %}—{% endif %}
+                                </div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="k">COGS</div>
+                                <div class="v">
+                                    {% if listing.cost_of_goods_usd is defined %}
+                                    ${{ '%.2f'|format(listing.cost_of_goods_usd) }}
+                                    {% else %}—{% endif %}
+                                </div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="k">Profit / unit</div>
+                                <div class="v">
+                                    {% if listing.profit_margin_usd is defined %}
+                                    ${{ '%.2f'|format(listing.profit_margin_usd) }}
+                                    {% else %}—{% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="publish-listing-meta">
+                            <div class="publish-field">
+                                <div class="publish-field-label">Product type</div>
+                                <div class="publish-field-value">{{ listing.product_type or 'Apparel' }}</div>
+                            </div>
+                            <div class="publish-field">
+                                <div class="publish-field-label">Variants</div>
+                                <div class="publish-field-value">{% if listing.variants %}{{ listing.variants|join(' · ') }}{% else %}S–2XL{% endif %}</div>
+                            </div>
+                            <div class="publish-field">
+                                <div class="publish-field-label">Print provider</div>
+                                <div class="publish-field-value">{{ listing.print_provider or 'Printify' }}</div>
+                            </div>
+                            <div class="publish-field">
+                                <div class="publish-field-label">Store permalink</div>
+                                <div class="publish-field-value">{% if listing.store_permalink %}<a href="{{ listing.store_permalink }}" target="_blank" rel="noopener noreferrer">{{ listing.store_permalink }}</a>{% else %}—{% endif %}</div>
+                            </div>
+                            <div class="publish-field publish-listing-punchline">
+                                <div class="publish-field-label">Merch punchline</div>
+                                <div class="publish-field-value">{{ ep.merch_punchline or '—' }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="publish-platform-actions">
+                {% if approvals.shopify or gate_done %}
+                <span class="btn btn-ghost disabled">Approved</span>
+                {% else %}
+                <button
+                    class="btn btn-primary"
+                    type="button"
+                    hx-post="/ui/publish/approve/shopify"
+                    hx-target="#workspace"
+                    hx-swap="outerHTML"
+                    hx-indicator="#busy"
+                >Approve Shopify listing</button>
+                {% endif %}
+            </div>
+        </article>
+    </div>
+
+    {% endif %}
 </section>
+
+{# Dummy authorize overlay — client-driven loading → complete #}
+<div id="publish-run-overlay" class="publish-run-overlay" hidden aria-live="polite">
+    <div class="publish-run-card" role="dialog" aria-modal="true" aria-labelledby="publish-run-title">
+        <h3 id="publish-run-title">Publishing package</h3>
+        <p class="publish-run-sub">Dummy run — simulating platform handoff.</p>
+        <ul class="publish-run-steps" id="publish-run-steps">
+            <li data-step="youtube" class="is-pending"><span class="publish-run-dot"></span>YouTube Shorts</li>
+            <li data-step="tiktok" class="is-pending"><span class="publish-run-dot"></span>TikTok</li>
+            <li data-step="instagram" class="is-pending"><span class="publish-run-dot"></span>Instagram Reels</li>
+            <li data-step="shopify" class="is-pending"><span class="publish-run-dot"></span>Shopify listing</li>
+            <li data-step="done" class="is-pending"><span class="publish-run-dot"></span>Complete</li>
+        </ul>
+        <div class="publish-run-status" id="publish-run-status">Preparing…</div>
+    </div>
+</div>

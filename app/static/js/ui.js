@@ -1466,6 +1466,84 @@
         syncTopBusyBar();
     }
 
+    function sleep(ms) {
+        return new Promise((resolve) => window.setTimeout(resolve, ms));
+    }
+
+    function setPublishRunStep(stepKey, state) {
+        const item = document.querySelector(`#publish-run-steps [data-step="${stepKey}"]`);
+        if (!item) return;
+        item.classList.remove("is-pending", "is-active", "is-done");
+        item.classList.add(state);
+    }
+
+    /** Dummy authorize flow: step through platforms, then POST Gate 4 approve. */
+    window.startDummyPublishAuthorize = async function (btn) {
+        const overlay = document.getElementById("publish-run-overlay");
+        const statusEl = document.getElementById("publish-run-status");
+        if (!overlay) return false;
+
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute("aria-busy", "true");
+        }
+
+        overlay.hidden = false;
+        document.body.classList.add("publish-run-open");
+
+        const steps = [
+            { key: "youtube", label: "Posting to YouTube Shorts…" },
+            { key: "tiktok", label: "Posting to TikTok…" },
+            { key: "instagram", label: "Posting to Instagram Reels…" },
+            { key: "shopify", label: "Publishing Shopify listing…" },
+            { key: "done", label: "Finalizing…" },
+        ];
+
+        steps.forEach((s) => setPublishRunStep(s.key, "is-pending"));
+
+        try {
+            for (const step of steps) {
+                setPublishRunStep(step.key, "is-active");
+                if (statusEl) statusEl.textContent = step.label;
+                await sleep(650);
+                setPublishRunStep(step.key, "is-done");
+            }
+            if (statusEl) statusEl.textContent = "Saving publish sign-off…";
+
+            if (window.htmx) {
+                window.htmx.ajax("POST", "/ui/gateway/4/approve", {
+                    target: "#workspace",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            } else {
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.action = "/ui/gateway/4/approve";
+                document.body.appendChild(form);
+                form.submit();
+            }
+        } catch (err) {
+            if (statusEl) statusEl.textContent = "Publish failed — try again.";
+            overlay.hidden = true;
+            document.body.classList.remove("publish-run-open");
+            if (btn) {
+                btn.disabled = false;
+                btn.removeAttribute("aria-busy");
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast(String(err && err.message ? err.message : err), "error");
+            }
+        }
+        return false;
+    };
+
+    document.body.addEventListener("htmx:afterSwap", () => {
+        const overlay = document.getElementById("publish-run-overlay");
+        if (overlay) overlay.hidden = true;
+        document.body.classList.remove("publish-run-open");
+    });
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             syncTopBusyBar();
