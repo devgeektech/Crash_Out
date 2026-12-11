@@ -131,6 +131,25 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
 
+### 2026-12-11 — Agent 1 OpenAI read-timeout for plan-first
+
+- Logs showed `Read timed out (read timeout=90)` on plan+5-scene JSON (input was fine ~3.7k tokens).
+- Generate timeout → connect 30s / read **240s** (`AGENT1_OPENAI_*` env overrides); QA scoring stays lean pitch caps + 90s read.
+
+Files: `app/agents/agent_1_scriptwriter.py`
+
+### 2026-12-11 — Agent 1 swap to plan-first 8.2-rating + integration fixes
+
+- Replaced Agent 1 with plan-first writer (`plan` JSON → scenes, pre-check, hook-word plants, quoted lines, climax event).
+- Integration fixes for full functionality:
+  - Archive uses `state_manager.episodes.get` (was broken `app.state.store`).
+  - `script_job` passes `pitch=` into `score_script_quality` so fidelity scoring runs live.
+  - Pre-check retries use backoff sleep; merch colon-label soft rewrite restored.
+  - Pitch field ceilings raised again (storyline 2500 / involvement 2000 / comedy+potential 1600).
+  - `_climax_sentence` no longer mid-truncates with `…`; `plan` kept on returned script.
+
+Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/script_job.py`
+
 ### 2026-12-11 — Multi sticky corner toasts (pitch + script)
 
 - `#toast-host` is a stack: Create Pitch / New Pitch shows sticky **Creating Pitch…** until ready/error; Approve Pitch keeps sticky **Generating Script…**.

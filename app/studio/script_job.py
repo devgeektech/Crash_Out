@@ -232,6 +232,7 @@ def _run_script_job(
                 merch_hook=str(script_data.get("merch_punchline_trigger") or ep.merch_punchline or ""),
                 episode_id=ep.id,
                 user_id=user_id,
+                pitch=concept_payload or ep.selected_concept or {},
             )
             if live_ratings:
                 script_data["qa_ratings"] = live_ratings
