@@ -6,7 +6,7 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Refs:** [JD_RFP_CRASH_OUT.md](JD_RFP_CRASH_OUT.md) (idea) · [ARCHITECTURE.md](ARCHITECTURE.md) · `README.md` · `AGENTS.md`
 
 **Snapshot date:** 2026-12-11  
-**Active branch:** `users/vikas/Agent3_Video_@` (local uncommitted Agent 1 quality loop)  
+**Active branch:** `users/vikas/Agent3_Video_@` @ `e0175d4`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** last recorded pull on `54.166.201.137` → `c9c6988`
 
@@ -129,80 +129,13 @@ Condensed history of what landed before the rolling 7-day window. Fine-grained d
 
 ## 4. Last 7 days (2026-12-04 → 2026-12-11)
 
-Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
+~28 non-merge commits across `2026-12-04`, `12-07`, `12-08`, `12-10`. Heaviest churn: `prompts.py`, `agent_1_scriptwriter.py`, `ui.py`, `characters.py`, `worker.py`, captions/CSS/JS, Trend Research.
 
-### 2026-12-11 — Agent 1 OpenAI read-timeout for plan-first
+### 2026-12-11 — OpenAI Admin Costs 429 fix (Credits 7d/30d/90d)
 
-- Logs showed `Read timed out (read timeout=90)` on plan+5-scene JSON (input was fine ~3.7k tokens).
-- Generate timeout → connect 30s / read **240s** (`AGENT1_OPENAI_*` env overrides); QA scoring stays lean pitch caps + 90s read.
-
-Files: `app/agents/agent_1_scriptwriter.py`
-
-### 2026-12-11 — Agent 1 swap to plan-first 8.2-rating + integration fixes
-
-- Replaced Agent 1 with plan-first writer (`plan` JSON → scenes, pre-check, hook-word plants, quoted lines, climax event).
-- Integration fixes for full functionality:
-  - Archive uses `state_manager.episodes.get` (was broken `app.state.store`).
-  - `script_job` passes `pitch=` into `score_script_quality` so fidelity scoring runs live.
-  - Pre-check retries use backoff sleep; merch colon-label soft rewrite restored.
-  - Pitch field ceilings raised again (storyline 2500 / involvement 2000 / comedy+potential 1600).
-  - `_climax_sentence` no longer mid-truncates with `…`; `plan` kept on returned script.
-
-Files: `app/agents/agent_1_scriptwriter.py`, `app/studio/script_job.py`
-
-### 2026-12-11 — Multi sticky corner toasts (pitch + script)
-
-- `#toast-host` is a stack: Create Pitch / New Pitch shows sticky **Creating Pitch…** until ready/error; Approve Pitch keeps sticky **Generating Script…**.
-- Both can show at once (side-by-side on wider screens, stacked on narrow) — script no longer blocks pitch sticky.
-- `showInAppToast(..., { stickyKey })` paints per-slot elements (`#toast-pitch`, `#toast-script`) plus ephemeral `#toast`.
-
-Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/toast.html`, `toast_oob.html`
-
-### 2026-12-11 — Pitch Fidelity + Meaningful Climax hardening
-
-**Root cause:** POSSIBLE STORYLINE was clipped via first-clause `_clean_roster_field(..., max_len=520)`, so mid-beats and climax objects never reached Agent 1. Soft QA also did not retry when mid-nouns/climax were missing from dialogue.
-
-**Fixes (Vidu section order/budgets unchanged)**
-- `_fit_story_field`: keep whole sentences up to high safety ceilings (storyline **2500**, involvement **2000**, comedy/potential **1600**) so typical Agent 0 cards pass through whole; name/merch caps raised to 240/160.
-- Stronger EVAL 5/13 + APPLY (plant climax early; S4 speaks climax object; ≥2 mid-nouns in S2–S4).
-- `fidelity_gap_message` soft retry before accept (dialogue-only; final attempt may still ship).
-- Noun heads expanded (hood/cape/fan/bot/demo/salon/…); FIX PREVIOUS uses fitted gap text.
-
-**Live check:** Create Pitch `I Wasn't Acting` → Agent 1 script **10/10**, fidelity gap none, ≥2 mid-nouns + director’s cut climax spoken (`scratch/loop_runs/fidelity_single_20261211_125001.json`).
-
-Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`, `scratch/pitch_script_loop.py`
-
-### 2026-12-11 — Trend Research: Create Pitch only once per topic
-
-- **Create Pitch** only when a topic has no Studio episode yet (fresh after Mockup / scheduler).
-- Once Create Pitch / Approve has created an episode (including after script generation), the detail CTA stays **View Pitch**; **New Pitch** appears after Gate 1 approval.
-- Button mode now hydrates from linked episodes (not only the in-memory pitch cache), so reloads / script completion no longer flip back to Create Pitch.
-- Approve Pitch HX-Trigger + JS force View + New Pitch immediately.
-
-Files: `app/ui.py`, `app/trends/research_ui.py`, `app/static/js/ui.js`
-
-### 2026-12-11 — Single local debug archive path (match UI folder)
-
-- `temp/episodes/` debug dumps are local-only (gitignored): **one folder + one overwritten `.txt` per episode**, keyed to Studio `output_folder` / UI title.
-- No more `Name (2).txt` versioning; sibling `ep_<id>_*` folders from title renames are pruned on write.
-- Agent 1 archive write uses `state_manager` episode (not a title-only namespace) so paths stay aligned with UI.
-- Consolidated `Frizz at the Deep End` → `temp/episodes/ep_1796970744_EP_2026-Dec-11 (2)/EP_2026-Dec-11 (2) - Frizz at the Deep End.txt`.
-
-Files: `app/studio/episode_text_archive.py`, `app/agents/agent_1_scriptwriter.py`
-
-### 2026-12-11 — Agent 1 quality loop (pitch-derived nouns, no Vidu structure change)
-
-**Fixes (dialogue/prompt fill only — Style→Refs→Cast behavior→Lock→Dialogue→Camera→SFX unchanged, ≤2000)**
-- Prop-lock sanitizer: word-boundary connectors so `hands`/`handles` no longer become `h s` / `h les`.
-- Mid-storyline nouns extracted from THIS pitch (`extract_pitch_story_anchors`) and injected into the user prompt — dropped hardcoded kiosk/voucher/non-entrant checklist.
-- Lexicon ≤1 use/character/episode; vary prop_lock/pace/cast_behavior per scene; ban stamped Refusal/Voucher/Upgrade titles unless in pitch.
-- S5 merch: forbid `HOOK: explanation` colon-label; soft rewrite via `rewrite_merch_colon_label`.
-
-**Loop test (same UI Create Pitch → Agent 1 flow)**
-- 10 diverse topics → 10/10 scripts ok, avg score **9.6** (`scratch/loop_runs/loop_20261211_114116.json`).
-- Remaining flaws (3 merch-label + 1 noisy mid-noun eval) fixed and retested **4/4 clean @ 10/10** (`scratch/loop_runs/retest_failed.json`).
-
-**Key files:** `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `scratch/pitch_script_loop.py`, `docs/SESSION_STATE.md`
+- Live Credits chips were each calling Costs + Usage with wrong pagination (`limit` capped at 31; API allows 180), so 90d alone used up to ~6 Admin HTTP calls; switching 7→30→90 stampeded the org **30 req/min** cap.
+- Fix: one 90d pull (≤2 HTTP calls), disk-backed cache shared across workers, slice 1d/7d/30d from daily series, global backoff after HTTP 429, skip Usage when Costs already rate-limited.
+- Key file: `app/infra/openai_usage.py` (cache → `outputs/openai_admin_live_cache.json`).
 
 ### 2026-12-10 — Vidu prompt SoT + New Pitch UX + height refs
 
