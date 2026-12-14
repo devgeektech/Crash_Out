@@ -6,9 +6,13 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Refs:** [JD_RFP_CRASH_OUT.md](JD_RFP_CRASH_OUT.md) (idea) · [ARCHITECTURE.md](ARCHITECTURE.md) · `README.md` · `AGENTS.md`
 
 **Snapshot date:** 2026-12-11  
-**Active branch:** `users/vikas/Agent3_Video_@` (local uncommitted Agent 1 quality loop)  
+**Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** last recorded pull on `54.166.201.137` → `c9c6988`
+**Live:** last recorded pull on `54.166.201.137` → `6c82fc8` (Usage `limit>31` follow-up pending)
+
+### 2026-12-14 — Work history duplicate episode rows
+
+- `_studio_queue_cards` / `_work_history_cards` now keep one row per episode id when multiple catalog items resolve to the same episode (e.g. #18 appearing twice).
 
 ---
 
@@ -179,10 +183,10 @@ Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/
 
 Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`, `scratch/pitch_script_loop.py`
 
-### 2026-12-14 — YouTube client secret in code
+### 2026-12-14 — YouTube OAuth client from .env only
 
-- Embedded Google OAuth web client as `YOUTUBE_OAUTH_WEB_CLIENT` in `app/publish/youtube.py`.
-- Removed root `client_secret_*.json` and `secrets/youtube_client_secret.json` (no file required).
+- Non-secret OAuth metadata in `YOUTUBE_OAUTH_WEB_CLIENT`; `client_id` / `client_secret` from `.env` only (GitHub push protection).
+- Removed root `client_secret_*.json` and `secrets/youtube_client_secret.json`.
 
 ### 2026-12-14 — OAuth local redirects + TikTok PKCE
 
@@ -281,6 +285,14 @@ Files: `app/studio/episode_text_archive.py`, `app/agents/agent_1_scriptwriter.py
 - Remaining flaws (3 merch-label + 1 noisy mid-noun eval) fixed and retested **4/4 clean @ 10/10** (`scratch/loop_runs/retest_failed.json`).
 
 **Key files:** `app/core/prompts.py`, `app/agents/agent_1_scriptwriter.py`, `scratch/pitch_script_loop.py`, `docs/SESSION_STATE.md`
+
+### 2026-12-11 — OpenAI Admin Costs 429 fix (Credits 7d/30d/90d)
+
+- Live Credits chips stampeded the org **30 req/min** Admin cap (per-window Costs+Usage, no shared cache).
+- Fix: one 90d pull, disk-backed cache, slice 1d/7d/30d, global 429 backoff, skip Usage after Costs rate-limit.
+- Follow-up (live HTTP 400): Completions Usage max `limit=31` for `bucket_width=1d` (Costs still ≤180). Split per-endpoint caps; page Usage for 90d (≤3 pages).
+- Key file: `app/infra/openai_usage.py` (cache → `outputs/openai_admin_live_cache.json`).
+- Live pull recorded: master → `6c82fc8`; Usage-limit follow-up still local until commit/deploy.
 
 ### 2026-12-10 — Vidu prompt SoT + New Pitch UX + height refs
 
