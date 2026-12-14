@@ -704,6 +704,12 @@ DISABLED_STAGES = {5}
 
 PUBLISH_APPROVAL_KEYS = ("youtube_shorts", "tiktok", "instagram_reels", "shopify")
 SOCIAL_PUBLISH_KEYS = ("youtube_shorts", "tiktok", "instagram_reels")
+PUBLISH_CHANNEL_LABELS = {
+    "youtube_shorts": "YouTube Shorts",
+    "tiktok": "TikTok",
+    "instagram_reels": "Instagram Reels",
+    "shopify": "Shopify listing",
+}
 
 
 def _default_publish_approvals() -> Dict[str, bool]:
@@ -722,9 +728,25 @@ def _ensure_publish_approvals(ep: Episode) -> Dict[str, bool]:
     return current
 
 
+def _ensure_publish_results(ep: Episode) -> Dict[str, Any]:
+    current = dict(getattr(ep, "publish_results", None) or {})
+    if ep.publish_results != current:
+        ep.publish_results = current
+    return current
+
+
+def _channel_is_published(ep: Episode, channel: str) -> bool:
+    result = (_ensure_publish_results(ep).get(channel) or {})
+    return str(result.get("status") or "").lower() == "published"
+
+
 def _all_publish_channels_approved(ep: Episode) -> bool:
     approvals = _ensure_publish_approvals(ep)
     return all(bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS)
+
+
+def _all_publish_channels_published(ep: Episode) -> bool:
+    return all(_channel_is_published(ep, key) for key in PUBLISH_APPROVAL_KEYS)
 
 
 def _publish_tab_from_request(request: Request, override: Optional[str] = None) -> str:
@@ -1925,9 +1947,21 @@ def build_context(
         "active_script_lines": [],
         "active_script_clip_ready": False,
         "publish_approvals": _ensure_publish_approvals(ep),
+        "publish_results": _ensure_publish_results(ep),
         "publish_all_approved": _all_publish_channels_approved(ep),
+        "publish_all_published": _all_publish_channels_published(ep),
         "publish_package_ready": bool(ep.social_posts) or bool(ep.merch_listing),
+        "publish_credentials": {},
+        "publish_mode": "auto",
     }
+    try:
+        from app.publish.credentials import publishing_credentials_status
+        from app.publish.service import publish_mode as _publish_mode
+
+        ctx["publish_credentials"] = publishing_credentials_status()
+        ctx["publish_mode"] = _publish_mode()
+    except Exception:
+        pass
     ctx.update(_script_scene_bundle(ep, script_scene))
     cards = ctx.get("scene_cards") or []
     ctx["all_clips_ready"] = bool(cards) and all(
@@ -1969,8 +2003,19 @@ def build_context(
         ctx.update(extra)
     ctx["publish_tab"] = _publish_tab_from_request(request, ctx.get("publish_tab"))
     ctx["publish_approvals"] = _ensure_publish_approvals(ep)
+    ctx["publish_results"] = _ensure_publish_results(ep)
     ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
+    ctx["publish_all_published"] = _all_publish_channels_published(ep)
     ctx["publish_package_ready"] = bool(ep.social_posts) or bool(ep.merch_listing)
+    try:
+        from app.publish.credentials import publishing_credentials_status
+        from app.publish.service import publish_mode
+
+        ctx["publish_credentials"] = publishing_credentials_status()
+        ctx["publish_mode"] = publish_mode()
+    except Exception:
+        ctx["publish_credentials"] = {}
+        ctx["publish_mode"] = "auto"
     return ctx
 
 
@@ -5282,6 +5327,7 @@ def ui_approve_gateway_3(request: Request):
         ep.merch_listing = deploy_result.get("merch", {})
         ep.merch_mockup_url = deploy_result.get("mockup_url")
         ep.publish_approvals = _default_publish_approvals()
+        ep.publish_results = {}
         # Stay in Studio — published library is Gate 5 only.
         set_production_status(ep, "review")
         ep.studio_ui_stage = 4
@@ -5331,13 +5377,7 @@ def ui_approve_publish_channel(request: Request, channel: str):
     approvals = _ensure_publish_approvals(ep)
     approvals[key] = True
     ep.publish_approvals = approvals
-    labels = {
-        "youtube_shorts": "YouTube Shorts",
-        "tiktok": "TikTok",
-        "instagram_reels": "Instagram Reels",
-        "shopify": "Shopify listing",
-    }
-    orchestrator.log(ep.id, f"Gate 4 channel approved: {labels.get(key, key)}")
+    orchestrator.log(ep.id, f"Gate 4 channel approved: {PUBLISH_CHANNEL_LABELS.get(key, key)}")
     state_manager.save()
     tab = "shopify" if key == "shopify" else "social"
     return render(
@@ -5345,8 +5385,85 @@ def ui_approve_publish_channel(request: Request, channel: str):
         "partials/htmx_workspace.html",
         viewing_stage=4,
         publish_tab=tab,
-        toast=f"{labels.get(key, key)} approved",
+        toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} approved",
         toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/run/{channel}", response_class=HTMLResponse)
+def ui_publish_single_channel(request: Request, channel: str):
+    """Publish one approved Gate 4 channel (YouTube/TikTok live; IG/Shopify stub)."""
+    from app.publish.service import publish_channel, publish_mode
+
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    key = str(channel or "").strip().lower()
+    if key not in PUBLISH_APPROVAL_KEYS:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Unknown publish channel.",
+        )
+    if not (ep.social_posts or ep.merch_listing):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Publish package is not ready yet.",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    if not approvals.get(key):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"Approve {PUBLISH_CHANNEL_LABELS.get(key, key)} before publishing.",
+        )
+    if _channel_is_published(ep, key):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} already published",
+            toast_kind="info",
+        )
+
+    label = PUBLISH_CHANNEL_LABELS.get(key, key)
+    try:
+        result = publish_channel(ep, key)
+    except Exception as exc:
+        logger.exception("Publish %s failed", key)
+        results = _ensure_publish_results(ep)
+        results[key] = {
+            "status": "failed",
+            "mode": publish_mode(),
+            "message": str(exc),
+            "published_at": None,
+        }
+        ep.publish_results = results
+        state_manager.save()
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"{label} publish failed: {exc}",
+        )
+
+    results = _ensure_publish_results(ep)
+    results[key] = result
+    ep.publish_results = results
+    mode = str(result.get("mode") or publish_mode())
+    orchestrator.log(ep.id, f"Gate 4 channel published ({mode}): {label}")
+    state_manager.save()
+    toast = str(result.get("message") or f"{label} published")
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast=toast,
+        toast_kind="ok" if result.get("status") == "published" else "error",
     )
 
 
@@ -5393,6 +5510,7 @@ def ui_reset_publish_ui(request: Request):
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     ep.publish_approvals = _default_publish_approvals()
+    ep.publish_results = {}
     # Roll Gate 4 authorize back if already signed off (keep package + seeding drafts).
     if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
         ep.current_gateway = 4
@@ -5423,13 +5541,13 @@ def ui_approve_gateway_4(request: Request):
                 publish_tab=_publish_tab_from_request(request),
                 error="Publish package missing. Approve the master video first.",
             )
-        if not _all_publish_channels_approved(ep):
+        if not _all_publish_channels_published(ep):
             return render(
                 request,
                 "partials/htmx_workspace.html",
                 viewing_stage=4,
                 publish_tab=_publish_tab_from_request(request),
-                error="Approve YouTube Shorts, TikTok, Instagram Reels, and Shopify before authorizing publish.",
+                error="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) before final sign-off.",
             )
         orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
         orchestrator.log(ep.id, "Agent 5 drafting community seeding responses...")

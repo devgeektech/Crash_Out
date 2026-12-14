@@ -1,18 +1,37 @@
 {% set approvals = publish_approvals|default({}) %}
+{% set results = publish_results|default({}) %}
 {% set yt = ep.social_posts.youtube_shorts if ep.social_posts is mapping else {} %}
 {% set tt = ep.social_posts.tiktok if ep.social_posts is mapping else {} %}
 {% set ig = ep.social_posts.instagram_reels if ep.social_posts is mapping else {} %}
 {% set listing = ep.merch_listing if ep.merch_listing is mapping else {} %}
 {% set package_ready = publish_package_ready|default(false) %}
 {% set all_approved = publish_all_approved|default(false) %}
+{% set all_published = publish_all_published|default(false) %}
 {% set gate_done = (ep.current_gateway|default(1)) >= 5 %}
 {% set social_all_approved = approvals.youtube_shorts and approvals.tiktok and approvals.instagram_reels %}
+{% set yt_published = (results.get('youtube_shorts', {}) or {}).get('status') == 'published' %}
+{% set tt_published = (results.get('tiktok', {}) or {}).get('status') == 'published' %}
+{% set ig_published = (results.get('instagram_reels', {}) or {}).get('status') == 'published' %}
+{% set shop_published = (results.get('shopify', {}) or {}).get('status') == 'published' %}
+{% set yt_failed = (results.get('youtube_shorts', {}) or {}).get('status') == 'failed' %}
+{% set tt_failed = (results.get('tiktok', {}) or {}).get('status') == 'failed' %}
+{% set ig_failed = (results.get('instagram_reels', {}) or {}).get('status') == 'failed' %}
+{% set shop_failed = (results.get('shopify', {}) or {}).get('status') == 'failed' %}
+{% set creds = publish_credentials|default({}) %}
+{% set yt_cred = creds.get('youtube', {}) if creds is mapping else {} %}
+{% set tt_cred = creds.get('tiktok', {}) if creds is mapping else {} %}
+{% set ig_cred = creds.get('instagram', {}) if creds is mapping else {} %}
+{% set shop_cred = creds.get('shopify', {}) if creds is mapping else {} %}
+{% set yt_connected = yt_cred.get('connected') or yt_cred.get('oauth_complete') %}
+{% set tt_connected = tt_cred.get('connected') or tt_cred.get('oauth_complete') %}
+{% set ig_connected = ig_cred.get('connected') or ig_cred.get('oauth_complete') %}
+{% set shop_connected = shop_cred.get('connected') or shop_cred.get('oauth_complete') %}
 
 <section class="panel stage-card stage-publish">
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Publishing & Merchandising</h1>
-            <p class="panel-desc">Approve each social channel, then sign off the Shopify listing.</p>
+            <p class="panel-desc">Approve a channel, then publish that card on its own. Finalize when every channel is published.</p>
         </div>
         <div class="panel-actions">
             {# TEMP: reset Gate 4 UI for single-screen validation — remove later #}
@@ -38,11 +57,11 @@
                 id="authorize-publish-btn"
                 class="btn btn-primary"
                 type="button"
-                {% if package_ready and all_approved %}
-                onclick="return window.startDummyPublishAuthorize && window.startDummyPublishAuthorize(this)"
+                {% if package_ready and all_published %}
+                onclick="return window.startPublishAuthorize && window.startPublishAuthorize(this)"
                 {% else %}
                 disabled
-                title="Approve YouTube Shorts, TikTok, Instagram Reels, and Shopify first"
+                title="Publish each approved channel first"
                 {% endif %}
             >Authorize publish</button>
             {% endif %}
@@ -59,6 +78,49 @@
     </div>
     {% endif %}
 
+    {% if package_ready %}
+    <div class="publish-backend-bar" aria-label="Platform connection status">
+        <div class="publish-backend-item">
+            <span>YouTube</span>
+            {% if yt_connected %}
+            <span class="badge badge-ok">Connected</span>
+            {% else %}
+            <span class="badge badge-warn">Disconnected</span>
+            {% if yt_cred.get('client_configured') %}
+            <a class="btn btn-ghost publish-connect-btn" href="/oauth/youtube/start">Connect</a>
+            {% endif %}
+            {% endif %}
+        </div>
+        <div class="publish-backend-item">
+            <span>TikTok</span>
+            {% if tt_connected %}
+            <span class="badge badge-ok">Connected</span>
+            {% else %}
+            <span class="badge badge-warn">Disconnected</span>
+            {% if tt_cred.get('client_configured') %}
+            <a class="btn btn-ghost publish-connect-btn" href="/oauth/tiktok/start">Connect</a>
+            {% endif %}
+            {% endif %}
+        </div>
+        <div class="publish-backend-item">
+            <span>Instagram</span>
+            {% if ig_connected %}
+            <span class="badge badge-ok">Connected</span>
+            {% else %}
+            <span class="badge badge-warn">Disconnected</span>
+            {% endif %}
+        </div>
+        <div class="publish-backend-item">
+            <span>Shopify</span>
+            {% if shop_connected %}
+            <span class="badge badge-ok">Connected</span>
+            {% else %}
+            <span class="badge badge-warn">Disconnected</span>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
     {% if not package_ready %}
     <div class="empty-state">Approve the master video in Animation &amp; Rendering to build the publish package.</div>
     {% else %}
@@ -68,7 +130,7 @@
         <div class="section-head">
             <div>
                 <h3>Social platforms</h3>
-                <p>Review captions for YouTube Shorts, TikTok, and Instagram Reels — approve each channel.</p>
+                <p>Approve a platform, then publish that card alone. You can publish channels in any order.</p>
             </div>
             {% if not gate_done %}
             {% if social_all_approved %}
@@ -88,13 +150,15 @@
 
         <div class="publish-platform-grid">
             {# YouTube Shorts #}
-            <article class="publish-platform-card {% if approvals.youtube_shorts %}is-approved{% endif %}">
+            <article class="publish-platform-card {% if yt_published %}is-published{% elif approvals.youtube_shorts %}is-approved{% endif %}">
                 <div class="publish-platform-head">
                     <div class="publish-platform-identity">
                         <span class="publish-platform-mark publish-platform-mark-yt">YT</span>
                         <h4>YouTube Shorts</h4>
                     </div>
-                    {% if approvals.youtube_shorts %}
+                    {% if yt_published %}
+                    <span class="badge badge-ok">Published</span>
+                    {% elif approvals.youtube_shorts %}
                     <span class="badge badge-ok">Approved</span>
                     {% endif %}
                 </div>
@@ -115,8 +179,14 @@
                 </div>
 
                 <div class="publish-platform-actions">
-                    {% if approvals.youtube_shorts or gate_done %}
-                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% if yt_published or gate_done %}
+                    <span class="btn btn-ghost disabled">Published</span>
+                    {% elif approvals.youtube_shorts %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        onclick="return window.startPublishChannel && window.startPublishChannel('youtube_shorts', this)"
+                    >{% if yt_failed %}Retry YouTube{% else %}Publish YouTube{% endif %}</button>
                     {% else %}
                     <button
                         class="btn btn-primary"
@@ -127,17 +197,27 @@
                         hx-indicator="#busy"
                     >Approve YouTube</button>
                     {% endif %}
+                    {% set yt_res = results.get('youtube_shorts', {}) or {} %}
+                    {% if yt_res.get('message') %}
+                    <div class="publish-result-note {% if yt_failed %}is-error{% endif %}">
+                        {{ yt_res.get('message') }}
+                        {% if yt_res.get('url') %} · <a href="{{ yt_res.get('url') }}" target="_blank" rel="noopener noreferrer">Open</a>{% endif %}
+                        {% if yt_res.get('mode') %} · {{ yt_res.get('mode') }}{% endif %}
+                    </div>
+                    {% endif %}
                 </div>
             </article>
 
             {# TikTok #}
-            <article class="publish-platform-card {% if approvals.tiktok %}is-approved{% endif %}">
+            <article class="publish-platform-card {% if tt_published %}is-published{% elif approvals.tiktok %}is-approved{% endif %}">
                 <div class="publish-platform-head">
                     <div class="publish-platform-identity">
                         <span class="publish-platform-mark publish-platform-mark-tt">TT</span>
                         <h4>TikTok</h4>
                     </div>
-                    {% if approvals.tiktok %}
+                    {% if tt_published %}
+                    <span class="badge badge-ok">Published</span>
+                    {% elif approvals.tiktok %}
                     <span class="badge badge-ok">Approved</span>
                     {% endif %}
                 </div>
@@ -150,8 +230,14 @@
                 </div>
 
                 <div class="publish-platform-actions">
-                    {% if approvals.tiktok or gate_done %}
-                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% if tt_published or gate_done %}
+                    <span class="btn btn-ghost disabled">Published</span>
+                    {% elif approvals.tiktok %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        onclick="return window.startPublishChannel && window.startPublishChannel('tiktok', this)"
+                    >{% if tt_failed %}Retry TikTok{% else %}Publish TikTok{% endif %}</button>
                     {% else %}
                     <button
                         class="btn btn-primary"
@@ -162,17 +248,26 @@
                         hx-indicator="#busy"
                     >Approve TikTok</button>
                     {% endif %}
+                    {% set tt_res = results.get('tiktok', {}) or {} %}
+                    {% if tt_res.get('message') %}
+                    <div class="publish-result-note {% if tt_failed %}is-error{% endif %}">
+                        {{ tt_res.get('message') }}
+                        {% if tt_res.get('mode') %} · {{ tt_res.get('mode') }}{% endif %}
+                    </div>
+                    {% endif %}
                 </div>
             </article>
 
             {# Instagram Reels #}
-            <article class="publish-platform-card {% if approvals.instagram_reels %}is-approved{% endif %}">
+            <article class="publish-platform-card {% if ig_published %}is-published{% elif approvals.instagram_reels %}is-approved{% endif %}">
                 <div class="publish-platform-head">
                     <div class="publish-platform-identity">
                         <span class="publish-platform-mark publish-platform-mark-ig">IG</span>
                         <h4>Instagram Reels</h4>
                     </div>
-                    {% if approvals.instagram_reels %}
+                    {% if ig_published %}
+                    <span class="badge badge-ok">Published</span>
+                    {% elif approvals.instagram_reels %}
                     <span class="badge badge-ok">Approved</span>
                     {% endif %}
                 </div>
@@ -185,8 +280,14 @@
                 </div>
 
                 <div class="publish-platform-actions">
-                    {% if approvals.instagram_reels or gate_done %}
-                    <span class="btn btn-ghost disabled">Approved</span>
+                    {% if ig_published or gate_done %}
+                    <span class="btn btn-ghost disabled">Published</span>
+                    {% elif approvals.instagram_reels %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        onclick="return window.startPublishChannel && window.startPublishChannel('instagram_reels', this)"
+                    >{% if ig_failed %}Retry Instagram{% else %}Publish Instagram{% endif %}</button>
                     {% else %}
                     <button
                         class="btn btn-primary"
@@ -196,6 +297,13 @@
                         hx-swap="outerHTML"
                         hx-indicator="#busy"
                     >Approve Instagram</button>
+                    {% endif %}
+                    {% set ig_res = results.get('instagram_reels', {}) or {} %}
+                    {% if ig_res.get('message') %}
+                    <div class="publish-result-note {% if ig_failed %}is-error{% endif %}">
+                        {{ ig_res.get('message') }}
+                        {% if ig_res.get('mode') %} · {{ ig_res.get('mode') }}{% endif %}
+                    </div>
                     {% endif %}
                 </div>
             </article>
@@ -207,11 +315,11 @@
         <div class="section-head">
             <div>
                 <h3>Shopify merch drop</h3>
-                <p>Review the Printify listing and punchline, then approve the store listing.</p>
+                <p>Approve the listing, then publish this card on its own.</p>
             </div>
         </div>
 
-        <article class="publish-platform-card publish-shopify-card {% if approvals.shopify %}is-approved{% endif %}">
+        <article class="publish-platform-card publish-shopify-card {% if shop_published %}is-published{% elif approvals.shopify %}is-approved{% endif %}">
             <div class="publish-platform-head">
                 <div class="publish-platform-identity">
                     <span class="publish-platform-mark publish-platform-mark-shop">SH</span>
@@ -220,7 +328,9 @@
                         <h4>{{ listing.product_title or 'Merch title' }}</h4>
                     </div>
                 </div>
-                {% if approvals.shopify %}
+                {% if shop_published %}
+                <span class="badge badge-ok">Published</span>
+                {% elif approvals.shopify %}
                 <span class="badge badge-ok">Approved</span>
                 {% endif %}
             </div>
@@ -292,8 +402,14 @@
             </div>
 
             <div class="publish-platform-actions">
-                {% if approvals.shopify or gate_done %}
-                <span class="btn btn-ghost disabled">Approved</span>
+                {% if shop_published or gate_done %}
+                <span class="btn btn-ghost disabled">Published</span>
+                {% elif approvals.shopify %}
+                <button
+                    class="btn btn-primary"
+                    type="button"
+                    onclick="return window.startPublishChannel && window.startPublishChannel('shopify', this)"
+                >{% if shop_failed %}Retry Shopify{% else %}Publish Shopify{% endif %}</button>
                 {% else %}
                 <button
                     class="btn btn-primary"
@@ -304,6 +420,14 @@
                     hx-indicator="#busy"
                 >Approve Shopify listing</button>
                 {% endif %}
+                {% set shop_res = results.get('shopify', {}) or {} %}
+                {% if shop_res.get('message') %}
+                <div class="publish-result-note {% if shop_failed %}is-error{% endif %}">
+                    {{ shop_res.get('message') }}
+                    {% if shop_res.get('url') %} · <a href="{{ shop_res.get('url') }}" target="_blank" rel="noopener noreferrer">Open</a>{% endif %}
+                    {% if shop_res.get('mode') %} · {{ shop_res.get('mode') }}{% endif %}
+                </div>
+                {% endif %}
             </div>
         </article>
     </div>
@@ -311,11 +435,11 @@
     {% endif %}
 </section>
 
-{# Dummy authorize overlay — client-driven loading → complete #}
+{# Dummy publish overlay — single channel or final authorize #}
 <div id="publish-run-overlay" class="publish-run-overlay" hidden aria-live="polite">
     <div class="publish-run-card" role="dialog" aria-modal="true" aria-labelledby="publish-run-title">
-        <h3 id="publish-run-title">Publishing package</h3>
-        <p class="publish-run-sub">Dummy run — simulating platform handoff.</p>
+        <h3 id="publish-run-title">Publishing</h3>
+        <p class="publish-run-sub" id="publish-run-sub">Dummy run — simulating platform handoff.</p>
         <ul class="publish-run-steps" id="publish-run-steps">
             <li data-step="youtube" class="is-pending"><span class="publish-run-dot"></span>YouTube Shorts</li>
             <li data-step="tiktok" class="is-pending"><span class="publish-run-dot"></span>TikTok</li>

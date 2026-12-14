@@ -1477,10 +1477,90 @@
         item.classList.add(state);
     }
 
-    /** Dummy authorize flow: step through platforms, then POST Gate 4 approve. */
-    window.startDummyPublishAuthorize = async function (btn) {
+    const PUBLISH_CHANNEL_META = {
+        youtube_shorts: { step: "youtube", label: "YouTube Shorts" },
+        tiktok: { step: "tiktok", label: "TikTok" },
+        instagram_reels: { step: "instagram", label: "Instagram Reels" },
+        shopify: { step: "shopify", label: "Shopify listing" },
+    };
+
+    /** Publish one approved card (YouTube/TikTok = live APIs). */
+    window.startPublishChannel = async function (channel, btn) {
+        const meta = PUBLISH_CHANNEL_META[channel];
         const overlay = document.getElementById("publish-run-overlay");
         const statusEl = document.getElementById("publish-run-status");
+        const titleEl = document.getElementById("publish-run-title");
+        const subEl = document.getElementById("publish-run-sub");
+        if (!overlay || !meta) return false;
+
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute("aria-busy", "true");
+        }
+
+        overlay.hidden = false;
+        document.body.classList.add("publish-run-open");
+        if (titleEl) titleEl.textContent = `Publishing ${meta.label}`;
+        const liveChannel = channel === "youtube_shorts" || channel === "tiktok";
+        if (subEl) {
+            subEl.textContent = liveChannel
+                ? "Live pipeline — uploading to the platform."
+                : "Stub channel — simulated handoff.";
+        }
+
+        Object.keys(PUBLISH_CHANNEL_META).forEach((key) => {
+            const stepKey = PUBLISH_CHANNEL_META[key].step;
+            setPublishRunStep(stepKey, key === channel ? "is-pending" : "is-pending");
+            const item = document.querySelector(`#publish-run-steps [data-step="${stepKey}"]`);
+            if (item) item.hidden = key !== channel;
+        });
+        const doneItem = document.querySelector('#publish-run-steps [data-step="done"]');
+        if (doneItem) doneItem.hidden = false;
+        setPublishRunStep("done", "is-pending");
+
+        try {
+            setPublishRunStep(meta.step, "is-active");
+            if (statusEl) statusEl.textContent = `Posting to ${meta.label}…`;
+            await sleep(700);
+            setPublishRunStep(meta.step, "is-done");
+            setPublishRunStep("done", "is-active");
+            if (statusEl) statusEl.textContent = "Saving publish result…";
+
+            if (window.htmx) {
+                window.htmx.ajax("POST", `/ui/publish/run/${encodeURIComponent(channel)}`, {
+                    target: "#workspace",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            } else {
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.action = `/ui/publish/run/${encodeURIComponent(channel)}`;
+                document.body.appendChild(form);
+                form.submit();
+            }
+        } catch (err) {
+            if (statusEl) statusEl.textContent = "Publish failed — try again.";
+            overlay.hidden = true;
+            document.body.classList.remove("publish-run-open");
+            if (btn) {
+                btn.disabled = false;
+                btn.removeAttribute("aria-busy");
+            }
+            if (window.showInAppToast) {
+                window.showInAppToast(String(err && err.message ? err.message : err), "error");
+            }
+        }
+        return false;
+    };
+    window.startDummyPublishChannel = window.startPublishChannel;
+
+    /** Final authorize after every channel is published. */
+    window.startPublishAuthorize = async function (btn) {
+        const overlay = document.getElementById("publish-run-overlay");
+        const statusEl = document.getElementById("publish-run-status");
+        const titleEl = document.getElementById("publish-run-title");
+        const subEl = document.getElementById("publish-run-sub");
         if (!overlay) return false;
 
         if (btn) {
@@ -1490,26 +1570,19 @@
 
         overlay.hidden = false;
         document.body.classList.add("publish-run-open");
+        if (titleEl) titleEl.textContent = "Finalizing publish";
+        if (subEl) subEl.textContent = "Locking Gate 4 package sign-off.";
 
-        const steps = [
-            { key: "youtube", label: "Posting to YouTube Shorts…" },
-            { key: "tiktok", label: "Posting to TikTok…" },
-            { key: "instagram", label: "Posting to Instagram Reels…" },
-            { key: "shopify", label: "Publishing Shopify listing…" },
-            { key: "done", label: "Finalizing…" },
-        ];
-
-        steps.forEach((s) => setPublishRunStep(s.key, "is-pending"));
+        document.querySelectorAll("#publish-run-steps [data-step]").forEach((item) => {
+            item.hidden = false;
+            item.classList.remove("is-pending", "is-active", "is-done");
+            item.classList.add("is-done");
+        });
+        setPublishRunStep("done", "is-active");
+        if (statusEl) statusEl.textContent = "Saving publish sign-off…";
+        await sleep(500);
 
         try {
-            for (const step of steps) {
-                setPublishRunStep(step.key, "is-active");
-                if (statusEl) statusEl.textContent = step.label;
-                await sleep(650);
-                setPublishRunStep(step.key, "is-done");
-            }
-            if (statusEl) statusEl.textContent = "Saving publish sign-off…";
-
             if (window.htmx) {
                 window.htmx.ajax("POST", "/ui/gateway/4/approve", {
                     target: "#workspace",
@@ -1537,6 +1610,7 @@
         }
         return false;
     };
+    window.startDummyPublishAuthorize = window.startPublishAuthorize;
 
     document.body.addEventListener("htmx:afterSwap", () => {
         const overlay = document.getElementById("publish-run-overlay");

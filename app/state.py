@@ -148,6 +148,8 @@ class Episode(BaseModel):
     merch_listing: Dict[str, Any] = {}
     # Gate 4 per-channel sign-off: youtube_shorts | tiktok | instagram_reels | shopify
     publish_approvals: Dict[str, bool] = {}
+    # Gate 4 per-channel publish result: {channel: {status, published_at, message}}
+    publish_results: Dict[str, Any] = {}
 
     seeding_drafts: List[Dict[str, Any]] = []
     revision_notes: List[Dict[str, Any]] = []

@@ -200,9 +200,11 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 # Register UI routes before static mounts so /ui/* is never shadowed.
 from app.auth.routes import router as auth_router  # noqa: E402
 from app.ui import router as ui_router  # noqa: E402
+from app.publish.oauth_routes import router as publish_oauth_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(ui_router)
+app.include_router(publish_oauth_router)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/characters", StaticFiles(directory=CHARACTERS_DIR), name="characters")
@@ -1119,14 +1121,14 @@ def approve_gateway_4(payload: Dict[str, Any] = Body(...)):
     if not ep:
         raise HTTPException(status_code=404, detail="No active episode")
 
-    from app.ui import _all_publish_channels_approved
+    from app.ui import _all_publish_channels_published
 
     if not (ep.social_posts or ep.merch_listing):
         raise HTTPException(status_code=400, detail="Publish package missing.")
-    if not _all_publish_channels_approved(ep):
+    if not _all_publish_channels_published(ep):
         raise HTTPException(
             status_code=400,
-            detail="Approve YouTube Shorts, TikTok, Instagram Reels, and Shopify first.",
+            detail="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) first.",
         )
 
     orchestrator.approve_gateway(ep.id, 4, payload)

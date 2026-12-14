@@ -179,6 +179,43 @@ Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/
 
 Files: `app/agents/agent_1_scriptwriter.py`, `scratch/single_pitch_fidelity.py`, `scratch/pitch_script_loop.py`
 
+### 2026-12-14 — YouTube client secret in code
+
+- Embedded Google OAuth web client as `YOUTUBE_OAUTH_WEB_CLIENT` in `app/publish/youtube.py`.
+- Removed root `client_secret_*.json` and `secrets/youtube_client_secret.json` (no file required).
+
+### 2026-12-14 — OAuth local redirects + TikTok PKCE
+
+- TikTok authorize now sends PKCE (`code_challenge` / S256); verifier cookie used on token exchange.
+- OAuth start mirrors browser host for `localhost` vs `127.0.0.1` local callbacks.
+- Client steps: `docs/CLIENT_OAUTH_LOCAL_REDIRECTS.md` (YouTube `redirect_uri_mismatch`, TikTok Login Kit URIs).
+
+### 2026-12-14 — Gate 4 connection bar (4 platforms)
+
+- Status bar lists only YouTube, TikTok, Instagram, Shopify with Connected / Disconnected.
+- YT/TT show Connect when client is configured but OAuth is incomplete. IG/Shopify stay Disconnected until live APIs are wired.
+
+### 2026-12-14 — YouTube / TikTok: live-only (no dummy)
+
+- `publish_channel()` never dummy-succeeds YouTube Shorts or TikTok; missing OAuth/master video raises and UI shows failure.
+- `PUBLISH_MODE` only affects Instagram/Shopify stubs.
+- Overlay copy: live pipeline vs stub handoff. Files: `app/publish/service.py`, `ui.js`, `stage_4.html`, `.env.example`.
+
+### 2026-03-14 — Gate 4 publishing backend (checkable)
+
+- Full A4 publish stack under `app/publish/`: YouTube resumable upload, TikTok FILE_UPLOAD (direct→inbox fallback), IG/Shopify stubs.
+- OAuth: `/oauth/youtube/start|callback`, `/oauth/tiktok/start|callback` (tokens → `.env`).
+- Gate 4 UI shows Connect buttons + per-card result notes.
+- `POST /ui/publish/run/{channel}` calls `publish_channel()` (YT/TT live; IG/Shopify stub).
+- Per-card Approve → Publish → Authorize when all published.
+
+### 2026-03-14 — YouTube + TikTok publishing credentials (local)
+
+- Stored Gate 4 OAuth app credentials in gitignored `.env` + `secrets/youtube_client_secret.json`.
+- Config keys: `YOUTUBE_PUBLISH_*`, `TIKTOK_CLIENT_*` / token placeholders; helper `app/publish/credentials.py`.
+- Client secret JSON + `client_secret*.json` gitignored. **No account passwords stored** (OAuth only).
+- Still need one-time channel OAuth to fill refresh/access tokens before live upload.
+
 ### 2026-12-11 — Gate 4 Publishing UI: sequential layout
 
 - Flow: Social (YT/TT/IG) → Shopify card → header Authorize (no bottom authorize block / no episode preview).
