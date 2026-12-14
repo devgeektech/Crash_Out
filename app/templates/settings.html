@@ -6,7 +6,7 @@
     <div class="page-head">
         <div>
             <h1>Settings</h1>
-            <p class="muted">Profile, password, AI models (OpenAI, Vidu), and mobile push alerts.</p>
+            <p class="muted">Profile, password, AI models (OpenAI, Vidu), publishing connections, and mobile push alerts.</p>
         </div>
     </div>
 
@@ -134,6 +134,127 @@
             </form>
         </article>
 
+        <article class="panel settings-panel settings-panel-wide" id="publishing">
+            <header class="panel-header">
+                <div>
+                    <h2>Publishing connections</h2>
+                    <p class="muted settings-secure-note">
+                        Connect YouTube and TikTok here for Gate 4 live publish. Instagram and Shopify stay stubbed until those APIs are wired.
+                    </p>
+                </div>
+            </header>
+            {% set pub = publish_credentials|default({}) %}
+            {% set yt = pub.get('youtube', {}) if pub is mapping else {} %}
+            {% set tt = pub.get('tiktok', {}) if pub is mapping else {} %}
+            {% set ig = pub.get('instagram', {}) if pub is mapping else {} %}
+            {% set shop = pub.get('shopify', {}) if pub is mapping else {} %}
+            <div class="settings-publish-grid">
+                <div class="settings-publish-card">
+                    <div class="settings-publish-card-head">
+                        <h3>YouTube Shorts</h3>
+                        {% if yt.get('connected') or yt.get('oauth_complete') %}
+                        <span class="publish-status-pill is-connected">Connected</span>
+                        {% else %}
+                        <span class="publish-status-pill is-disconnected">Disconnected</span>
+                        {% endif %}
+                    </div>
+                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                        {% if yt.get('account_email') %}Account: {{ yt.account_email }}{% else %}OAuth upload scope for Shorts.{% endif %}
+                    </p>
+                    <div class="settings-publish-actions">
+                        {% if yt.get('connected') or yt.get('oauth_complete') %}
+                        <button
+                            class="btn btn-sm btn-disconnect"
+                            type="button"
+                            onclick="openPublishDisconnectModal('youtube', 'YouTube')"
+                        >Disconnect</button>
+                        {% elif yt.get('client_configured') %}
+                        <a class="btn btn-sm btn-connect" href="/oauth/youtube/start?next=/settings#publishing">Connect</a>
+                        {% else %}
+                        <span class="muted" style="font-size: 0.78rem;">Add YouTube client credentials in .env first.</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="settings-publish-card">
+                    <div class="settings-publish-card-head">
+                        <h3>TikTok</h3>
+                        {% if tt.get('connected') or tt.get('oauth_complete') %}
+                        <span class="publish-status-pill is-connected">Connected</span>
+                        {% else %}
+                        <span class="publish-status-pill is-disconnected">Disconnected</span>
+                        {% endif %}
+                    </div>
+                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                        Keep “Post content to TikTok” enabled on consent for Direct Post.
+                    </p>
+                    <div class="settings-publish-actions">
+                        {% if tt.get('connected') or tt.get('oauth_complete') %}
+                        <button
+                            class="btn btn-sm btn-disconnect"
+                            type="button"
+                            onclick="openPublishDisconnectModal('tiktok', 'TikTok')"
+                        >Disconnect</button>
+                        {% elif tt.get('client_configured') %}
+                        <a class="btn btn-sm btn-connect" href="/oauth/tiktok/start?next=/settings#publishing">Connect</a>
+                        {% else %}
+                        <span class="muted" style="font-size: 0.78rem;">Add TikTok client key/secret in .env first.</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="settings-publish-card">
+                    <div class="settings-publish-card-head">
+                        <h3>Instagram Reels</h3>
+                        {% if ig.get('connected') or ig.get('oauth_complete') %}
+                        <span class="publish-status-pill is-connected">Connected</span>
+                        {% else %}
+                        <span class="publish-status-pill is-disconnected">Disconnected</span>
+                        {% endif %}
+                    </div>
+                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">Stub connect for Gate 4 status — live Meta OAuth comes later.</p>
+                    <div class="settings-publish-actions">
+                        {% if ig.get('connected') or ig.get('oauth_complete') %}
+                        <button
+                            class="btn btn-sm btn-disconnect"
+                            type="button"
+                            onclick="openPublishDisconnectModal('instagram', 'Instagram Reels')"
+                        >Disconnect</button>
+                        {% else %}
+                        <form method="post" action="/settings/publish/connect/instagram">
+                            <button class="btn btn-sm btn-connect" type="submit">Connect</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="settings-publish-card">
+                    <div class="settings-publish-card-head">
+                        <h3>Shopify</h3>
+                        {% if shop.get('connected') or shop.get('oauth_complete') %}
+                        <span class="publish-status-pill is-connected">Connected</span>
+                        {% else %}
+                        <span class="publish-status-pill is-disconnected">Disconnected</span>
+                        {% endif %}
+                    </div>
+                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">Stub connect for Gate 4 status — live Shopify OAuth comes later.</p>
+                    <div class="settings-publish-actions">
+                        {% if shop.get('connected') or shop.get('oauth_complete') %}
+                        <button
+                            class="btn btn-sm btn-disconnect"
+                            type="button"
+                            onclick="openPublishDisconnectModal('shopify', 'Shopify')"
+                        >Disconnect</button>
+                        {% else %}
+                        <form method="post" action="/settings/publish/connect/shopify">
+                            <button class="btn btn-sm btn-connect" type="submit">Connect</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </article>
+
         <article class="panel settings-panel settings-panel-wide" id="notifications">
             <header class="panel-header">
                 <div>
@@ -221,4 +342,80 @@
         </article>
     </div>
 </section>
+
+<div
+    id="publish-disconnect-modal"
+    class="publish-disconnect-modal-backdrop"
+    style="display: none;"
+    onclick="if (event.target === this) closePublishDisconnectModal();"
+>
+    <div class="publish-disconnect-modal" role="dialog" aria-modal="true" aria-labelledby="publish-disconnect-title">
+        <div class="publish-disconnect-modal-body">
+            <div class="publish-disconnect-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                </svg>
+            </div>
+            <div>
+                <h2 id="publish-disconnect-title">Disconnect account?</h2>
+                <p id="publish-disconnect-message">You will need to Connect again before publishing to this platform.</p>
+            </div>
+        </div>
+        <div class="publish-disconnect-modal-actions">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="closePublishDisconnectModal()">Cancel</button>
+            <form id="publish-disconnect-form" method="post" action="">
+                <button type="submit" class="btn btn-sm btn-disconnect">Disconnect</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openPublishDisconnectModal(platform, label) {
+    var modal = document.getElementById('publish-disconnect-modal');
+    var form = document.getElementById('publish-disconnect-form');
+    var title = document.getElementById('publish-disconnect-title');
+    var msg = document.getElementById('publish-disconnect-message');
+    if (!modal || !form) return;
+    var name = label || platform || 'this account';
+    if (title) title.textContent = 'Disconnect ' + name + '?';
+    if (msg) {
+        msg.textContent = 'This clears the OAuth tokens for ' + name +
+            '. You will need to Connect again before publishing.';
+    }
+    form.action = '/settings/publish/disconnect/' + encodeURIComponent(platform);
+    modal.style.display = 'flex';
+}
+
+function closePublishDisconnectModal() {
+    var modal = document.getElementById('publish-disconnect-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function scrollSettingsToPublishing() {
+    var target = document.getElementById('publishing');
+    if (!target) return;
+    requestAnimationFrame(function () {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+}
+
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closePublishDisconnectModal();
+});
+
+(function () {
+    var params = new URLSearchParams(window.location.search || '');
+    var focus = (params.get('focus') || '').toLowerCase();
+    var hash = (window.location.hash || '').toLowerCase();
+    var wantPublishing = focus === 'publishing' || hash === '#publishing' || {{ 'true' if (settings_focus|default('')) == 'publishing' else 'false' }};
+    if (wantPublishing) {
+        scrollSettingsToPublishing();
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', '/settings#publishing');
+        }
+    }
+})();
+</script>
 {% endblock %}

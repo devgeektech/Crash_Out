@@ -79,45 +79,69 @@
     {% endif %}
 
     {% if package_ready %}
-    <div class="publish-backend-bar" aria-label="Platform connection status">
-        <div class="publish-backend-item">
-            <span>YouTube</span>
+    {% set settings_publishing_url = "/settings?focus=publishing#publishing" %}
+    <div class="publish-status-tabs" role="tablist" aria-label="Platform connection status">
+        <div class="publish-status-tab" role="tab" aria-selected="true">
+            <div class="publish-status-tab-head">
+                <span class="publish-status-tab-name">YouTube</span>
+                <a class="publish-status-settings" href="{{ settings_publishing_url }}" title="Publishing connections in Settings" aria-label="YouTube settings">
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                        <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 14.3 2h-4.6a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.31 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.43 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.68.22l2.39-.96c.5.39 1.04.71 1.63.94l.36 2.54c.05.24.25.42.49.42h4.6c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.63-.94l2.39.96c.25.12.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+                    </svg>
+                </a>
+            </div>
             {% if yt_connected %}
-            <span class="badge badge-ok">Connected</span>
+            <span class="publish-status-pill is-connected">Connected</span>
             {% else %}
-            <span class="badge badge-warn">Disconnected</span>
-            {% if yt_cred.get('client_configured') %}
-            <a class="btn btn-ghost publish-connect-btn" href="/oauth/youtube/start">Connect</a>
-            {% endif %}
+            <span class="publish-status-pill is-disconnected">Disconnected</span>
             {% endif %}
         </div>
-        <div class="publish-backend-item">
-            <span>TikTok</span>
+        <div class="publish-status-tab" role="tab">
+            <div class="publish-status-tab-head">
+                <span class="publish-status-tab-name">TikTok</span>
+                <a class="publish-status-settings" href="{{ settings_publishing_url }}" title="Publishing connections in Settings" aria-label="TikTok settings">
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                        <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 14.3 2h-4.6a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.31 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.43 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.68.22l2.39-.96c.5.39 1.04.71 1.63.94l.36 2.54c.05.24.25.42.49.42h4.6c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.63-.94l2.39.96c.25.12.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+                    </svg>
+                </a>
+            </div>
             {% if tt_connected %}
-            <span class="badge badge-ok">Connected</span>
+            <span class="publish-status-pill is-connected">Connected</span>
             {% else %}
-            <span class="badge badge-warn">Disconnected</span>
-            {% if tt_cred.get('client_configured') %}
-            <a class="btn btn-ghost publish-connect-btn" href="/oauth/tiktok/start">Connect</a>
-            {% endif %}
+            <span class="publish-status-pill is-disconnected">Disconnected</span>
             {% endif %}
         </div>
-        <div class="publish-backend-item">
-            <span>Instagram</span>
+        <div class="publish-status-tab" role="tab">
+            <div class="publish-status-tab-head">
+                <span class="publish-status-tab-name">Instagram</span>
+                <a class="publish-status-settings" href="{{ settings_publishing_url }}" title="Publishing connections in Settings" aria-label="Instagram settings">
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                        <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 14.3 2h-4.6a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.31 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.43 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.68.22l2.39-.96c.5.39 1.04.71 1.63.94l.36 2.54c.05.24.25.42.49.42h4.6c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.63-.94l2.39.96c.25.12.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+                    </svg>
+                </a>
+            </div>
             {% if ig_connected %}
-            <span class="badge badge-ok">Connected</span>
+            <span class="publish-status-pill is-connected">Connected</span>
             {% else %}
-            <span class="badge badge-warn">Disconnected</span>
+            <span class="publish-status-pill is-disconnected">Disconnected</span>
             {% endif %}
         </div>
-        <div class="publish-backend-item">
-            <span>Shopify</span>
+        <div class="publish-status-tab" role="tab">
+            <div class="publish-status-tab-head">
+                <span class="publish-status-tab-name">Shopify</span>
+                <a class="publish-status-settings" href="{{ settings_publishing_url }}" title="Publishing connections in Settings" aria-label="Shopify settings">
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                        <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 14.3 2h-4.6a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.31 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.43 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.68.22l2.39-.96c.5.39 1.04.71 1.63.94l.36 2.54c.05.24.25.42.49.42h4.6c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.63-.94l2.39.96c.25.12.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+                    </svg>
+                </a>
+            </div>
             {% if shop_connected %}
-            <span class="badge badge-ok">Connected</span>
+            <span class="publish-status-pill is-connected">Connected</span>
             {% else %}
-            <span class="badge badge-warn">Disconnected</span>
+            <span class="publish-status-pill is-disconnected">Disconnected</span>
             {% endif %}
         </div>
+        <p class="publish-status-hint muted">Connect or disconnect accounts in <a href="{{ settings_publishing_url }}">Settings</a>.</p>
     </div>
     {% endif %}
 

@@ -2768,6 +2768,102 @@ a {
     background: #fff;
 }
 
+.publish-status-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.55rem;
+    margin: 0.35rem 0 0.35rem;
+}
+
+.publish-status-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: #fff;
+    min-width: 0;
+}
+
+.publish-status-tab-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    width: 100%;
+}
+
+.publish-status-tab-name {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.publish-status-settings {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.55rem;
+    height: 1.55rem;
+    border-radius: 6px;
+    color: var(--muted);
+    text-decoration: none;
+    flex-shrink: 0;
+}
+
+.publish-status-settings:hover {
+    color: var(--brand);
+    background: var(--brand-soft, rgba(255, 45, 138, 0.08));
+}
+
+.publish-status-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.45rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.publish-status-pill.is-connected {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #86efac;
+}
+
+.publish-status-pill.is-disconnected {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fca5a5;
+}
+
+.publish-status-hint {
+    grid-column: 1 / -1;
+    margin: 0.15rem 0 0;
+    font-size: 0.78rem;
+    font-weight: 400;
+}
+
+.publish-status-hint a {
+    color: var(--brand);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.publish-status-hint a:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+    .publish-status-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 .publish-backend-mode {
     color: var(--muted);
     font-size: 0.82rem;
@@ -2792,6 +2888,134 @@ a {
     min-height: 1.85rem;
     padding: 0.25rem 0.65rem;
     font-size: 0.78rem;
+}
+
+.settings-publish-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.settings-publish-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2, #fbf7fa);
+}
+
+.settings-publish-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.settings-publish-card-head h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.settings-publish-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.settings-publish-actions .btn-connect {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #86efac;
+}
+
+.settings-publish-actions .btn-disconnect,
+.publish-disconnect-modal-actions .btn-disconnect {
+    background: #b91c1c;
+    color: #fff;
+    border: 1px solid #b91c1c;
+    font-weight: 600;
+}
+
+.settings-publish-actions .btn-disconnect:hover,
+.publish-disconnect-modal-actions .btn-disconnect:hover {
+    background: #991b1b;
+    border-color: #991b1b;
+    color: #fff;
+}
+
+.publish-disconnect-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(26, 18, 32, 0.45);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.publish-disconnect-modal {
+    background: var(--surface, #ffffff);
+    border: 1.5px solid var(--border, #e8d5e0);
+    border-radius: var(--radius, 12px);
+    max-width: 420px;
+    width: 100%;
+    box-shadow: 0 16px 40px rgba(40, 8, 28, 0.18), 0 2px 8px rgba(255, 45, 138, 0.08);
+    overflow: hidden;
+}
+
+.publish-disconnect-modal-body {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+    padding: 1.35rem 1.35rem 0.85rem;
+}
+
+.publish-disconnect-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #be123c;
+}
+
+.publish-disconnect-modal-body h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--text, #1a1220);
+}
+
+.publish-disconnect-modal-body p {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--muted, #6b5a66);
+}
+
+.publish-disconnect-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    padding: 0.85rem 1.35rem 1.25rem;
+    border-top: 1px solid var(--border, #e8d5e0);
+}
+
+@media (max-width: 720px) {
+    .settings-publish-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .publish-result-note {

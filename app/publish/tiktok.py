@@ -57,8 +57,11 @@ def build_tiktok_auth_url(
     key = (config.tiktok_client_key or "").strip()
     if not key:
         raise RuntimeError("TikTok client key is missing.")
-    # TikTok expects comma-separated scopes.
-    scopes = (config.tiktok_scopes or "video.publish,video.upload").replace(" ", ",")
+    # TikTok expects comma-separated scopes that are enabled on the app.
+    # user.info.basic comes with Login Kit; video.* need Content Posting API.
+    scopes = (
+        config.tiktok_scopes or "user.info.basic,video.upload,video.publish"
+    ).replace(" ", ",")
     scopes = ",".join(s for s in scopes.split(",") if s)
     verifier, challenge = generate_tiktok_pkce()
     if code_challenge:

@@ -5556,6 +5556,42 @@ def ui_reset_publish_ui(request: Request):
     )
 
 
+@router.post("/ui/publish/disconnect/{platform}", response_class=HTMLResponse)
+def ui_publish_disconnect(request: Request, platform: str):
+    """Clear YouTube / TikTok OAuth tokens so Gate 4 can Connect again with fresh scopes."""
+    from app.publish.tokens import clear_tiktok_tokens, clear_youtube_tokens
+
+    key = str(platform or "").strip().lower()
+    labels = {"youtube": "YouTube", "tiktok": "TikTok"}
+    if key not in labels:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Unknown platform. Use youtube or tiktok.",
+        )
+    try:
+        if key == "youtube":
+            clear_youtube_tokens()
+        else:
+            clear_tiktok_tokens()
+    except Exception as exc:
+        logger.exception("Disconnect %s failed", key)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"{labels[key]} disconnect failed: {exc}",
+        )
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast=f"{labels[key]} disconnected — Connect again to authorize",
+        toast_kind="info",
+    )
+
+
 @router.post("/ui/gateway/4/approve", response_class=HTMLResponse)
 def ui_approve_gateway_4(request: Request):
     user = get_current_user(request)

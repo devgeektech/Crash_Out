@@ -37,11 +37,13 @@ def tiktok_credentials_ready(*, require_access_token: bool = False) -> bool:
 
 def publishing_credentials_status() -> Dict[str, Any]:
     """Public status for Settings / Gate 4 (no secret values)."""
+    from app.publish.tokens import instagram_is_connected, shopify_is_connected
+
     yt_connected = youtube_publish_credentials_ready(require_refresh_token=True)
     tt_connected = tiktok_credentials_ready(require_access_token=True)
-    # Instagram / Shopify live OAuth not wired yet — always disconnected.
-    ig_connected = False
-    shop_connected = False
+    # Instagram / Shopify: stub connect flags until live OAuth ships.
+    ig_connected = instagram_is_connected()
+    shop_connected = shopify_is_connected()
     return {
         "youtube": {
             "connected": yt_connected,
@@ -60,12 +62,14 @@ def publishing_credentials_status() -> Dict[str, Any]:
         },
         "instagram": {
             "connected": ig_connected,
-            "client_configured": False,
+            "client_configured": True,
             "oauth_complete": ig_connected,
+            "stub": True,
         },
         "shopify": {
             "connected": shop_connected,
-            "client_configured": False,
+            "client_configured": True,
             "oauth_complete": shop_connected,
+            "stub": True,
         },
     }

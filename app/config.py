@@ -97,10 +97,16 @@ class PlatformCredentials(BaseModel):
     tiktok_redirect_uri: str = os.getenv(
         "TIKTOK_REDIRECT_URI", "http://localhost:8000/oauth/tiktok/callback"
     )
-    tiktok_scopes: str = os.getenv("TIKTOK_SCOPES", "video.publish,video.upload")
+    tiktok_scopes: str = os.getenv(
+        "TIKTOK_SCOPES", "user.info.basic,video.upload,video.publish"
+    )
     tiktok_access_token: str = os.getenv("TIKTOK_ACCESS_TOKEN", "")
     tiktok_refresh_token: str = os.getenv("TIKTOK_REFRESH_TOKEN", "")
     tiktok_open_id: str = os.getenv("TIKTOK_OPEN_ID", "")
+
+    # Gate 4 — Instagram / Shopify stub connection flags (live OAuth later)
+    instagram_publish_connected: str = os.getenv("INSTAGRAM_PUBLISH_CONNECTED", "")
+    shopify_publish_connected: str = os.getenv("SHOPIFY_PUBLISH_CONNECTED", "")
 
     # Agent 0 ops
     database_url: str = os.getenv("DATABASE_URL", "")
