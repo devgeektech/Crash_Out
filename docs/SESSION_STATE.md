@@ -10,6 +10,10 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** last recorded pull on `54.166.201.137` → `6c82fc8` (Usage `limit>31` follow-up pending)
 
+### 2026-12-14 — Work history duplicate episode rows
+
+- `_studio_queue_cards` / `_work_history_cards` now keep one row per episode id when multiple catalog items resolve to the same episode (e.g. #18 appearing twice).
+
 ---
 
 ## 1. Overall project status
