@@ -1325,6 +1325,9 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
         ep = card.get("episode")
         if _published(ep):
             continue
+        # Two catalog rows can resolve to the same studio episode — keep one row only.
+        if ep and ep.id in seen_ep_ids:
+            continue
         cards.append(card)
         if ep:
             seen_ep_ids.add(ep.id)
@@ -1334,7 +1337,6 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
     for ep in state_manager.list_episodes_sorted(user_id=user_id):
         if ep.id in seen_ep_ids or _published(ep):
             continue
-        prod = normalize_production_status(getattr(ep, "production_status", None))
         ep_num = int(ep.episode_number or 0)
         if not ep_num:
             import re
@@ -1355,8 +1357,22 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
                 "custom": bool(ep.catalog_id and str(ep.catalog_id).startswith("custom_")),
             }
         )
+        seen_ep_ids.add(ep.id)
 
     all_cards = cards + extras
+
+    # Final safety: one Work history / queue row per episode id.
+    deduped: list = []
+    kept_ids: set[str] = set()
+    for card in all_cards:
+        ep = card.get("episode")
+        ep_id = str(getattr(ep, "id", "") or "").strip()
+        if ep_id:
+            if ep_id in kept_ids:
+                continue
+            kept_ids.add(ep_id)
+        deduped.append(card)
+    all_cards = deduped
 
     # Sort newest first: highest episode number / creation time on top
     def _card_sort_key(c: dict) -> tuple:
@@ -1545,6 +1561,19 @@ def _work_history_cards(cards: list) -> list:
         for card in (cards or [])
         if isinstance(card, dict) and _episode_pitch_approved(card.get("episode"))
     ]
+
+    # One row per episode id (catalog can link the same ep twice).
+    deduped: list = []
+    seen: set[str] = set()
+    for card in rows:
+        ep = card.get("episode")
+        ep_id = str(getattr(ep, "id", "") or "").strip()
+        if ep_id:
+            if ep_id in seen:
+                continue
+            seen.add(ep_id)
+        deduped.append(card)
+    rows = deduped
 
     def _ts(card: dict) -> float:
         ep = card.get("episode") if isinstance(card, dict) else None
