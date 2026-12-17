@@ -253,9 +253,27 @@ def _seed_entry(char_id: str) -> Dict[str, Any]:
     return _persona_overlay(char_id, entry)
 
 
-def resolve_visible_gesture(char_id: str) -> str:
-    """On-screen gesture cue from Character Library (fallback: personas short map)."""
+def resolve_visible_gesture(
+    char_id: str,
+    *,
+    scene_id: int = 1,
+    variety_seed: str = "",
+    line_index: int = 0,
+) -> str:
+    """On-screen gesture cue from Character Library (fallback: varied personas map)."""
+    from app.core.personas import pick_visible_gesture
+
     cid = (char_id or "").lower().strip()
+    # When a variety seed is provided (script build), rotate poses per scene/episode.
+    if variety_seed:
+        picked = pick_visible_gesture(
+            cid,
+            scene_id=scene_id,
+            variety_seed=variety_seed,
+            line_index=line_index,
+        )
+        if picked:
+            return picked
     try:
         entry = get_character(cid)
     except Exception:
@@ -272,9 +290,13 @@ def resolve_visible_gesture(char_id: str) -> str:
         # Never mid-string truncate with [:N] / "…".
         short = VISIBLE_GESTURE_SHORT.get(cid) or ""
         if short and len(raw) > 110:
-            return short
+            return pick_visible_gesture(
+                cid, scene_id=scene_id, variety_seed=variety_seed or short, line_index=line_index
+            ) or short
         return raw or short
-    return str(VISIBLE_GESTURE_SHORT.get(cid) or "").strip()
+    return pick_visible_gesture(
+        cid, scene_id=scene_id, variety_seed=variety_seed, line_index=line_index
+    )
 
 
 def craft_profile(char_id: str) -> Dict[str, Any]:

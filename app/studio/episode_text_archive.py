@@ -1,21 +1,26 @@
 """
-Episode-wise plain-text archives under temp/episodes/<folder>/.
+Local-only episode debug archives under temp/episodes/ (gitignored).
 
-One combined .txt per generation, named after the episode title:
-  EP_2026-Dec-03 - Gutter Ballad.txt
-  EP_2026-Dec-03 - Gutter Ballad (2).txt
-  ...
+Single format — one folder + one file per episode, matching the Studio UI folder:
+  temp/episodes/<output_folder or ep_<id>_<UI Title>/<UI Title>.txt
 
-Each file flows:
+Each write OVERWRITES that file (no Name (2).txt versioning). Sibling folders for
+the same episode id are pruned so title renames cannot leave duplicates.
+
+File body:
   APPROVED PITCH → PROMPT → SCRIPT (complete Vidu prompts per scene only)
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
 from typing import Any, Dict, List, Optional
 
 from app.paths import TEMP_EPISODES_DIR, build_episode_folder_name, sanitize_episode_folder_name
+
+logger = logging.getLogger(__name__)
 
 
 def _scene_vidu_prompt(sc: Dict[str, Any]) -> str:
@@ -51,48 +56,89 @@ _LEGACY_SPLIT_FILES = (
 )
 
 
-def episode_temp_dir(ep: Any) -> str:
-    folder = getattr(ep, "output_folder", None) or build_episode_folder_name(
-        str(getattr(ep, "id", "") or "ep_unknown"),
+def _episode_id(ep: Any) -> str:
+    return str(getattr(ep, "id", "") or "").strip() or "ep_unknown"
+
+
+def _canonical_folder_name(ep: Any) -> str:
+    """Same folder naming as Studio outputs / UI (prefer ep.output_folder)."""
+    claimed = str(getattr(ep, "output_folder", None) or "").strip()
+    if claimed:
+        return claimed
+    return build_episode_folder_name(
+        _episode_id(ep),
         str(getattr(ep, "title", "") or "Untitled"),
     )
+
+
+def episode_temp_dir(ep: Any) -> str:
+    folder = _canonical_folder_name(ep)
     path = os.path.join(TEMP_EPISODES_DIR, folder)
     os.makedirs(path, exist_ok=True)
+    _prune_sibling_temp_dirs(_episode_id(ep), keep_folder=folder)
     return path
 
 
 def _episode_display_name(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
+    """Prefer the UI episode title; fall back to approved pitch name."""
     c = concept or getattr(ep, "selected_concept", None) or {}
     title = (
         str(getattr(ep, "title", "") or "").strip()
         or str(c.get("episode_name") or c.get("headline") or c.get("title") or "").strip()
-        or str(getattr(ep, "id", "") or "Untitled Episode")
+        or _episode_id(ep)
     )
     return sanitize_episode_folder_name(title) or "Untitled Episode"
 
 
-def _next_archive_path(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
-    """
-    Windows-style versioning:
-      Name.txt
-      Name (2).txt
-      Name (3).txt
-    """
+def _archive_path(ep: Any, concept: Optional[Dict[str, Any]] = None) -> str:
+    """Single debug file path — always overwritten (no (2)/(3) copies)."""
     folder = episode_temp_dir(ep)
     base = _episode_display_name(ep, concept)
-    candidate = os.path.join(folder, f"{base}.txt")
-    if not os.path.exists(candidate):
-        return candidate
-    n = 2
-    while True:
-        candidate = os.path.join(folder, f"{base} ({n}).txt")
-        if not os.path.exists(candidate):
-            return candidate
-        n += 1
+    return os.path.join(folder, f"{base}.txt")
+
+
+def _prune_sibling_temp_dirs(episode_id: str, *, keep_folder: str) -> None:
+    """Remove other temp/episodes/ep_<id>_* dirs left behind by title renames."""
+    eid = (episode_id or "").strip()
+    if not eid or eid == "ep_unknown":
+        return
+    prefix = f"{eid}_"
+    keep = (keep_folder or "").strip()
+    try:
+        os.makedirs(TEMP_EPISODES_DIR, exist_ok=True)
+        for name in os.listdir(TEMP_EPISODES_DIR):
+            if name == keep:
+                continue
+            if name != eid and not name.startswith(prefix):
+                continue
+            path = os.path.join(TEMP_EPISODES_DIR, name)
+            if not os.path.isdir(path):
+                continue
+            try:
+                shutil.rmtree(path)
+                logger.info("Pruned stale debug archive folder: %s", name)
+            except OSError as exc:
+                logger.warning("Could not prune stale debug folder %s: %s", name, exc)
+    except OSError:
+        pass
 
 
 def _write_txt(path: str, body: str) -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    # Drop leftover Name (2).txt style debug copies in this folder.
+    folder = os.path.dirname(path)
+    keep_name = os.path.basename(path)
+    try:
+        for name in os.listdir(folder):
+            if name == keep_name:
+                continue
+            if name.lower().endswith(".txt"):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+    except OSError:
+        pass
     with open(path, "w", encoding="utf-8") as f:
         f.write(body.rstrip() + "\n")
     return path
@@ -402,8 +448,8 @@ def write_episode_archive(
     model: str = "",
 ) -> str:
     """
-    Write one combined archive txt for this generation.
-    New pitch/script runs for the same episode create Name (2).txt, Name (3).txt, ...
+    Write/overwrite the single local debug archive for this episode (UI folder).
+    Not used in production packaging — temp/ is gitignored.
     """
     _cleanup_legacy_split_files(ep)
     pitch = concept if concept is not None else getattr(ep, "selected_concept", None)
@@ -415,11 +461,11 @@ def write_episode_archive(
         user_prompt=user_prompt,
         model=model,
     )
-    path = _next_archive_path(ep, pitch if isinstance(pitch, dict) else None)
+    path = _archive_path(ep, pitch if isinstance(pitch, dict) else None)
     return _write_txt(path, body)
 
 
-# Back-compat aliases used by older call sites — all write the same versioned combined file.
+# Back-compat aliases — all overwrite the same single debug file.
 def save_pitches(ep: Any, pitches: Optional[List[Dict[str, Any]]] = None) -> str:
     return write_episode_archive(ep)
 

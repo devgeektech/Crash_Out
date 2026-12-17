@@ -72,6 +72,42 @@ class PlatformCredentials(BaseModel):
     reddit_user_agent: str = os.getenv("REDDIT_USER_AGENT", "CrashOutAgent0/1.0")
     youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", "")
 
+    # Gate 4 — IG/Shopify stub mode only (YT/TT always live): auto | live | dummy
+    publish_mode: str = os.getenv("PUBLISH_MODE", "auto").strip().lower() or "auto"
+
+    # Gate 4 — YouTube Shorts publishing (OAuth; not the public Data API key above)
+    youtube_publish_client_id: str = os.getenv("YOUTUBE_PUBLISH_CLIENT_ID", "")
+    youtube_publish_client_secret: str = os.getenv("YOUTUBE_PUBLISH_CLIENT_SECRET", "")
+    # Optional override path; defaults live in app.publish.youtube.YOUTUBE_OAUTH_WEB_CLIENT
+    youtube_publish_client_secrets_file: str = os.getenv(
+        "YOUTUBE_PUBLISH_CLIENT_SECRETS_FILE", ""
+    )
+    youtube_publish_account_email: str = os.getenv("YOUTUBE_PUBLISH_ACCOUNT_EMAIL", "")
+    youtube_publish_scopes: str = os.getenv(
+        "YOUTUBE_PUBLISH_SCOPES", "https://www.googleapis.com/auth/youtube.upload"
+    )
+    youtube_publish_refresh_token: str = os.getenv("YOUTUBE_PUBLISH_REFRESH_TOKEN", "")
+    youtube_publish_redirect_uri: str = os.getenv(
+        "YOUTUBE_PUBLISH_REDIRECT_URI", "http://localhost:8000/oauth/youtube/callback"
+    )
+
+    # Gate 4 — TikTok Content Posting API
+    tiktok_client_key: str = os.getenv("TIKTOK_CLIENT_KEY", "")
+    tiktok_client_secret: str = os.getenv("TIKTOK_CLIENT_SECRET", "")
+    tiktok_redirect_uri: str = os.getenv(
+        "TIKTOK_REDIRECT_URI", "http://localhost:8000/oauth/tiktok/callback"
+    )
+    tiktok_scopes: str = os.getenv(
+        "TIKTOK_SCOPES", "user.info.basic,video.upload,video.publish"
+    )
+    tiktok_access_token: str = os.getenv("TIKTOK_ACCESS_TOKEN", "")
+    tiktok_refresh_token: str = os.getenv("TIKTOK_REFRESH_TOKEN", "")
+    tiktok_open_id: str = os.getenv("TIKTOK_OPEN_ID", "")
+
+    # Gate 4 — Instagram / Shopify stub connection flags (live OAuth later)
+    instagram_publish_connected: str = os.getenv("INSTAGRAM_PUBLISH_CONNECTED", "")
+    shopify_publish_connected: str = os.getenv("SHOPIFY_PUBLISH_CONNECTED", "")
+
     # Agent 0 ops
     database_url: str = os.getenv("DATABASE_URL", "")
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")

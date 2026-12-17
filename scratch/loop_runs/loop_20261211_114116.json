@@ -1,0 +1,612 @@
+{
+  "summary": {
+    "total": 10,
+    "ok": 10,
+    "failed": 0,
+    "avg_score": 9.6,
+    "common_flaws": {
+      "S5 merch is labeled Title: explanation": 3,
+      "no pitch mid-nouns spoken in S2\u2013S4": 1
+    }
+  },
+  "results": [
+    {
+      "topic_id": "topic_5712e4f27d7ac7",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Retire the Hardware",
+        "merch_punchline": "Retire the Hardware",
+        "possible_storyline": "At a suburban electronics store\u2019s GPU trade-in clinic, CBS News coverage of Jensen Huang\u2019s classified House hearing plays above the displays as The Daily Show\u2019s segment pairs his evasive testimony with Chuck Schumer\u2019s tearful farewell. Gary wheels in a homemade truth-benchmark rig to score the answers, while Linda commandeers the event to host a tasteful, wellness-branded retirement tribute. Chris turns the clips into a response-latency leaderboard, and Chloe livestreams shopper votes on whether Schumer\u2019s goodbye deserves a standing ovation or a return receipt. Gary plugs his rig into the store\u2019s giant demo wall, which labels every political answer \u201cBUFFERING\u201d before flagging his maxed-out credit card as \u201cTHERMAL THROTTLING.\u201d",
+        "comedy_angle": "A consumer electronics store\u2019s performance metrics become the family\u2019s substitute for political judgment: evasions are measured in milliseconds, farewells in engagement, and Gary\u2019s own financial life gets the most brutally honest benchmark.",
+        "character_involvement": "Gary brings a homemade \u201ctruth benchmark\u201d to a suburban electronics store\u2019s GPU trade-in clinic, convinced he can score evasive public statements. Linda stages an exquisitely curated retirement tribute to Schumer beside the demo screens, complete with therapeutic language and a sign-up sheet. Chris builds an answer-latency tracker from the public clips, while Chloe polls shoppers on whether the farewell was heartfelt or a political performance and sells \u201cANSWER PENDING\u201d stickers.",
+        "episode_potential": "CBS News\u2019 report on Jensen Huang\u2019s classified House hearing and The Daily Show\u2019s pairing of evasive testimony with Chuck Schumer\u2019s tearful farewell create a sharp accountability-versus-exit contrast. The youth angle is Chloe turning political sincerity into an instant shopper poll while Chris treats each answer like a lagging benchmark.",
+        "consensus_score": 7.5,
+        "signal_id": "topic_5712e4f27d7ac7"
+      },
+      "script_secs": 54.9,
+      "script_summary": {
+        "title": "Retire the Hardware",
+        "location": "Suburban electronics store GPU trade-in clinic",
+        "merch": "Retire the Hardware",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Benchmark Arrives",
+          "Millisecond Hearing",
+          "Farewell Engagement Meter",
+          "The Budget Throttles",
+          "Budget's Final Appraisal"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['classified House hearing', 'whether the farewell']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "classified House hearing",
+          "s tearful farewell",
+          "whether the farewell"
+        ],
+        "climax": "\u201cTHERMAL THROTTLING.\u201d",
+        "titles": [
+          "The Benchmark Arrives",
+          "Millisecond Hearing",
+          "Farewell Engagement Meter",
+          "The Budget Throttles",
+          "Budget's Final Appraisal"
+        ],
+        "merch": "Retire the Hardware"
+      }
+    },
+    {
+      "topic_id": "topic_f3733cda685b0f",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Keep the Mistake",
+        "merch_punchline": "Keep the Mistake",
+        "possible_storyline": "At the town ice rink\u2019s one-night movie-moment reenactment showcase, families recreate famous scenes inspired by YouTube Entertainment\u2019s stories of accidents that made it into films. Gary takes over directing, claiming his wobbling camera mount and collapsing foam scenery are \u201chappy accidents,\u201d while Linda halts each take to file a liability form and demand a controlled retake. Chris secretly programs the scoreboard to spring surprise cues, and Chloe streams the increasingly chaotic production as a live blooper competition. When Gary\u2019s overbuilt prop rig tips onto the padded rink barrier, the whole family slips into an unexpectedly perfect final shot\u2014and Gary immediately tries to patent the mistake.",
+        "comedy_angle": "Everyone wants spontaneity, but only if they can schedule, insure, engineer, and monetize it. Gary\u2019s real talent is mistaking preventable incompetence for artistic instinct.",
+        "character_involvement": "Gary directs a rink-side reenactment and insists every mishap is evidence of his genius; Linda demands waivers, safety checks, and costly retakes; Chris rigs the rink scoreboard to trigger supposedly spontaneous cues; Chloe livestreams the production and polls viewers on which family member should be cut from the final edit.",
+        "episode_potential": "YouTube Entertainment\u2019s shareable stories about unplanned movie moments give the episode a recognizable behind-the-scenes hook, while Chloe turns the family\u2019s escalating outtakes into a youth-facing blooper feed. The single-outlet cluster has modest cross-layer heat, but the visual comedy of trying to manufacture spontaneity is highly clip-friendly.",
+        "consensus_score": 6.3,
+        "signal_id": "topic_f3733cda685b0f"
+      },
+      "script_secs": 47.9,
+      "script_summary": {
+        "title": "Keep the Mistake",
+        "location": "Town ice rink showcase floor",
+        "merch": "Keep the Mistake",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Missed Rink Cue",
+          "Foam Scenery, Firm Rules",
+          "The Feed Finds Its Moment",
+          "The Rig Meets the Barrier",
+          "The Outtake Takes Top Billing"
+        ]
+      },
+      "eval": {
+        "score": 9,
+        "flaws": [
+          "no pitch mid-nouns spoken in S2\u2013S4 (wanted ['foam scenery are', 's one-night movie', 'his wobbling camera'])"
+        ],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "foam scenery are",
+          "s one-night movie",
+          "his wobbling camera"
+        ],
+        "climax": "When Gary\u2019s overbuilt prop rig tips onto the padded rink barrier",
+        "titles": [
+          "The Missed Rink Cue",
+          "Foam Scenery, Firm Rules",
+          "The Feed Finds Its Moment",
+          "The Rig Meets the Barrier",
+          "The Outtake Takes Top Billing"
+        ],
+        "merch": "Keep the Mistake"
+      }
+    },
+    {
+      "topic_id": "topic_4df3f82b3a4cad",
+      "ok": true,
+      "pitch": {
+        "episode_name": "CPI at Checkout",
+        "merch_punchline": "CPI at Checkout",
+        "possible_storyline": "At a suburban warehouse club\u2019s family budget night, shoppers wait for the inflation report due one day after the Fed\u2019s rate hike while a store economist demonstrates a new digital price-board system. Gary boasts that the hike has already beaten inflation, but Linda\u2019s receipt-by-receipt audit shows their household costs still feel stubbornly high; Chris\u2019s comparison bot then finds that every family member has been using a different definition of \u201ccheaper.\u201d Chloe turns the dispute into a live checkout referendum as the report arrives and the crowd tries to map its headline onto actual groceries. Gary\u2019s stress watch spikes, and he barricades the price-board demo with shopping carts to demand a \u201chousehold CPI recount,\u201d accidentally triggering a club-wide price-check pileup.",
+        "comedy_angle": "The Fed can move a benchmark rate, but it can\u2019t make a giant tub of yogurt feel affordable\u2014and every Pearson insists their personal shopping habits are the one true economic indicator. The joke is how confident people become when a national statistic appears to validate their existing grudge.",
+        "character_involvement": "At the warehouse club\u2019s family budget night, Gary declares the rate hike a victory and tries to defend his bulk purchases as economic strategy. Linda arrives with a color-coded household budget and challenges every item in his cart, while Chris builds a unit-price comparison bot that exposes how both of their savings claims depend on cherry-picked numbers. Chloe livestreams the argument and sells CPI-themed price stickers as the family\u2019s cart becomes the main event.",
+        "episode_potential": "ABC News and Google News Business frame the inflation report as the next test of the Fed\u2019s rate hike; the episode turns that macroeconomic suspense into a painfully legible grocery bill. Chloe\u2019s live poll\u2014\u201cDid the Fed fix prices or just your dad\u2019s mood?\u201d\u2014gives the story a sharp youth-facing hook.",
+        "consensus_score": 6.7,
+        "signal_id": "topic_4df3f82b3a4cad"
+      },
+      "script_secs": 47.3,
+      "script_summary": {
+        "title": "CPI at Checkout",
+        "location": "Suburban warehouse club family budget corner",
+        "merch": "CPI at Checkout",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Budget Night Forecast",
+          "The Board Gets Specific",
+          "The Yogurt's Counterargument",
+          "The Rate Declaration",
+          "A New Budget Category"
+        ]
+      },
+      "eval": {
+        "score": 9,
+        "flaws": [
+          "S5 merch is labeled Title: explanation"
+        ],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['already beaten inflation', 'check', 'benchmark rate']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "the inflation",
+          "s rate",
+          "already beaten inflation",
+          "check",
+          "benchmark rate",
+          "declares the rate"
+        ],
+        "climax": "declares the rate",
+        "titles": [
+          "The Budget Night Forecast",
+          "The Board Gets Specific",
+          "The Yogurt's Counterargument",
+          "The Rate Declaration",
+          "A New Budget Category"
+        ],
+        "merch": "CPI at Checkout"
+      }
+    },
+    {
+      "topic_id": "topic_795260382f74f1",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Call In Confidence",
+        "merch_punchline": "Call In Confidence",
+        "possible_storyline": "At the town public-access station\u2019s annual phone-bank pledge drive, a segment about Reuters and NBC News coverage of Putin\u2019s press conference inspires Gary to commandeer the call-in desk as the neighborhood\u2019s self-appointed foreign-policy analyst. Linda challenges each sweeping claim with the simple question \u201cWhat\u2019s your source?\u201d, while Chris overlays the broadcast with a brutally understated confidence meter and Chloe polls viewers on whether Dad should keep talking or be put on hold. When Gary\u2019s improvised switchboard routes his grand geopolitical monologue into the station\u2019s ordinary community-comment line, he hits 175 BPM trying to reclaim the airwaves and accidentally turns the pledge drive into a live tutorial on how little he can substantiate.",
+        "comedy_angle": "The joke is the gap between a global news event and the suburban urge to become its loudest, least-qualified interpreter. The family\u2019s public-access machinery turns confidence into a measurable\u2014and increasingly embarrassing\u2014broadcast feature.",
+        "character_involvement": "At the public-access station\u2019s phone-bank pledge drive, Gary seizes the microphone to deliver a certainty-packed take on the coverage; Linda keeps asking him to separate what he knows from what he assumes. Chris turns the station\u2019s call queue into a real-time skepticism meter, while Chloe livestreams the family\u2019s argument and sells \u201cI Was On Hold\u201d stickers.",
+        "episode_potential": "Reuters and NBC News frame Putin\u2019s annual phone-in as a major geopolitical spectacle, while the cluster has no supplied youth-social signal\u2014leaving room to satirize how confidently people perform expertise around live coverage. Chloe\u2019s poll and Chris\u2019s deadpan stream commentary supply the youth lens without pretending the war itself is a joke.",
+        "consensus_score": 5.3,
+        "signal_id": "topic_795260382f74f1"
+      },
+      "script_secs": 56.5,
+      "script_summary": {
+        "title": "Call In Confidence",
+        "location": "Town public-access station phone room",
+        "merch": "Call In Confidence",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Briefing Takes the Mic",
+          "The Queue Grades Certainty",
+          "Confidence Meets the Meter",
+          "The Tutorial Goes Live",
+          "His Own Call Goes on Hold"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['public-access', 'station', 'annual']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "public-access",
+          "station",
+          "annual",
+          "phone-bank",
+          "pledge",
+          "drive"
+        ],
+        "climax": "accidentally turns the pledge drive into a live tutorial on how little he can substantiate.",
+        "titles": [
+          "The Briefing Takes the Mic",
+          "The Queue Grades Certainty",
+          "Confidence Meets the Meter",
+          "The Tutorial Goes Live",
+          "His Own Call Goes on Hold"
+        ],
+        "merch": "Call In Confidence"
+      }
+    },
+    {
+      "topic_id": "topic_ba221f8d415119",
+      "ok": true,
+      "pitch": {
+        "episode_name": "The Joke Is Sealed",
+        "merch_punchline": "The Joke Is Sealed",
+        "possible_storyline": "At a suburban mall\u2019s long-abandoned department-store photo studio, a pop-up theater hosts a mystery comedy screening with the title blacked out on every poster. Gary decides the redactions mean the movie is classified and seals off the projector controls, while Linda starts issuing noise violations for laughter, groans, and what she calls \u201cperformative silence.\u201d Chris hacks the caption feed to measure how long each joke takes to land, and Chloe sells subscribers access to her supposedly synchronized laugh track. When Gary\u2019s signal shield knocks the captions out of sync and Chloe\u2019s laugh track keeps firing over the movie\u2019s dead air, the audience finally cracks up at the family\u2019s increasingly desperate attempts to control the room.",
+        "comedy_angle": "A movie\u2019s alleged lack of laughs becomes the one thing everyone works overtime to manage, measure, monetize, or suppress. The only reliable punchline is the suburban family\u2019s elaborate response to a joke that never lands.",
+        "character_involvement": "Gary mistakes the mystery screening\u2019s redacted movie title for a genuine information-security threat and builds a DIY signal-blocking enclosure around the projector controls. Linda, tasked with certifying the mall event as family-friendly, tries to regulate both laughter and groans under an HOA-style noise rubric. Chris creates a joke-latency dashboard to prove the movie\u2019s punchlines arrive too late, while Chloe sells premium, spoiler-free laugh-track access to her followers.",
+        "episode_potential": "The lone YouTube Entertainment signal has limited cross-layer confirmation, but the \ud83d\ude2d\ud83e\udd40 reaction-meme format gives the episode a recognizable youth-culture hook: treating one painfully flat joke like classified evidence. The satire can target how audiences turn a movie\u2019s perceived unfunny moments into participatory online verdicts.",
+        "consensus_score": 5.7,
+        "signal_id": "topic_ba221f8d415119"
+      },
+      "script_secs": 59.3,
+      "script_summary": {
+        "title": "The Joke Is Sealed",
+        "location": "Former department-store photo studio pop-up theater",
+        "merch": "The Joke Is Sealed",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Blacked-Out Poster",
+          "A Family Perimeter",
+          "Proof of One Laugh",
+          "The Laugh Track Takes Over",
+          "The Family Becomes the Punchline"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['mean the movie', 'over the movie', 'movie']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "mean the movie",
+          "over the movie",
+          "movie",
+          "s redacted movie",
+          "prove the movie"
+        ],
+        "climax": "Chloe\u2019s laugh track keeps firing over the movie\u2019s dead air",
+        "titles": [
+          "The Blacked-Out Poster",
+          "A Family Perimeter",
+          "Proof of One Laugh",
+          "The Laugh Track Takes Over",
+          "The Family Becomes the Punchline"
+        ],
+        "merch": "The Joke Is Sealed"
+      }
+    },
+    {
+      "topic_id": "topic_b0078d193e8e59",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Beethoven on Break",
+        "merch_punchline": "Beethoven on Break",
+        "possible_storyline": "At a suburban garden center\u2019s after-hours greenhouse clearance, workers are told to film a cheerful video while hauling a huge topiary display through a narrow aisle, and Chloe posts their increasingly awkward struggle as \u201cthey did them dirty.\u201d Chris narrates it as proof that every job is now unpaid content, while Linda objects to the topiary blocking the HOA-approved sightline and Gary arrives with a DIY winch to \u201cmake the process humane.\u201d A phone suddenly blasts Beethoven, and the workers reveal they\u2019ve choreographed the entire apparent struggle into a deadpan procession that leaves the manager holding the only unwieldy plant. Gary tries to silence the music with his speaker shield, triggers every greenhouse mister, and ends up conducting a chorus of wind chimes as Chloe\u2019s poll asks whether he should apologize or be hired.",
+        "comedy_angle": "The joke is that everyone mistakes a deliberately staged worker prank for a serious labor expos\u00e9, then treats the Beethoven cue as a threat to their own narrative. Gary\u2019s over-engineered attempt to control the soundtrack becomes the most humiliating performance in the greenhouse.",
+        "character_involvement": "At the garden center\u2019s staged employee-appreciation video, Chloe films the workers\u2019 apparent humiliation for a live poll, while Chris adds deadpan labor-doom narration that the crew keeps undermining. Linda tries to shut down the display as an eyesore and drafts a petition; Gary rigs a Bluetooth speaker shield to stop the Beethoven hijack, accidentally turning the whole greenhouse into his own musical spectacle.",
+        "episode_potential": "The YouTube Entertainment clip\u2019s familiar \u201cworkers got done dirty\u201d setup and abrupt Beethoven switch are tailor-made for Shorts remixes, with a youth-friendly twist: Chris confidently explains the joke wrong before the workers reveal they\u2019re directing it. The single-layer cluster has limited cross-outlet heat, but its instantly recognizable music cue gives the episode a clear, repeatable visual hook.",
+        "consensus_score": 6.7,
+        "signal_id": "topic_b0078d193e8e59"
+      },
+      "script_secs": 48.3,
+      "script_summary": {
+        "title": "Beethoven on Break",
+        "location": "After-hours garden-center greenhouse",
+        "merch": "Beethoven on Break",
+        "scene_count": 5,
+        "scene_titles": [
+          "Clearance Gratitude Goes Live",
+          "Glass Makes It Official",
+          "Beethoven Rewrites The Bit",
+          "Poll Turns Gary Into Talent",
+          "A New Intermission Job"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['display through', 'appreciation video', 'display as']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "display through",
+          "appreciation video",
+          "display as",
+          "workers",
+          "the workers",
+          "s poll"
+        ],
+        "climax": "Chloe\u2019s poll asks whether he should apologize or be hired.",
+        "titles": [
+          "Clearance Gratitude Goes Live",
+          "Glass Makes It Official",
+          "Beethoven Rewrites The Bit",
+          "Poll Turns Gary Into Talent",
+          "A New Intermission Job"
+        ],
+        "merch": "Beethoven on Break"
+      }
+    },
+    {
+      "topic_id": "topic_6991986ce369bc",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Objection From Beyond",
+        "merch_punchline": "Objection From Beyond",
+        "possible_storyline": "At Brookview Cemetery\u2019s QR-code memorial walk, a plaque for the late HOA president suddenly plays a formal complaint accusing Gary of breaking a years-old rule with his giant LED lawn skeleton. Linda takes over the event\u2019s consent forms and insists the recording counts as official notice, while Chris digs into the memorial platform and discovers the dead man\u2019s scheduled messages are stitched together from archived HOA documents. Chloe turns the walk into a livestreamed trial as Gary builds a portable evidence rig from extension cords, a projector, and cemetery path lights. His contraption triggers the grounds\u2019 sprinklers, soaking the crowd as every QR plaque starts playing the HOA president\u2019s closing argument at once.",
+        "comedy_angle": "A grievance survives its author, its HOA, and its statute of limitations because nobody remembered to cancel the subscription. The family treats a glitchy memorial message as a legal proceeding, a content opportunity, and a compliance seminar all at once.",
+        "character_involvement": "Gary is accused by a deceased former HOA president\u2019s scheduled memorial message of violating an old lawn-decoration rule, and tries to build a courtroom-grade defense from yard gear. Linda claims the QR memorial\u2019s privacy and consent rules make her the event\u2019s natural compliance officer, while privately enjoying the chance to enforce a rulebook. Chris traces the message to a scheduled digital-legacy service and finds the complaint was assembled from stale HOA records; Chloe livestreams the proceedings, polls viewers on Gary\u2019s guilt, and sells \u201cMy Dad Lost to a QR Code\u201d shirts.",
+        "episode_potential": "The YouTube Entertainment meme\u2019s deadpan \u201clawsuit from the grave\u201d hook pairs naturally with the very online instinct to document every dispute, while Chloe can turn the memorial walk into a live audience trial. The contrast between a dead HOA rulebook and living family members chasing engagement gives the short-form premise room for remixable legalese and reaction clips.",
+        "consensus_score": 6.6,
+        "signal_id": "topic_6991986ce369bc"
+      },
+      "script_secs": 60.0,
+      "script_summary": {
+        "title": "Objection From Beyond",
+        "location": "Brookview Cemetery memorial walk",
+        "merch": "Objection From Beyond",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Plaque Files a Lawn Complaint",
+          "Yard Gear Becomes Evidence",
+          "The QR Enters the Record",
+          "The Closing Argument Spreads",
+          "The Skeleton Wins the Feed"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['plaque', 'memorial platform', 'every QR']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "s QR",
+          "plaque",
+          "memorial platform",
+          "every QR",
+          "claims the QR",
+          "a QR Code"
+        ],
+        "climax": "every QR plaque starts playing the HOA president\u2019s closing argument at once.",
+        "titles": [
+          "The Plaque Files a Lawn Complaint",
+          "Yard Gear Becomes Evidence",
+          "The QR Enters the Record",
+          "The Closing Argument Spreads",
+          "The Skeleton Wins the Feed"
+        ],
+        "merch": "Objection From Beyond"
+      }
+    },
+    {
+      "topic_id": "topic_9bc36806c75a2e",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Field Trip Firmware",
+        "merch_punchline": "Field Trip Firmware",
+        "possible_storyline": "At the county fairgrounds\u2019 teen-driver safety expo, Chris and Chloe arrive with fake field-trip QR badges and Gary convinced he is the volunteer chauffeur for a school outing. The connected car syncs a real absence alert mid-ride, exposing the skip before they reach the demo course. Linda tries to rebrand the lie as a teachable moment while Gary demands that the expo\u2019s driving simulator prove the dashboard is legally wrong. Chloe streams his increasingly frantic run through the foam school-zone obstacles, turning the safety demonstration into a viral crash course in family accountability.",
+        "comedy_angle": "The kids\u2019 high-tech plan to disappear from school is defeated by a car designed to narrate every family movement. Gary\u2019s attempt to challenge the evidence only gives the safety simulator a more literal obstacle.",
+        "character_involvement": "Chris spoofs the attendance geofence and makes fake excursion QR codes; Chloe sells Gary on the trip as a school-sanctioned field visit and livestreams the cover story. Gary treats the dashboard alert as evidence of a system-wide scam, while Linda, staffing the expo\u2019s HOA safe-streets booth, tries to contain the family\u2019s public meltdown with therapeutic jargon.",
+        "episode_potential": "YouTube Entertainment\u2019s one-layer quick-hit premise has an instantly readable youth hook: the perfect school-skip plan undone by a car\u2019s digital receipts. The family\u2019s fake field-trip tech and escalating safety-demo spectacle give the reversal room to play beyond the original short-form gag.",
+        "consensus_score": 6.2,
+        "signal_id": "topic_9bc36806c75a2e"
+      },
+      "script_secs": 45.6,
+      "script_summary": {
+        "title": "Field Trip Firmware",
+        "location": "County fairgrounds teen-driver safety expo simulator bay",
+        "merch": "Field Trip Firmware",
+        "scene_count": 5,
+        "scene_titles": [
+          "The Car Logs the Excursion",
+          "The Route Gets Narrated",
+          "Firmware Finds the Route",
+          "The Cover Story Goes Live",
+          "Perfect Attendance, Courtesy of the Car"
+        ]
+      },
+      "eval": {
+        "score": 9,
+        "flaws": [
+          "S5 merch is labeled Title: explanation"
+        ],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['foam school-zone obstacles', 'fake field-trip QR', 'a school']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "foam school-zone obstacles",
+          "fake field-trip QR",
+          "a school",
+          "connected car",
+          "foam school",
+          "disappear from school"
+        ],
+        "climax": "Chloe streams his increasingly frantic run through the foam school-zone obstacles",
+        "titles": [
+          "The Car Logs the Excursion",
+          "The Route Gets Narrated",
+          "Firmware Finds the Route",
+          "The Cover Story Goes Live",
+          "Perfect Attendance, Courtesy of the Car"
+        ],
+        "merch": "Field Trip Firmware"
+      }
+    },
+    {
+      "topic_id": "topic_eb6d5350025b00",
+      "ok": true,
+      "pitch": {
+        "episode_name": "Alibi at the Tee Box",
+        "merch_punchline": "Alibi at the Tee Box",
+        "possible_storyline": "At a suburban indoor golf simulator\u2019s family night, Gary catches Chris vaping behind a partition just as the launch monitor projects their scores across the room. Chris instantly claims it is a club-face humidity calibrator for analyzing his swing and backs up the lie with a laminated safety sheet; Linda responds by convening an impromptu wellness boundary session beside the rental clubs. Chloe turns the confrontation into a live \u201cDad\u2019s investigation vs. Chris\u2019s paperwork\u201d poll, and Gary\u2019s homemade vapor-detection rig sets off the simulator\u2019s alarm. The power cuts mid-swing, leaving the giant leaderboard glowing with Gary\u2019s stress-watch reading of 175 BPM as Chloe sells the clip\u2019s first batch of alibi cards.",
+        "comedy_angle": "The caught teen has a better prepared statement than the adults, who each mistake their own performance for responsible parenting. The golf simulator turns their competing stories into a literal public scoreboard.",
+        "character_involvement": "Gary catches Chris vaping at an indoor golf simulator and turns the family outing into a forensic investigation; Chris insists the device is a swing-tracer tool and produces an absurdly complete explanation. Linda hijacks the facility\u2019s family wellness rules to lecture both of them, while Chloe livestreams the excuse, polls viewers on whether Gary should confiscate the clubs, and starts selling printable alibi cards.",
+        "episode_potential": "The YouTube Entertainment clip\u2019s instantly recognizable caught-vaping setup and overprepared excuse translate cleanly into a suburban public meltdown, while Chris\u2019s deadpan delivery gives the youth audience a ready-made remix format. The joke escalates because every Pearson arrives with a more polished excuse than the last.",
+        "consensus_score": 6.2,
+        "signal_id": "topic_eb6d5350025b00"
+      },
+      "script_secs": 40.7,
+      "script_summary": {
+        "title": "Alibi at the Tee Box",
+        "location": "Suburban indoor golf simulator bay",
+        "merch": "Alibi at the Tee Box",
+        "scene_count": 5,
+        "scene_titles": [
+          "Family Night, Public Scores",
+          "The Monitor Notices",
+          "The Prepared Alibi",
+          "The Score Turns on Gary",
+          "The Family Gets Branded by Its Story"
+        ]
+      },
+      "eval": {
+        "score": 9,
+        "flaws": [
+          "S5 merch is labeled Title: explanation"
+        ],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['catches Chris vaping', 'suburban', 'indoor']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "catches Chris vaping",
+          "suburban",
+          "indoor",
+          "simulator",
+          "night",
+          "catches"
+        ],
+        "climax": "Chloe sells the clip\u2019s first batch of alibi cards.",
+        "titles": [
+          "Family Night, Public Scores",
+          "The Monitor Notices",
+          "The Prepared Alibi",
+          "The Score Turns on Gary",
+          "The Family Gets Branded by Its Story"
+        ],
+        "merch": "Alibi at the Tee Box"
+      }
+    },
+    {
+      "topic_id": "topic_e105139208dcd9",
+      "ok": true,
+      "pitch": {
+        "episode_name": "The Salad Tribunal",
+        "merch_punchline": "The Salad Tribunal",
+        "possible_storyline": "At an upscale suburban grocer\u2019s seafood department, a \u201cLobster Salad Etiquette Night\u201d inspired by Bethenny Frankel\u2019s TikTok callback draws shoppers eager to litigate the decades-old Nicky Hilton nannying anecdote. Linda seizes the microphone and opens a formal hearing on whether the salad was \u201ctricky,\u201d while Gary swabs the display case and seals the menu in evidence bags. Chris\u2019s bot starts repricing the last tubs according to audience reactions, and Chloe\u2019s poll turns the crowd into rival teams of \u201cNanny\u201d and \u201cHeiress.\u201d The dispute peaks when Gary\u2019s barricade around the lobster tank traps Linda inside her own tribunal as Chloe livestreams the store manager issuing a verdict nobody can afford to eat.",
+        "comedy_angle": "A petty old-money food anecdote gets treated like a landmark legal case, while every Pearson turns etiquette into a hustle, a conspiracy, or content. The lobster salad is less important than who gets to declare the correct version of the story.",
+        "character_involvement": "Linda appoints herself chair of an upscale grocery store\u2019s lobster-salad etiquette hearing; Gary arrives with labeled evidence bags to prove the menu is hiding a seafood conspiracy. Chris builds a live odds bot around the TikTok comments and the store\u2019s dwindling salad supply, while Chloe stages street interviews and turns the family\u2019s testimony into monetized courtroom clips.",
+        "episode_potential": "The New York Post\u2019s revival of Bethenny Frankel\u2019s TikTok callback gives a tiny luxury-food dispute a sharp class-and-etiquette hook, while the supplied signals show limited broader traction\u2014an ideal contained satire rather than a fake mass-viral event. Chloe can translate the obscure heiress lore into a generational \u201cwho\u2019s the villain?\u201d poll and sell the verdict.",
+        "consensus_score": 5.8,
+        "signal_id": "topic_e105139208dcd9"
+      },
+      "script_secs": 59.3,
+      "script_summary": {
+        "title": "The Salad Tribunal",
+        "location": "Upscale suburban grocer seafood department",
+        "merch": "The Salad Tribunal",
+        "scene_count": 5,
+        "scene_titles": [
+          "One Comment Convenes the Salad Night",
+          "The Display Case Becomes Evidence",
+          "The Poll Prices the Anecdote",
+          "The Manager Prices the Verdict",
+          "The Hearing Becomes a Tier"
+        ]
+      },
+      "eval": {
+        "score": 10,
+        "flaws": [],
+        "goods": [
+          "5 scenes",
+          "all prompts \u22642000",
+          "prop_lock varies",
+          "pace varies",
+          "gary lexicon \u22641",
+          "linda lexicon \u22641",
+          "mid-nouns spoken=['display case', 'Lobster', 'formal hearing']",
+          "climax tokens in S4/S5",
+          "merch in S5"
+        ],
+        "mid_nouns": [
+          "display case",
+          "Lobster",
+          "formal hearing",
+          "s poll",
+          "around the lobster",
+          "s lobster"
+        ],
+        "climax": "Chloe livestreams the store manager issuing a verdict nobody can afford to eat.",
+        "titles": [
+          "One Comment Convenes the Salad Night",
+          "The Display Case Becomes Evidence",
+          "The Poll Prices the Anecdote",
+          "The Manager Prices the Verdict",
+          "The Hearing Becomes a Tier"
+        ],
+        "merch": "The Salad Tribunal"
+      }
+    }
+  ]
+}

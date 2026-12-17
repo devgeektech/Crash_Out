@@ -141,11 +141,18 @@ def _settings_ctx(request: Request, **extra: Any) -> Dict[str, Any]:
     )
     selected_res = public.get("vidu_resolution") or config.vidu_resolution or "540p"
     selected_openai_model = public.get("openai_model") or config.openai_model or "gpt-4o"
+    try:
+        from app.publish.credentials import publishing_credentials_status
+
+        publish_credentials = publishing_credentials_status()
+    except Exception:
+        publish_credentials = {}
     return {
         "request": request,
         "page": "settings",
         "user": user,
         "settings": public,
+        "publish_credentials": publish_credentials,
         "vidu_model_options": options_with_current(VIDU_VIDEO_MODELS, selected_model),
         "vidu_reference_model_options": options_with_current(
             VIDU_REFERENCE_MODELS, selected_ref
@@ -265,15 +272,138 @@ def logout(request: Request):
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, welcome: Optional[int] = None):
+def settings_page(
+    request: Request,
+    welcome: Optional[int] = None,
+    focus: Optional[str] = None,
+    toast: Optional[str] = None,
+    toast_kind: Optional[str] = None,
+):
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
-    toast = "Welcome — set your profile and Vidu API key." if welcome else None
+    page_toast = toast
+    page_kind = (toast_kind or "info").strip() or "info"
+    if welcome and not page_toast:
+        page_toast = "Welcome — set your profile and Vidu API key."
+        page_kind = "ok"
     return templates.TemplateResponse(
         request,
         "settings.html",
-        _settings_ctx(request, toast=toast, toast_kind="ok"),
+        _settings_ctx(
+            request,
+            toast=page_toast,
+            toast_kind=page_kind,
+            settings_focus=(focus or "").strip().lower() or None,
+        ),
+    )
+
+
+def _settings_publishing_redirect(*, toast: str, toast_kind: str = "info") -> RedirectResponse:
+    """PRGredirect back to Publishing connections so scroll position is restored."""
+    from urllib.parse import quote
+
+    q_toast = quote(toast or "", safe="")
+    q_kind = quote((toast_kind or "info").strip() or "info", safe="")
+    return RedirectResponse(
+        f"/settings?focus=publishing&toast={q_toast}&toast_kind={q_kind}#publishing",
+        status_code=303,
+    )
+
+
+@router.post("/settings/publish/connect/{platform}", response_class=HTMLResponse)
+def settings_publish_connect(request: Request, platform: str):
+    """Connect stub Instagram / Shopify (live OAuth later) from Settings."""
+    from app.publish.tokens import set_instagram_connected, set_shopify_connected
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
+    key = str(platform or "").strip().lower()
+    labels = {"instagram": "Instagram Reels", "shopify": "Shopify"}
+    if key not in labels:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(
+                request,
+                error="Use Connect under YouTube/TikTok for live OAuth, or instagram/shopify for stub connect.",
+                settings_focus="publishing",
+            ),
+            status_code=400,
+        )
+    try:
+        if key == "instagram":
+            set_instagram_connected(True)
+        else:
+            set_shopify_connected(True)
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(
+                request,
+                error=f"{labels[key]} connect failed: {exc}",
+                settings_focus="publishing",
+            ),
+            status_code=400,
+        )
+    return _settings_publishing_redirect(
+        toast=f"{labels[key]} connected (stub) — Gate 4 will show Connected.",
+        toast_kind="ok",
+    )
+
+
+@router.post("/settings/publish/disconnect/{platform}", response_class=HTMLResponse)
+def settings_publish_disconnect(request: Request, platform: str):
+    """Clear publishing OAuth / stub connection flags from Settings."""
+    from app.publish.tokens import (
+        clear_instagram_connection,
+        clear_shopify_connection,
+        clear_tiktok_tokens,
+        clear_youtube_tokens,
+    )
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
+    key = str(platform or "").strip().lower()
+    labels = {
+        "youtube": "YouTube",
+        "tiktok": "TikTok",
+        "instagram": "Instagram Reels",
+        "shopify": "Shopify",
+    }
+    if key not in labels:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(request, error="Unknown platform.", settings_focus="publishing"),
+            status_code=400,
+        )
+    try:
+        if key == "youtube":
+            clear_youtube_tokens()
+        elif key == "tiktok":
+            clear_tiktok_tokens()
+        elif key == "instagram":
+            clear_instagram_connection()
+        else:
+            clear_shopify_connection()
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(
+                request,
+                error=f"{labels[key]} disconnect failed: {exc}",
+                settings_focus="publishing",
+            ),
+            status_code=400,
+        )
+    return _settings_publishing_redirect(
+        toast=f"{labels[key]} disconnected — Connect again when ready.",
+        toast_kind="info",
     )
 
 
@@ -509,18 +639,23 @@ def settings_notifications_detect_chat_id(
             "settings.html",
             _settings_ctx(
                 request,
-                error=err or "No incoming messages found from Telegram yet. Open t.me/CrashhOut_bot and send a message first.",
-                toast=f"No messages yet: Open @CrashhOut_bot, press Start, then click Detect again.",
+                error=err
+                or "No incoming messages found from Telegram yet. Open your bot chat, tap Start, then try Detect again.",
+                toast="No messages yet: open your bot, press Start, then click Detect again.",
                 toast_kind="info",
             ),
         )
 
-    # Save the detected chat ID
-    update_notification_settings(
-        user.id,
-        chat_id=cid,
-        telegram_enabled=True,
-    )
+    # Persist token (when pasted) + detected chat ID so a new bot fully replaces the previous one.
+    # Auto-Detect previously saved only chat_id, which left the old encrypted token active.
+    update_kwargs = {
+        "chat_id": cid,
+        "telegram_enabled": True,
+    }
+    pasted = telegram_bot_token.strip()
+    if pasted:
+        update_kwargs["bot_token"] = pasted
+    update_notification_settings(user.id, **update_kwargs)
     # Send verification push
     test_telegram_connection(token, cid)
 

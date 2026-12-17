@@ -6,6 +6,8 @@
 .pem
 *.key
 credentials.json
+client_secret*.json
+*_client_secret.json
 secrets/
 
 # Python
