@@ -104,8 +104,29 @@ def send_telegram_message_sync(
         return False, f"Unexpected error: {exc}"
 
 
+def parse_telegram_chat_ids(raw: str) -> List[str]:
+    """Split a Chat ID field into unique IDs (comma / whitespace / newline separated)."""
+    if not raw:
+        return []
+    parts: List[str] = []
+    for chunk in str(raw).replace("\n", ",").replace(";", ",").split(","):
+        cid = chunk.strip()
+        if cid and cid not in parts:
+            parts.append(cid)
+    return parts
+
+
+def merge_telegram_chat_ids(existing: str, new_chat_id: str) -> str:
+    """Keep existing recipients and append a newly detected chat ID if missing."""
+    ids = parse_telegram_chat_ids(existing)
+    for cid in parse_telegram_chat_ids(new_chat_id):
+        if cid not in ids:
+            ids.append(cid)
+    return ", ".join(ids)
+
+
 def test_telegram_connection(bot_token: str, chat_id: str) -> Tuple[bool, str]:
-    """Send an immediate test alert to verify Telegram bot setup."""
+    """Send an immediate test alert to every Chat ID listed in the field."""
     admin_url = get_admin_base_url()
     test_text = (
         "🤖 <b>Crash Out Studio — Telegram Push Test</b>\n\n"
@@ -123,17 +144,39 @@ def test_telegram_connection(bot_token: str, chat_id: str) -> Tuple[bool, str]:
             [{"text": "🔔 View Notifications", "url": f"{admin_url}/notifications"}],
         ]
     }
-    return send_telegram_message_sync(bot_token, chat_id, test_text, reply_markup=markup, timeout_sec=6.0)
+    chat_ids = parse_telegram_chat_ids(chat_id)
+    if not chat_ids:
+        return False, "Telegram Chat ID is missing."
+
+    ok_ids: List[str] = []
+    errors: List[str] = []
+    for cid in chat_ids:
+        ok, detail = send_telegram_message_sync(
+            bot_token, cid, test_text, reply_markup=markup, timeout_sec=6.0
+        )
+        if ok:
+            ok_ids.append(cid)
+        else:
+            errors.append(f"{cid}: {detail}")
+
+    if ok_ids and not errors:
+        n = len(ok_ids)
+        return True, f"Test push delivered to {n} recipient{'s' if n != 1 else ''}."
+    if ok_ids and errors:
+        return True, f"Delivered to {len(ok_ids)}; failed: {'; '.join(errors)}"
+    return False, "; ".join(errors) or "Telegram delivery failed."
 
 
-def detect_telegram_chat_id(bot_token: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def detect_telegram_chat_ids(
+    bot_token: str,
+) -> Tuple[List[str], List[str], Optional[str]]:
     """
-    Query getUpdates from Telegram Bot API to automatically detect the user's Chat ID.
-    Returns (chat_id, sender_name, error_message).
+    Query getUpdates and collect every distinct private/group chat that messaged the bot.
+    Returns (chat_ids newest-first, sender_labels aligned loosely, error_message).
     """
     token = (bot_token or "").strip()
     if not token:
-        return None, None, "Telegram Bot Token is missing."
+        return [], [], "Telegram Bot Token is missing."
 
     url = f"https://api.telegram.org/bot{token}/getUpdates"
     try:
@@ -145,32 +188,52 @@ def detect_telegram_chat_id(bot_token: str) -> Tuple[Optional[str], Optional[str
         with urllib.request.urlopen(req, timeout=6.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             if not data.get("ok"):
-                return None, None, f"Telegram API error: {data.get('description', 'Unknown error')}"
+                return [], [], f"Telegram API error: {data.get('description', 'Unknown error')}"
 
             results = data.get("result") or []
             if not results:
-                return None, None, "No messages found yet. Open your bot chat on Telegram, tap Start or send any message, then try again."
+                return (
+                    [],
+                    [],
+                    "No messages found yet. Open your bot chat on Telegram, tap Start or send any message, then try again.",
+                )
 
-            # Find the most recent message with a valid chat object
+            chat_ids: List[str] = []
+            senders: List[str] = []
+            # Newest first so the latest messenger is preferred, but we keep everyone.
             for update in reversed(results):
                 msg = update.get("message") or update.get("channel_post") or update.get("my_chat_member")
-                if msg and "chat" in msg:
-                    cid = str(msg["chat"]["id"])
-                    sender = (
-                        msg.get("from", {}).get("username")
-                        or msg.get("from", {}).get("first_name")
-                        or msg["chat"].get("title")
-                        or "Telegram User"
-                    )
-                    return cid, sender, None
+                if not (msg and "chat" in msg):
+                    continue
+                cid = str(msg["chat"]["id"]).strip()
+                if not cid or cid in chat_ids:
+                    continue
+                sender = (
+                    msg.get("from", {}).get("username")
+                    or msg.get("from", {}).get("first_name")
+                    or msg["chat"].get("title")
+                    or "Telegram User"
+                )
+                chat_ids.append(cid)
+                senders.append(str(sender))
 
-            return None, None, "Could not locate chat details in Telegram updates. Send a message to the bot and try again."
+            if not chat_ids:
+                return [], [], "Could not locate chat details in Telegram updates. Send a message to the bot and try again."
+            return chat_ids, senders, None
     except urllib.error.HTTPError as exc:
-        return None, None, f"Telegram HTTP {exc.code}: {exc.reason}"
+        return [], [], f"Telegram HTTP {exc.code}: {exc.reason}"
     except urllib.error.URLError as exc:
-        return None, None, f"Network error connecting to Telegram: {exc.reason}"
+        return [], [], f"Network error connecting to Telegram: {exc.reason}"
     except Exception as exc:
-        return None, None, f"Error detecting chat ID: {exc}"
+        return [], [], f"Error detecting chat ID: {exc}"
+
+
+def detect_telegram_chat_id(bot_token: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Backward-compatible wrapper: returns the most recent chat from getUpdates."""
+    chat_ids, senders, err = detect_telegram_chat_ids(bot_token)
+    if err or not chat_ids:
+        return None, None, err
+    return chat_ids[0], (senders[0] if senders else "Telegram User"), None
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +428,17 @@ def mark_all_notifications_read(user_id: Optional[int] = None) -> bool:
 # Notification Dispatcher with User Preferences & Async Telegram Trigger
 # ---------------------------------------------------------------------------
 
+def _append_recipient_chats(
+    recipients: List[Tuple[int, str, str]],
+    user_id: int,
+    token: str,
+    chat_id_field: str,
+) -> None:
+    """Expand a settings chat-id field into one recipient row per Chat ID."""
+    for cid in parse_telegram_chat_ids(chat_id_field):
+        recipients.append((user_id, token, cid))
+
+
 def _resolve_telegram_recipients(
     category: str,
     explicit_user_id: Optional[int] = None,
@@ -372,6 +446,7 @@ def _resolve_telegram_recipients(
     """
     Find users who have Telegram enabled and have opted into this category.
     Returns list of (user_id, bot_token, chat_id).
+    Multiple Chat IDs in one settings field (comma-separated) become multiple recipients.
     """
     from app.auth.users import get_settings
 
@@ -394,7 +469,9 @@ def _resolve_telegram_recipients(
                     elif category == "system":
                         allowed = True
                     if allowed:
-                        recipients.append((explicit_user_id, token, settings.telegram_chat_id))
+                        _append_recipient_chats(
+                            recipients, explicit_user_id, token, settings.telegram_chat_id
+                        )
         except Exception as exc:
             logger.warning("Error resolving user %s settings: %s", explicit_user_id, exc)
         return recipients
@@ -415,8 +492,8 @@ def _resolve_telegram_recipients(
                 uid = int(row["user_id"])
                 settings = get_settings(uid)
                 token = settings.decrypted_telegram_bot_token() or os.getenv("TELEGRAM_BOT_TOKEN", "")
-                cid = str(row["telegram_chat_id"] or "").strip()
-                if not token or not cid:
+                cid_field = str(row["telegram_chat_id"] or "").strip()
+                if not token or not cid_field:
                     continue
 
                 allowed = False
@@ -430,7 +507,7 @@ def _resolve_telegram_recipients(
                     allowed = True
 
                 if allowed:
-                    recipients.append((uid, token, cid))
+                    _append_recipient_chats(recipients, uid, token, cid_field)
     except Exception as exc:
         logger.warning("Error fetching telegram enabled users: %s", exc)
 
@@ -439,7 +516,7 @@ def _resolve_telegram_recipients(
         env_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         env_cid = os.getenv("TELEGRAM_CHAT_ID", "").strip()
         if env_token and env_cid:
-            recipients.append((0, env_token, env_cid))
+            _append_recipient_chats(recipients, 0, env_token, env_cid)
 
     return recipients
 
