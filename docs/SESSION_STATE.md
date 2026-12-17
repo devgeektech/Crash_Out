@@ -23,10 +23,12 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 - Removed `temporal-ui` service from `docker-compose.yml` (kept `temporal` + `postgres` only).
 - Live: stopped/removed `crashout-temporal-ui` and `temporalio/ui:2.26.2` image; Temporal gRPC (`:7233`) stays.
 
-### 2026-12-17 — Telegram bot swap via Settings
+### 2026-12-17 — Telegram multi-recipient + bot swap
 
 - Validated Settings Telegram connect: saving a new Bot Token overwrites `telegram_bot_token_enc` (old bot no longer used for that user’s push alerts).
 - Fixed Auto-Detect Chat ID so a pasted token is persisted with the detected chat ID (previously only chat ID was saved, leaving the old bot active).
+- Chat ID field supports **comma-separated recipients**. Test / live pushes fan out per ID (not as one invalid `"id1, id2"` string).
+- Auto-Detect hardened: merges form + saved + **all** chats from `getUpdates` (never replaces). Restores a wiped client ID if their bot message is still in Telegram updates.
 - Settings copy no longer hardcodes `@CrashhOut_bot`; works with any BotFather bot.
 - Note: server `.env` `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` still act as fallback (and Agent 0 pitch dispatch); clear/update those on the host if the old bot must stop everywhere.
 

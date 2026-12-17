@@ -297,9 +297,9 @@
                         <span class="field-hint muted" style="font-size: 0.75rem;">Paste the token from @BotFather. Saving a new token replaces the previously connected bot. Tokens are encrypted with AES-256 (Fernet).</span>
                     </label>
                     <label class="field">
-                        <span class="field-label">Telegram Chat ID / Channel ID</span>
-                        <input class="input" type="text" name="telegram_chat_id" value="{{ settings.telegram_chat_id }}" placeholder="e.g. 123456789 or @your_channel">
-                        <span class="field-hint muted" style="font-size: 0.75rem;">Message your bot (tap Start), then click "Auto-Detect Chat ID" below, or paste an ID from <code>@userinfobot</code>.</span>
+                        <span class="field-label">Telegram Chat ID(s)</span>
+                        <input class="input" type="text" name="telegram_chat_id" value="{{ settings.telegram_chat_id }}" placeholder="e.g. 123456789, 987654321">
+                        <span class="field-hint muted" style="font-size: 0.75rem;">Use one ID, or comma-separate several (client + team), e.g. <code>111111, 222222</code>. Auto-Detect merges — it does not replace. Each person must message the bot once first.</span>
                     </label>
                 </div>
 

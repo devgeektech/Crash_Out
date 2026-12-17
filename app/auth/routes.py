@@ -575,7 +575,7 @@ def settings_notifications_test(
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
 
-    from app.infra.notifications import test_telegram_connection
+    from app.infra.notifications import parse_telegram_chat_ids, test_telegram_connection
 
     settings = get_settings(user.id)
     token = telegram_bot_token.strip() or settings.decrypted_telegram_bot_token() or os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -593,9 +593,10 @@ def settings_notifications_test(
             status_code=400,
         )
 
+    ids = parse_telegram_chat_ids(chat_id)
     ok, detail = test_telegram_connection(token, chat_id)
     if ok:
-        toast_msg = "Test push sent to Telegram! Check your phone."
+        toast_msg = f"Test push sent ({len(ids)} recipient{'s' if len(ids) != 1 else ''}). {detail}"
         kind = "ok"
         err = None
     else:
@@ -614,12 +615,17 @@ def settings_notifications_test(
 def settings_notifications_detect_chat_id(
     request: Request,
     telegram_bot_token: str = Form(""),
+    telegram_chat_id: str = Form(""),
 ):
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
 
-    from app.infra.notifications import detect_telegram_chat_id, test_telegram_connection
+    from app.infra.notifications import (
+        detect_telegram_chat_ids,
+        merge_telegram_chat_ids,
+        test_telegram_connection,
+    )
 
     settings = get_settings(user.id)
     token = telegram_bot_token.strip() or settings.decrypted_telegram_bot_token() or os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -632,8 +638,8 @@ def settings_notifications_detect_chat_id(
             status_code=400,
         )
 
-    cid, sender, err = detect_telegram_chat_id(token)
-    if not cid:
+    detected_ids, senders, err = detect_telegram_chat_ids(token)
+    if not detected_ids:
         return templates.TemplateResponse(
             request,
             "settings.html",
@@ -646,25 +652,36 @@ def settings_notifications_detect_chat_id(
             ),
         )
 
-    # Persist token (when pasted) + detected chat ID so a new bot fully replaces the previous one.
-    # Auto-Detect previously saved only chat_id, which left the old encrypted token active.
+    # Never replace: merge (1) IDs still in the form, (2) IDs already saved, (3) all chats from getUpdates.
+    # This restores a wiped client ID if they messaged the bot and the update is still available.
+    merged_chat_ids = merge_telegram_chat_ids(telegram_chat_id, settings.telegram_chat_id)
+    for cid in detected_ids:
+        merged_chat_ids = merge_telegram_chat_ids(merged_chat_ids, cid)
+
     update_kwargs = {
-        "chat_id": cid,
+        "chat_id": merged_chat_ids,
         "telegram_enabled": True,
     }
     pasted = telegram_bot_token.strip()
     if pasted:
         update_kwargs["bot_token"] = pasted
     update_notification_settings(user.id, **update_kwargs)
-    # Send verification push
-    test_telegram_connection(token, cid)
+
+    ok, detail = test_telegram_connection(token, merged_chat_ids)
+    sender_note = ", ".join(senders[:5]) if senders else "Telegram User"
+    toast = (
+        f"Recipients saved: {merged_chat_ids}. Detected from bot: {sender_note}. {detail}"
+        if ok
+        else f"Recipients saved: {merged_chat_ids}, but test push had issues: {detail}"
+    )
 
     return templates.TemplateResponse(
         request,
         "settings.html",
         _settings_ctx(
             request,
-            toast=f"Linked to Telegram user '{sender}' (Chat ID: {cid})! Test push delivered.",
-            toast_kind="ok",
+            toast=toast,
+            toast_kind="ok" if ok else "error",
+            error=None if ok else detail,
         ),
     )
