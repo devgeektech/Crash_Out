@@ -139,7 +139,7 @@
                 <div>
                     <h2>Publishing connections</h2>
                     <p class="muted settings-secure-note">
-                        Connect YouTube and TikTok here for Gate 4 live publish. Instagram and Shopify stay stubbed until those APIs are wired.
+                        Connect YouTube, TikTok, and Instagram here for Gate 4 live publish. Shopify stays stubbed until that API is wired.
                     </p>
                 </div>
             </header>
@@ -212,7 +212,9 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">Stub connect for Gate 4 status — live Meta OAuth comes later.</p>
+                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                        {% if ig.get('account_username') %}@{{ ig.account_username }} · Meta system-user token{% elif ig.get('client_configured') %}Meta Unified Login (SUAT) in .env — click Connect to verify.{% else %}Add INSTAGRAM_* credentials in .env first.{% endif %}
+                    </p>
                     <div class="settings-publish-actions">
                         {% if ig.get('connected') or ig.get('oauth_complete') %}
                         <button
@@ -220,10 +222,12 @@
                             type="button"
                             onclick="openPublishDisconnectModal('instagram', 'Instagram Reels')"
                         >Disconnect</button>
-                        {% else %}
+                        {% elif ig.get('client_configured') %}
                         <form method="post" action="/settings/publish/connect/instagram">
                             <button class="btn btn-sm btn-connect" type="submit">Connect</button>
                         </form>
+                        {% else %}
+                        <span class="muted" style="font-size: 0.78rem;">Add Instagram App ID / Secret / token / user id in .env first.</span>
                         {% endif %}
                     </div>
                 </div>

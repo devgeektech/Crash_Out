@@ -104,7 +104,17 @@ class PlatformCredentials(BaseModel):
     tiktok_refresh_token: str = os.getenv("TIKTOK_REFRESH_TOKEN", "")
     tiktok_open_id: str = os.getenv("TIKTOK_OPEN_ID", "")
 
-    # Gate 4 — Instagram / Shopify stub connection flags (live OAuth later)
+    # Gate 4 — Instagram Reels (Meta Unified Login / system-user token)
+    instagram_app_id: str = os.getenv("INSTAGRAM_APP_ID", "")
+    instagram_app_secret: str = os.getenv("INSTAGRAM_APP_SECRET", "")
+    instagram_access_token: str = os.getenv("INSTAGRAM_ACCESS_TOKEN", "")
+    instagram_user_id: str = os.getenv("INSTAGRAM_USER_ID", "")
+    instagram_account_username: str = os.getenv("INSTAGRAM_ACCOUNT_USERNAME", "")
+    instagram_system_user_id: str = os.getenv("INSTAGRAM_SYSTEM_USER_ID", "")
+    instagram_redirect_uri: str = os.getenv(
+        "INSTAGRAM_REDIRECT_URI", "https://admin.crashout.tv/oauth/instagram/callback"
+    )
+    # Stub flag until Settings Connect / live Graph publish is fully wired
     instagram_publish_connected: str = os.getenv("INSTAGRAM_PUBLISH_CONNECTED", "")
     shopify_publish_connected: str = os.getenv("SHOPIFY_PUBLISH_CONNECTED", "")
 

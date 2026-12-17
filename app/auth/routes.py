@@ -334,8 +334,8 @@ def _settings_publishing_redirect(*, toast: str, toast_kind: str = "info") -> Re
 
 @router.post("/settings/publish/connect/{platform}", response_class=HTMLResponse)
 def settings_publish_connect(request: Request, platform: str):
-    """Connect stub Instagram / Shopify (live OAuth later) from Settings."""
-    from app.publish.tokens import set_instagram_connected, set_shopify_connected
+    """Connect Instagram (verify Meta SUAT) or stub Shopify from Settings."""
+    from app.publish.tokens import connect_instagram_from_env, set_shopify_connected
 
     user = get_current_user(request)
     if not user:
@@ -348,16 +348,23 @@ def settings_publish_connect(request: Request, platform: str):
             "settings.html",
             _settings_ctx(
                 request,
-                error="Use Connect under YouTube/TikTok for live OAuth, or instagram/shopify for stub connect.",
+                error="Use Connect under YouTube/TikTok for OAuth, Instagram for Meta SUAT verify, or Shopify stub.",
                 settings_focus="publishing",
             ),
             status_code=400,
         )
     try:
         if key == "instagram":
-            set_instagram_connected(True)
+            profile = connect_instagram_from_env()
+            uname = str(profile.get("username") or "").strip()
+            toast = (
+                f"Instagram connected as @{uname}."
+                if uname
+                else "Instagram connected — Gate 4 can publish Reels."
+            )
         else:
             set_shopify_connected(True)
+            toast = f"{labels[key]} connected (stub) — Gate 4 will show Connected."
     except Exception as exc:
         return templates.TemplateResponse(
             request,
@@ -369,10 +376,7 @@ def settings_publish_connect(request: Request, platform: str):
             ),
             status_code=400,
         )
-    return _settings_publishing_redirect(
-        toast=f"{labels[key]} connected (stub) — Gate 4 will show Connected.",
-        toast_kind="ok",
-    )
+    return _settings_publishing_redirect(toast=toast, toast_kind="ok")
 
 
 @router.post("/settings/publish/disconnect/{platform}", response_class=HTMLResponse)

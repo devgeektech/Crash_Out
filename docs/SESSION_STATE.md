@@ -8,7 +8,30 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** `crashout-app` on `:8000` @ git `1fc868c` + local dockerize tree (not yet on origin/master)
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `9cf05a0` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-17 — Live: remove Docker, run on host
+
+- Stopped/disabled Docker + containerd; app no longer runs in `crashout-app`.
+- Installed host **PostgreSQL 18 + pgvector**; restored `crash_out` from `/tmp/crash_out.dump` (PG 16 dump → 18; 13 tables, 1 user, 222 pitches).
+- Recreated `/var/www/Crash_Out/venv` (Python 3.14), installed deps, set `DATABASE_URL` → `127.0.0.1:5432/crash_out`, cleared Temporal host (in-process worker).
+- Enabled `crashout.service` → uvicorn `app.main:app` on `0.0.0.0:8000`. Verified `/login` → 200, `/` → 303.
+- Disk ~75% used (~1.7G free on 6.7G root). Docker packages may still be installed but daemon is disabled; purge later if more space needed.
+
+### 2026-12-17 — Live code sync (master → container)
+
+- Host git was already `master` @ `9cf05a0` (= `origin/master`); container still had older baked-in `app/`.
+- Synced host `app/`, `migrations/`, `run.py`, `docker/app-entrypoint.sh` into `crashout-app` via `docker cp` (disk too tight for full image rebuild) and restarted.
+- Verified Telegram multi-recipient Settings UI + `parse_telegram_chat_ids` present in container; Temporal connected; `/` → 303.
+
+### 2026-12-17 — Live `.env` Gate 4 + Telegram sync
+
+- Patched host `/var/www/Crash_Out/.env` (backup `.env.bak.premerge.*`) and recreated `crashout-app` with `--env-file`.
+- Synced Telegram fallback (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`) from local (already matched live).
+- Set `YOUTUBE_PUBLISH_PRIVACY=public`.
+- Set production OAuth redirects: `https://admin.crashout.tv/oauth/youtube/callback` and `…/oauth/tiktok/callback`.
+- Added missing Gate 4 YouTube/TikTok client + token keys so redirects are usable on live.
+- Verified container env + app boot (Postgres schema OK, Temporal connected, `/` → 303).
 
 ### 2026-12-17 — Dockerize Crash Out app
 
@@ -37,6 +60,19 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 - Settings POSTs use PRG redirects (`?toast=`) so refresh no longer shows the browser “resubmit form” alert; toast query is cleaned after load. Vidu/OpenAI clear keys also use in-app confirm.
 - Settings copy no longer hardcodes `@CrashhOut_bot`; works with any BotFather bot.
 - Note: server `.env` `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` still act as fallback (and Agent 0 pitch dispatch); clear/update those on the host if the old bot must stop everywhere. Needs deploy to affect `admin.crashout.tv`.
+
+### 2026-12-17 — Instagram live publish + dashboard insights
+
+- Live Reels publish: `app/publish/instagram.py` (S3 HTTPS `video_url` → container → poll → `media_publish` on `graph.facebook.com`).
+- Gate 4 treats Instagram as live-required; Settings Connect verifies SUAT; Disconnect clears token + flag.
+- Dashboard Instagram Reels card uses live Graph insights when credentials exist (`instagram_insights.py`); YT/TT stay mock until wired.
+- Env: corrected `INSTAGRAM_USER_ID`, sectioned `.env` / `.env.local`, `.env.production.example`.
+
+### 2026-12-17 — Instagram Unified Login env + local/prod split
+
+- Validated Meta SUAT (`SYSTEM_USER`) for `@crashout.fans`: scopes include `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`.
+- Corrected `INSTAGRAM_USER_ID` typo (`…708…` → `17841470685707454` via `me/assigned_instagram_accounts`).
+- Reorganized `.env` / `.env.local` section-wise with `# DIFFERENT IN PRODUCTION` notes on redirect/DB/Temporal keys; added `.env.production.example` + Instagram keys in `.env.example` / `config.py`.
 
 ### 2026-12-16 — YouTube Shorts upload privacy
 
