@@ -8,7 +8,16 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `9cf05a0` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `dc335a2` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-17 — Instagram container poll fix
+
+- Local publish failed at poll with `Invalid parameter` because GET container used `fields=id,status_code,status,video_status`. Meta only allows `status_code` — updated `_poll_container` accordingly and richer Graph error messages.
+
+### 2026-12-17 — Live pull master (Instagram)
+
+- Fast-forward `/var/www/Crash_Out` `9cf05a0` → `dc335a2` (includes `ac95439` Instagram live publish + insights).
+- Synced `INSTAGRAM_*` SUAT keys into host `.env` (redirect `https://admin.crashout.tv/oauth/instagram/callback`); restarted `crashout.service`.
 
 ### 2026-12-17 — Live: remove Docker, run on host
 
