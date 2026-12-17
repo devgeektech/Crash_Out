@@ -10,6 +10,17 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** last recorded pull on `54.166.201.137` → `6c82fc8` (Usage `limit>31` follow-up pending)
 
+### 2026-12-17 — Telegram bot swap via Settings
+
+- Validated Settings Telegram connect: saving a new Bot Token overwrites `telegram_bot_token_enc` (old bot no longer used for that user’s push alerts).
+- Fixed Auto-Detect Chat ID so a pasted token is persisted with the detected chat ID (previously only chat ID was saved, leaving the old bot active).
+- Settings copy no longer hardcodes `@CrashhOut_bot`; works with any BotFather bot.
+- Note: server `.env` `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` still act as fallback (and Agent 0 pitch dispatch); clear/update those on the host if the old bot must stop everywhere.
+
+### 2026-12-16 — YouTube Shorts upload privacy
+
+- Gate 4 YouTube uploads defaulted to `privacyStatus=private`; now default **`public`** via `_youtube_privacy_status` + `YOUTUBE_PUBLISH_PRIVACY=public` (`.env` / `.env.example`). Override with `private` or `unlisted` if needed. Already-uploaded private videos stay private until changed in YouTube Studio.
+
 ### 2026-12-14 — Publishing status tabs + Settings connect
 
 - Gate 4 shows four status tabs (YouTube / TikTok / Instagram / Shopify) with Connected (green) / Disconnected (red) only.

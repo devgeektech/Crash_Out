@@ -126,6 +126,20 @@ def refresh_youtube_access_token(refresh_token: Optional[str] = None) -> str:
     return access
 
 
+def _youtube_privacy_status(meta: Dict[str, Any]) -> str:
+    """Resolve upload visibility: public | unlisted | private (default public)."""
+    raw = (
+        str(meta.get("privacy_status") or "").strip()
+        or (os.getenv("YOUTUBE_PUBLISH_PRIVACY") or "").strip()
+        or "public"
+    )
+    value = raw.lower()
+    if value not in {"public", "unlisted", "private"}:
+        logger.warning("Invalid YOUTUBE privacy %r — using public", raw)
+        return "public"
+    return value
+
+
 def _build_snippet(meta: Dict[str, Any], episode_title: str) -> Dict[str, Any]:
     raw_title = str(meta.get("title") or "").strip()
     title = pitch_name_only(raw_title) or pitch_name_only(episode_title) or "Crash Out"
@@ -143,7 +157,9 @@ def _build_snippet(meta: Dict[str, Any], episode_title: str) -> Dict[str, Any]:
             "categoryId": str(meta.get("category_id") or "23"),
         },
         "status": {
-            "privacyStatus": str(meta.get("privacy_status") or os.getenv("YOUTUBE_PUBLISH_PRIVACY", "private")),
+            # Default public so Gate 4 channel uploads are viewable; override via
+            # meta.privacy_status or YOUTUBE_PUBLISH_PRIVACY=private|unlisted|public.
+            "privacyStatus": _youtube_privacy_status(meta),
             "selfDeclaredMadeForKids": False,
         },
     }

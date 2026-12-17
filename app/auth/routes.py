@@ -639,18 +639,23 @@ def settings_notifications_detect_chat_id(
             "settings.html",
             _settings_ctx(
                 request,
-                error=err or "No incoming messages found from Telegram yet. Open t.me/CrashhOut_bot and send a message first.",
-                toast=f"No messages yet: Open @CrashhOut_bot, press Start, then click Detect again.",
+                error=err
+                or "No incoming messages found from Telegram yet. Open your bot chat, tap Start, then try Detect again.",
+                toast="No messages yet: open your bot, press Start, then click Detect again.",
                 toast_kind="info",
             ),
         )
 
-    # Save the detected chat ID
-    update_notification_settings(
-        user.id,
-        chat_id=cid,
-        telegram_enabled=True,
-    )
+    # Persist token (when pasted) + detected chat ID so a new bot fully replaces the previous one.
+    # Auto-Detect previously saved only chat_id, which left the old encrypted token active.
+    update_kwargs = {
+        "chat_id": cid,
+        "telegram_enabled": True,
+    }
+    pasted = telegram_bot_token.strip()
+    if pasted:
+        update_kwargs["bot_token"] = pasted
+    update_notification_settings(user.id, **update_kwargs)
     # Send verification push
     test_telegram_connection(token, cid)
 
