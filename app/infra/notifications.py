@@ -149,7 +149,7 @@ def detect_telegram_chat_id(bot_token: str) -> Tuple[Optional[str], Optional[str
 
             results = data.get("result") or []
             if not results:
-                return None, None, "No messages found yet. Please open t.me/CrashhOut_bot on your phone/desktop and tap 'Start' or send any message."
+                return None, None, "No messages found yet. Open your bot chat on Telegram, tap Start or send any message, then try again."
 
             # Find the most recent message with a valid chat object
             for update in reversed(results):

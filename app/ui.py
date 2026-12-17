@@ -585,16 +585,28 @@ def _build_scene_cards(ep: Episode) -> list[Dict[str, Any]]:
 
 
 def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
+    """Resolve THIS episode's merged master only — never a sibling/title-collision file."""
     from app.media.merger import media_file_looks_valid
+    from app.paths import media_belongs_to_episode
+
+    folder = _episode_folder(ep)
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
 
     candidates = []
     if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
-        candidates.append(abspath_from_public(str(ep.merged_video_url)))
+        if _owns(ep.merged_video_url):
+            candidates.append(abspath_from_public(str(ep.merged_video_url)))
     if ep.video_url and str(ep.video_url).startswith("/outputs/"):
-        candidates.append(abspath_from_public(str(ep.video_url)))
+        if _owns(ep.video_url):
+            candidates.append(abspath_from_public(str(ep.video_url)))
     candidates.extend(
         merged_file_candidates(
-            ep.id, folder_name=_episode_folder(ep), title=ep.title
+            ep.id, folder_name=folder, title=ep.title
         )
     )
 
@@ -604,6 +616,9 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
             continue
         seen.add(path)
         if not os.path.exists(path):
+            continue
+        # Reject title-only / sibling folders that share a sanitized title.
+        if not _owns(path):
             continue
         if not media_file_looks_valid(path):
             # Truncated merge left a non-playable MP4 — ignore so UI stays "Pending"
@@ -616,7 +631,7 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
         }
 
     for url in (ep.merged_video_url, ep.video_url):
-        if url and str(url).startswith("http"):
+        if url and str(url).startswith("http") and _owns(url):
             return {"has_video": True, "playable_url": url, "merged": bool(ep.scenes_merged)}
 
     return {"has_video": False, "playable_url": None, "merged": False}
@@ -684,8 +699,59 @@ STAGE_MARKS = {
     5: "A5",
 }
 
-# Gates not ready yet — shown in stepper but not clickable
-DISABLED_STAGES = {4, 5}
+# Gates not ready yet — shown in stepper but not clickable (A5 seeding still stubbed)
+DISABLED_STAGES = {5}
+
+PUBLISH_APPROVAL_KEYS = ("youtube_shorts", "tiktok", "instagram_reels", "shopify")
+SOCIAL_PUBLISH_KEYS = ("youtube_shorts", "tiktok", "instagram_reels")
+PUBLISH_CHANNEL_LABELS = {
+    "youtube_shorts": "YouTube Shorts",
+    "tiktok": "TikTok",
+    "instagram_reels": "Instagram Reels",
+    "shopify": "Shopify listing",
+}
+
+
+def _default_publish_approvals() -> Dict[str, bool]:
+    return {key: False for key in PUBLISH_APPROVAL_KEYS}
+
+
+def _ensure_publish_approvals(ep: Episode) -> Dict[str, bool]:
+    current = dict(getattr(ep, "publish_approvals", None) or {})
+    changed = False
+    for key in PUBLISH_APPROVAL_KEYS:
+        if key not in current:
+            current[key] = False
+            changed = True
+    if changed or ep.publish_approvals != current:
+        ep.publish_approvals = current
+    return current
+
+
+def _ensure_publish_results(ep: Episode) -> Dict[str, Any]:
+    current = dict(getattr(ep, "publish_results", None) or {})
+    if ep.publish_results != current:
+        ep.publish_results = current
+    return current
+
+
+def _channel_is_published(ep: Episode, channel: str) -> bool:
+    result = (_ensure_publish_results(ep).get(channel) or {})
+    return str(result.get("status") or "").lower() == "published"
+
+
+def _all_publish_channels_approved(ep: Episode) -> bool:
+    approvals = _ensure_publish_approvals(ep)
+    return all(bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS)
+
+
+def _all_publish_channels_published(ep: Episode) -> bool:
+    return all(_channel_is_published(ep, key) for key in PUBLISH_APPROVAL_KEYS)
+
+
+def _publish_tab_from_request(request: Request, override: Optional[str] = None) -> str:
+    raw = str(override or request.query_params.get("publish_tab") or "social").strip().lower()
+    return "shopify" if raw == "shopify" else "social"
 
 FAMILY = [
     {"id": "gary", "name": "Gary", "age": 44, "role": "Father"},
@@ -1003,38 +1069,64 @@ def _related_episodes_for_item(item: Dict[str, Any]) -> list[Episode]:
 
 
 def _episode_has_local_renders(ep: Episode) -> bool:
-    folder = getattr(ep, "output_folder", None)
+    from app.paths import media_belongs_to_episode
+
+    folder = getattr(ep, "output_folder", None) or _episode_folder(ep)
     title = getattr(ep, "title", None)
-    if find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title)):
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
+    merged = find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title))
+    if merged and _owns(merged):
         return True
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
-        if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
+        path = find_existing(
+            scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
+        )
+        if path and _owns(path):
             return True
     if ep.merged_video_url or ep.scenes_merged or (ep.scene_videos or []):
         for sv in ep.scene_videos or []:
             path = (sv or {}).get("local_path") or ""
-            if path and os.path.exists(path):
+            if path and os.path.exists(path) and _owns(path):
                 return True
         if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
             path = abspath_from_public(str(ep.merged_video_url))
-            if os.path.exists(path):
+            if os.path.exists(path) and _owns(path):
                 return True
     return False
 
 
 def _episode_render_score(ep: Episode) -> float:
+    from app.paths import media_belongs_to_episode
+
     score = 0.0
-    folder = getattr(ep, "output_folder", None)
+    folder = getattr(ep, "output_folder", None) or _episode_folder(ep)
     title = getattr(ep, "title", None)
-    if find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title)):
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
+    merged = find_existing(merged_file_candidates(ep.id, folder_name=folder, title=title))
+    if merged and _owns(merged):
         score += 200
-    if ep.scenes_merged or ep.merged_video_url:
+    if (ep.scenes_merged or ep.merged_video_url) and _owns(ep.merged_video_url or ep.video_url):
         score += 100
     score += len(ep.scene_videos or []) * 10
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
-        if find_existing(scene_file_candidates(ep.id, sid, folder_name=folder, title=title)):
+        path = find_existing(
+            scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
+        )
+        if path and _owns(path):
             score += 15
     # Prefer mid-pipeline progress (script approved) over a fresh Gate 1 shell.
     if ep.script:
@@ -1052,6 +1144,8 @@ def _pick_best_related_episode(related: list[Episode]) -> Optional[Episode]:
 
 def _attach_local_renders(ep: Episode) -> bool:
     """If scene/master files exist for this episode id, reflect them on the episode."""
+    from app.paths import media_belongs_to_episode
+
     changed = False
     scene_videos = list(ep.scene_videos or [])
     by_id = {}
@@ -1062,16 +1156,27 @@ def _attach_local_renders(ep: Episode) -> bool:
             continue
 
     folder = getattr(ep, "output_folder", None) or ensure_episode_output_folder(ep)
+    eid = str(getattr(ep, "id", "") or "")
+
+    def _owns(path_or_url: Optional[str]) -> bool:
+        return media_belongs_to_episode(
+            path_or_url, episode_id=eid, folder_name=folder
+        )
+
     from app.config import config as _cfg
     for sid in range(1, int(_cfg.total_scenes) + 1):
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=ep.title)
         )
+        if path and not _owns(path):
+            path = None
         if not path:
             # Caption burn can leave only *.pre_captions.bak if replace failed mid-flight.
             for cand in scene_file_candidates(
                 ep.id, sid, folder_name=folder, title=ep.title
             ):
+                if not _owns(cand):
+                    continue
                 bak = f"{cand}.pre_captions.bak"
                 if os.path.isfile(bak) and os.path.getsize(bak) > 1000:
                     try:
@@ -1089,7 +1194,7 @@ def _attach_local_renders(ep: Episode) -> bool:
                             break
                         except OSError:
                             continue
-        if not path:
+        if not path or not _owns(path):
             continue
         rel = relpath_from_outputs(path)
         existing = by_id.get(sid) or {"scene_id": sid}
@@ -1114,6 +1219,8 @@ def _attach_local_renders(ep: Episode) -> bool:
     merged = find_existing(
         merged_file_candidates(ep.id, folder_name=folder, title=ep.title)
     )
+    if merged and not _owns(merged):
+        merged = None
     if merged:
         url = public_url(relpath_from_outputs(merged))
         if ep.merged_video_url != url or not ep.scenes_merged:
@@ -1124,9 +1231,7 @@ def _attach_local_renders(ep: Episode) -> bool:
     else:
         # Don't keep a sibling/foreign master URL that blocks auto-merge.
         foreign = ep.merged_video_url or ""
-        owns = bool(folder and folder in str(foreign).replace("%20", " ")) or (
-            ep.id and ep.id in str(foreign)
-        )
+        owns = _owns(foreign) if foreign else False
         if ep.scenes_merged or (foreign and not owns):
             ep.scenes_merged = False
             if foreign and not owns:
@@ -1138,11 +1243,18 @@ def _attach_local_renders(ep: Episode) -> bool:
 
 
 def _hydrate_renders_from_siblings(ep: Episode) -> bool:
-    """Copy playable scene/master refs from a sibling episode that already rendered."""
+    """
+    Optionally copy script/merch from a related episode — never scene/master media.
+
+    Cross-episode media copy made Animation show another episode's Full episode
+    while this episode's clips were still rendering.
+    """
     if int(getattr(ep, "current_gateway", 1) or 1) < 3:
         return False
     _attach_local_renders(ep)
-    if _episode_has_local_renders(ep) and (ep.scene_videos or ep.merged_video_url):
+
+    # Never import another episode's MP4s / merge URLs onto this one.
+    if ep.script:
         return False
 
     siblings = [
@@ -1155,22 +1267,15 @@ def _hydrate_renders_from_siblings(ep: Episode) -> bool:
         )
     ]
     donor = _pick_best_related_episode(siblings)
-    if not donor or _episode_render_score(donor) < 10:
+    if not donor or not donor.script:
         return False
 
-    _attach_local_renders(donor)
-    if not (donor.scene_videos or donor.merged_video_url):
-        return False
-
-    ep.scene_videos = list(donor.scene_videos or [])
-    ep.merged_video_url = donor.merged_video_url
-    ep.video_url = donor.video_url or donor.merged_video_url
-    ep.scenes_merged = bool(donor.scenes_merged or donor.merged_video_url)
     # Only copy script if the episode is already at Gateway 2 or beyond
-    if donor.script and not ep.script and int(getattr(ep, "current_gateway", 1) or 1) >= 2:
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 2:
         ep.script = donor.script
         ep.merch_punchline = donor.merch_punchline or ep.merch_punchline
-    return True
+        return True
+    return False
 
 
 def _video_ready_for_review(ep: Episode) -> bool:
@@ -1460,10 +1565,11 @@ def _show_new_pitch_for_selection(
 ) -> bool:
     """
     Research detail buttons:
-      - Create Pitch → first pitch for a topic (no cache yet)
-      - View Pitch only → pitch exists but none approved yet
+      - Create Pitch → only before any episode/pitch exists for this topic
+        (fresh board after scheduler / Mockup)
+      - View Pitch only → pitch created, not yet Gate-1 approved
       - New Pitch + View Pitch → ≥1 approved pitch for this topic
-        (stays visible even if a newer unapproved New Pitch draft exists)
+        (includes script pending/done; stays even if a newer draft exists)
     """
     if _pitch_btn_mode_for_selection(selected_ids, user_id=user_id) != "view":
         return False
@@ -1599,17 +1705,39 @@ def _history_cards_28d(cards: list) -> list:
 
 
 def _pitch_btn_mode_for_selection(selected_ids: list, user_id: Optional[int] = None) -> str:
-    """Create / view / disabled, clearing orphan pitch caches when the episode was deleted."""
-    from app.trends.research_ui import clear_pitch_for_signal, pitch_mode_for_selection
+    """
+    Create / view / disabled for the Trend Research detail CTA.
 
-    mode = pitch_mode_for_selection(selected_ids, user_id=user_id)
-    if mode != "view":
-        return mode
-    sid = str((selected_ids or [None])[0] or "").strip()
-    if sid and not _episode_for_pitch_signal(sid, user_id=user_id):
+    Create Pitch is only for topics with no Studio episode yet (post-Mockup /
+    scheduler virgin topic). Once Create Pitch (or Approve) has produced an
+    episode for the signal — including after script generation — always use
+    View Pitch. Hydrate the in-memory pitch cache from the episode so reloads
+    do not flip the button back to Create Pitch.
+    """
+    from app.trends.research_ui import (
+        clear_pitch_for_signal,
+        get_pitch_for_signal,
+        set_pitch_for_signal,
+    )
+
+    selected = [str(s).strip() for s in (selected_ids or []) if str(s).strip()]
+    if not selected:
+        return "disabled"
+    sid = selected[0]
+    ep = _episode_for_pitch_signal(sid, user_id=user_id)
+    cached = get_pitch_for_signal(sid, user_id=user_id)
+
+    if ep:
+        if not cached:
+            pitch = _pitch_from_episode(ep)
+            if pitch:
+                set_pitch_for_signal(sid, pitch, user_id=user_id)
+        return "view"
+
+    # No episode for this topic — Create Pitch only if there is also no orphan cache.
+    if cached:
         clear_pitch_for_signal(sid, user_id=user_id)
-        return "create"
-    return "view"
+    return "create"
 
 
 def _research_reset_requested(request: Request) -> bool:
@@ -1847,7 +1975,22 @@ def build_context(
         "active_script_scene": None,
         "active_script_lines": [],
         "active_script_clip_ready": False,
+        "publish_approvals": _ensure_publish_approvals(ep),
+        "publish_results": _ensure_publish_results(ep),
+        "publish_all_approved": _all_publish_channels_approved(ep),
+        "publish_all_published": _all_publish_channels_published(ep),
+        "publish_package_ready": bool(ep.social_posts) or bool(ep.merch_listing),
+        "publish_credentials": {},
+        "publish_mode": "auto",
     }
+    try:
+        from app.publish.credentials import publishing_credentials_status
+        from app.publish.service import publish_mode as _publish_mode
+
+        ctx["publish_credentials"] = publishing_credentials_status()
+        ctx["publish_mode"] = _publish_mode()
+    except Exception:
+        pass
     ctx.update(_script_scene_bundle(ep, script_scene))
     cards = ctx.get("scene_cards") or []
     ctx["all_clips_ready"] = bool(cards) and all(
@@ -1868,20 +2011,40 @@ def build_context(
         )
     except Exception:
         pass
+    any_clip_loading = any(bool(c.get("is_loading")) for c in cards)
+    has_active_jobs = bool(ctx.get("has_active_render_jobs"))
+    # While THIS episode's clips are still rendering, never surface a stale/sibling
+    # master MP4 in the Full episode panel — wait until all 5 clips finish + merge.
+    if any_clip_loading or has_active_jobs or not ctx.get("all_clips_ready"):
+        ctx["master_video"] = {"has_video": False, "playable_url": None, "merged": False}
     master = ctx.get("master_video") or {}
     master_ready = bool(master.get("has_video") and master.get("playable_url"))
-    any_clip_loading = any(bool(c.get("is_loading")) for c in cards)
     ctx["awaiting_master"] = bool(
         (not master_ready)
         and (
             any_clip_loading
-            or ctx.get("has_active_render_jobs")
+            or has_active_jobs
             or ctx.get("all_clips_ready")
         )
     )
     # Allow partials (e.g. single scene card) to inject extra template vars.
     if extra:
         ctx.update(extra)
+    ctx["publish_tab"] = _publish_tab_from_request(request, ctx.get("publish_tab"))
+    ctx["publish_approvals"] = _ensure_publish_approvals(ep)
+    ctx["publish_results"] = _ensure_publish_results(ep)
+    ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
+    ctx["publish_all_published"] = _all_publish_channels_published(ep)
+    ctx["publish_package_ready"] = bool(ep.social_posts) or bool(ep.merch_listing)
+    try:
+        from app.publish.credentials import publishing_credentials_status
+        from app.publish.service import publish_mode
+
+        ctx["publish_credentials"] = publishing_credentials_status()
+        ctx["publish_mode"] = publish_mode()
+    except Exception:
+        ctx["publish_credentials"] = {}
+        ctx["publish_mode"] = "auto"
     return ctx
 
 
@@ -3687,6 +3850,11 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
                 "queued": bool(job.get("queued")),
                 "episode_id": job.get("episode_id") or ep.id,
                 "message": msg,
+                # After Approve Pitch this topic permanently leaves Create Pitch.
+                "signal_id": sid,
+                "pitch_btn_mode": "view",
+                "show_new_pitch": True,
+                "pitch_episode_id": ep.id,
             }
         }
     )
@@ -4137,6 +4305,7 @@ def ui_stage(
     char: str = "gary",
     scene: Optional[int] = None,
     focus: Optional[str] = None,
+    publish_tab: Optional[str] = None,
 ):
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -4153,6 +4322,7 @@ def ui_stage(
         focus_clean = None
     else:
         focus_clean = "vidu"
+    tab = _publish_tab_from_request(request, publish_tab)
     _remember_studio_ui(ep, stage_num, scene if stage_num == 2 else None)
     return render(
         request,
@@ -4161,6 +4331,7 @@ def ui_stage(
         char_id=char,
         script_scene=scene,
         script_focus=focus_clean,
+        publish_tab=tab,
     )
 
 
@@ -4795,6 +4966,7 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
 def ui_approve_gateway_2(request: Request):
     """Approve script and enqueue missing scene renders (skip clips already on disk)."""
     from app.engines.factory import engine_display_name, video_engine_mode
+    from app.studio.generation import invalidate_merged_master, sanitize_foreign_scene_media
     from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
@@ -4812,6 +4984,11 @@ def ui_approve_gateway_2(request: Request):
         ep.selected_engine = mode
         ep.native_audio_enabled = True
         ep.video_engine_used = engine_display_name()
+        # Drop sibling/title-collision masters so Full episode stays Pending until
+        # THIS episode's 5 clips finish and FFmpeg stitches them.
+        scrub = sanitize_foreign_scene_media(ep)
+        if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
+            invalidate_merged_master(ep, reason="Generate Video · clear foreign/stale master")
         state_manager.save()
 
         scenes = ep.script.get("scenes") or []
@@ -4908,8 +5085,14 @@ def ui_video_master_panel(request: Request):
         "partials/master_video_panel.html",
         viewing_stage=3,
     )
-    master = _resolve_master_video(ep)
-    if master.get("has_video") and master.get("playable_url"):
+    # Toast only when THIS episode's clips are all done and its own master exists.
+    ctx_cards = _build_scene_cards(ep)
+    clips_ready = bool(ctx_cards) and all(
+        bool(c.get("has_video")) and not c.get("is_loading") and not c.get("is_failed")
+        for c in ctx_cards
+    )
+    master = _resolve_master_video(ep) if clips_ready else {}
+    if clips_ready and master.get("has_video") and master.get("playable_url"):
         # One-shot toast when the panel flips to Ready (client may ignore duplicates).
         response.headers["HX-Trigger"] = json.dumps(
             {
@@ -4945,6 +5128,7 @@ def ui_video_render_status(request: Request):
 @router.post("/ui/video/generate-all", response_class=HTMLResponse)
 def ui_generate_all_scenes(request: Request):
     from app.engines.factory import engine_display_name
+    from app.studio.generation import invalidate_merged_master, sanitize_foreign_scene_media
     from app.studio.worker import enqueue_missing_scene_clips
 
     user = get_current_user(request)
@@ -4958,6 +5142,9 @@ def ui_generate_all_scenes(request: Request):
             viewing_stage=3,
             error="No script scenes to render.",
         )
+    scrub = sanitize_foreign_scene_media(ep)
+    if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
+        invalidate_merged_master(ep, reason="Generate all · clear foreign/stale master")
     orchestrator.log(
         ep.id,
         f"Generate all · via {engine_display_name()} "
@@ -5168,6 +5355,8 @@ def ui_approve_gateway_3(request: Request):
         ep.social_posts = deploy_result.get("social", {})
         ep.merch_listing = deploy_result.get("merch", {})
         ep.merch_mockup_url = deploy_result.get("mockup_url")
+        ep.publish_approvals = _default_publish_approvals()
+        ep.publish_results = {}
         # Stay in Studio — published library is Gate 5 only.
         set_production_status(ep, "review")
         ep.studio_ui_stage = 4
@@ -5185,8 +5374,221 @@ def ui_approve_gateway_3(request: Request):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=4,
+        publish_tab="social",
         toast="Video approved · Publishing unlocked",
         toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/approve/{channel}", response_class=HTMLResponse)
+def ui_approve_publish_channel(request: Request, channel: str):
+    """Mark one social platform or Shopify listing as approved for Gate 4."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    key = str(channel or "").strip().lower()
+    if key not in PUBLISH_APPROVAL_KEYS:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            publish_tab=_publish_tab_from_request(request),
+            error="Unknown publish channel.",
+        )
+    if not (ep.social_posts or ep.merch_listing):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            publish_tab="shopify" if key == "shopify" else "social",
+            error="Publish package is not ready yet. Approve the master video first.",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    approvals[key] = True
+    ep.publish_approvals = approvals
+    orchestrator.log(ep.id, f"Gate 4 channel approved: {PUBLISH_CHANNEL_LABELS.get(key, key)}")
+    state_manager.save()
+    tab = "shopify" if key == "shopify" else "social"
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        publish_tab=tab,
+        toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} approved",
+        toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/run/{channel}", response_class=HTMLResponse)
+def ui_publish_single_channel(request: Request, channel: str):
+    """Publish one approved Gate 4 channel (YouTube/TikTok live; IG/Shopify stub)."""
+    from app.publish.service import publish_channel, publish_mode
+
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    key = str(channel or "").strip().lower()
+    if key not in PUBLISH_APPROVAL_KEYS:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Unknown publish channel.",
+        )
+    if not (ep.social_posts or ep.merch_listing):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Publish package is not ready yet.",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    if not approvals.get(key):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"Approve {PUBLISH_CHANNEL_LABELS.get(key, key)} before publishing.",
+        )
+    if _channel_is_published(ep, key):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} already published",
+            toast_kind="info",
+        )
+
+    label = PUBLISH_CHANNEL_LABELS.get(key, key)
+    try:
+        result = publish_channel(ep, key)
+    except Exception as exc:
+        logger.exception("Publish %s failed", key)
+        results = _ensure_publish_results(ep)
+        results[key] = {
+            "status": "failed",
+            "mode": publish_mode(),
+            "message": str(exc),
+            "published_at": None,
+        }
+        ep.publish_results = results
+        state_manager.save()
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"{label} publish failed: {exc}",
+        )
+
+    results = _ensure_publish_results(ep)
+    results[key] = result
+    ep.publish_results = results
+    mode = str(result.get("mode") or publish_mode())
+    orchestrator.log(ep.id, f"Gate 4 channel published ({mode}): {label}")
+    state_manager.save()
+    toast = str(result.get("message") or f"{label} published")
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast=toast,
+        toast_kind="ok" if result.get("status") == "published" else "error",
+    )
+
+
+@router.post("/ui/publish/approve-social-all", response_class=HTMLResponse)
+def ui_approve_all_social_channels(request: Request):
+    """Approve YouTube Shorts, TikTok, and Instagram Reels together."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    if not (ep.social_posts or ep.merch_listing):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Publish package is not ready yet. Approve the master video first.",
+        )
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast="Publish already authorized",
+            toast_kind="info",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    for key in SOCIAL_PUBLISH_KEYS:
+        approvals[key] = True
+    ep.publish_approvals = approvals
+    orchestrator.log(ep.id, "Gate 4 social channels approved (YouTube, TikTok, Instagram)")
+    state_manager.save()
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="YouTube, TikTok & Instagram approved",
+        toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/reset", response_class=HTMLResponse)
+def ui_reset_publish_ui(request: Request):
+    """TEMP: reset Gate 4 approvals so Publishing UI can be re-tested on one screen."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    ep.publish_approvals = _default_publish_approvals()
+    ep.publish_results = {}
+    # Roll Gate 4 authorize back if already signed off (keep package + seeding drafts).
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        ep.current_gateway = 4
+        ep.status = "WAITING_GATEWAY_4"
+    ep.studio_ui_stage = 4
+    orchestrator.log(ep.id, "TEMP: Gate 4 publish UI reset for validation")
+    state_manager.save()
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="Publish UI reset",
+        toast_kind="info",
+    )
+
+
+@router.post("/ui/publish/disconnect/{platform}", response_class=HTMLResponse)
+def ui_publish_disconnect(request: Request, platform: str):
+    """Clear YouTube / TikTok OAuth tokens so Gate 4 can Connect again with fresh scopes."""
+    from app.publish.tokens import clear_tiktok_tokens, clear_youtube_tokens
+
+    key = str(platform or "").strip().lower()
+    labels = {"youtube": "YouTube", "tiktok": "TikTok"}
+    if key not in labels:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Unknown platform. Use youtube or tiktok.",
+        )
+    try:
+        if key == "youtube":
+            clear_youtube_tokens()
+        else:
+            clear_tiktok_tokens()
+    except Exception as exc:
+        logger.exception("Disconnect %s failed", key)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=f"{labels[key]} disconnect failed: {exc}",
+        )
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast=f"{labels[key]} disconnected — Connect again to authorize",
+        toast_kind="info",
     )
 
 
@@ -5196,6 +5598,22 @@ def ui_approve_gateway_4(request: Request):
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
+        if not (ep.social_posts or ep.merch_listing):
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=4,
+                publish_tab=_publish_tab_from_request(request),
+                error="Publish package missing. Approve the master video first.",
+            )
+        if not _all_publish_channels_published(ep):
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=4,
+                publish_tab=_publish_tab_from_request(request),
+                error="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) before final sign-off.",
+            )
         orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
         orchestrator.log(ep.id, "Agent 5 drafting community seeding responses...")
         seeding_campaign = seeder_agent.generate_seeding_campaign(
@@ -5205,19 +5623,23 @@ def ui_approve_gateway_4(request: Request):
         ep.seeding_drafts = seeding_campaign
         ep.status = "WAITING_GATEWAY_5"
         ep.current_gateway = 5
+        ep.studio_ui_stage = 4
         state_manager.save()
     except Exception as exc:
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=4,
+            publish_tab=_publish_tab_from_request(request),
             error=str(exc),
         )
+    # A5 remains disabled in the stepper — stay on Publishing with package authorized.
     return render(
         request,
         "partials/htmx_workspace.html",
-        viewing_stage=5,
-        toast="Publish package approved",
+        viewing_stage=4,
+        publish_tab=_publish_tab_from_request(request),
+        toast="Publish complete",
         toast_kind="ok",
     )
 

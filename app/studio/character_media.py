@@ -267,12 +267,96 @@ def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
     }
 
 
+def strip_height_chart_ruler_lines(rgb_im: Any) -> Any:
+    """
+    Rebuild the height chart on a perfectly solid backdrop (no ruler/grid lines).
+
+    Vidu copies even faint height-mark lines onto set walls. Flood-fill from the
+    border with a high threshold so near-bg ruler streaks become solid fill while
+    thick cast outlines stop the fill.
+    """
+    from PIL import Image, ImageDraw
+
+    rgb = rgb_im.convert("RGB")
+    w, h = rgb.size
+    px = rgb.load()
+
+    def _lum(c: Tuple[int, int, int]) -> float:
+        return (c[0] + c[1] + c[2]) / 3.0
+
+    # Sample the light field from the top band + side gutters.
+    samples: list[Tuple[int, int, int]] = []
+    top_band = max(4, h // 18)
+    gutter = max(4, w // 40)
+    for y in range(top_band):
+        for x in range(0, w, max(1, w // 64)):
+            samples.append(px[x, y])
+    for y in range(0, h, max(1, h // 48)):
+        for x in list(range(gutter)) + list(range(w - gutter, w)):
+            samples.append(px[x, y])
+    bright = [c for c in samples if _lum(c) >= 200 and max(c) - min(c) <= 40]
+    use = bright or samples
+    bg = tuple(sum(c[i] for c in use) // len(use) for i in range(3))
+
+    out = rgb.copy()
+    # Pillow floodfill no-ops when fill≈seed color — use a vivid sentinel first,
+    # then remap sentinel → solid bg so faint ruler streaks become uniform.
+    sentinel = (255, 0, 255)
+    seeds = [
+        (2, 2),
+        (w // 2, 2),
+        (w - 3, 2),
+        (2, h // 2),
+        (w - 3, h // 2),
+        (2, h - 3),
+        (w // 2, h - 3),
+        (w - 3, h - 3),
+    ]
+    # Mid gaps between the four standing figures (approx quarters).
+    for frac in (0.12, 0.35, 0.55, 0.78, 0.92):
+        seeds.append((max(2, min(w - 3, int(w * frac))), 8))
+        seeds.append((max(2, min(w - 3, int(w * frac))), max(2, h // 10)))
+
+    for seed in seeds:
+        try:
+            # thresh high enough to swallow faint gray ruler marks on the field.
+            ImageDraw.floodfill(out, seed, sentinel, thresh=36)
+        except Exception:
+            continue
+
+    out_px = out.load()
+    for y in range(h):
+        for x in range(w):
+            if out_px[x, y] == sentinel:
+                out_px[x, y] = bg
+
+    # Flatten residual soft floor shadow under feet (often read as a baseline).
+    floor_y0 = int(h * 0.90)
+    for y in range(floor_y0, h):
+        for x in range(w):
+            c = out_px[x, y]
+            if max(c) - min(c) <= 40 and _lum(c) >= _lum(bg) - 80:
+                out_px[x, y] = bg
+    return out
+
+
+def rebuild_height_ref_assets() -> Dict[str, Any]:
+    """Re-process the on-disk height chart (strip ruler lines → rewrite PNG + Vidu JPG)."""
+    from app.paths import HEIGHT_REF_SOURCE_PATH
+
+    src = HEIGHT_REF_SOURCE_PATH
+    if not os.path.isfile(src):
+        raise ValueError("No height-ref.png to rebuild.")
+    return save_height_ref_image(src)
+
+
 def save_height_ref_image(src_path: str) -> Dict[str, Any]:
     """
     Store cast height comparison chart under assets/.
 
     Writes master PNG to HEIGHT_REF_SOURCE_PATH and a lean JPEG sibling
-    (HEIGHT_REF_PATH) for Vidu POST body size.
+    (HEIGHT_REF_PATH) for Vidu POST body size. Horizontal ruler lines are
+    stripped so Vidu cannot bake them into set walls.
     """
     from PIL import Image
 
@@ -314,6 +398,10 @@ def save_height_ref_image(src_path: str) -> Dict[str, Any]:
             f"Height reference aspect {width}:{height} is outside Vidu's 1:5–5:1 range."
         )
 
+    # Drop ruler/grid lines before any write — source may still contain them.
+    rgb = strip_height_chart_ruler_lines(rgb)
+    width, height = rgb.size
+
     os.makedirs(ASSETS_DIR, exist_ok=True)
     rgb.save(HEIGHT_REF_SOURCE_PATH, format="PNG", optimize=True)
     if not os.path.isfile(HEIGHT_REF_SOURCE_PATH) or os.path.getsize(HEIGHT_REF_SOURCE_PATH) < 500:
@@ -334,7 +422,7 @@ def save_height_ref_image(src_path: str) -> Dict[str, Any]:
         "height": height,
         "aspect": round(aspect, 4),
         "message": (
-            f"Height chart saved ({width}×{height}). "
+            f"Height chart saved ({width}×{height}, ruler lines stripped). "
             "Attached as scale-only Vidu ref when ≥2 speakers share a clip."
         ),
         "url": f"/assets/height-ref.png?v={int(os.path.getmtime(HEIGHT_REF_SOURCE_PATH))}",
