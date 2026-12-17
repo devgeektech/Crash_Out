@@ -133,9 +133,11 @@ def _create_reel_container(*, video_url: str, caption: str) -> str:
     )
     data = resp.json() if resp.content else {}
     if resp.status_code >= 400 or data.get("error"):
-        err = data.get("error") if isinstance(data.get("error"), dict) else {}
         raise RuntimeError(
-            err.get("message") or f"Instagram container create failed ({resp.status_code}): {data}"
+            _graph_error_message(
+                data,
+                fallback=f"Instagram container create failed ({resp.status_code}): {data}",
+            )
         )
     creation_id = str(data.get("id") or "").strip()
     if not creation_id:
@@ -143,7 +145,20 @@ def _create_reel_container(*, video_url: str, caption: str) -> str:
     return creation_id
 
 
+def _graph_error_message(payload: Dict[str, Any], *, fallback: str) -> str:
+    err = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+    if not err:
+        return fallback
+    parts = [
+        str(err.get("error_user_msg") or err.get("message") or "").strip(),
+        f"subcode={err.get('error_subcode')}" if err.get("error_subcode") is not None else "",
+        f"code={err.get('code')}" if err.get("code") is not None else "",
+    ]
+    return " · ".join(p for p in parts if p) or fallback
+
+
 def _poll_container(creation_id: str) -> Dict[str, Any]:
+    """Poll IG container until FINISHED. Meta only documents fields=status_code."""
     token = _access_token()
     deadline = time.time() + CONTAINER_TIMEOUT_SEC
     last: Dict[str, Any] = {}
@@ -151,22 +166,23 @@ def _poll_container(creation_id: str) -> Dict[str, Any]:
         resp = requests.get(
             f"{GRAPH_BASE}/{creation_id}",
             params={
-                "fields": "id,status_code,status,video_status",
+                # Invalid extra fields (status, video_status) return code 100 Invalid parameter.
+                "fields": "status_code",
                 "access_token": token,
             },
             timeout=45,
         )
         last = resp.json() if resp.content else {}
         if resp.status_code >= 400 or last.get("error"):
-            err = last.get("error") if isinstance(last.get("error"), dict) else {}
             raise RuntimeError(
-                err.get("message") or f"Instagram container poll failed: {last}"
+                _graph_error_message(last, fallback=f"Instagram container poll failed: {last}")
             )
         code = str(last.get("status_code") or "").upper()
         if code == "FINISHED":
             return last
         if code in {"ERROR", "EXPIRED"}:
-            raise RuntimeError(f"Instagram container failed: {last}")
+            raise RuntimeError(f"Instagram container failed ({code}): {last}")
+        # IN_PROGRESS / empty — keep waiting (Meta: large reels can take several minutes).
         time.sleep(CONTAINER_POLL_SEC)
     raise RuntimeError(f"Instagram container timed out: {last}")
 
@@ -181,9 +197,11 @@ def _publish_container(creation_id: str) -> Dict[str, Any]:
     )
     data = resp.json() if resp.content else {}
     if resp.status_code >= 400 or data.get("error"):
-        err = data.get("error") if isinstance(data.get("error"), dict) else {}
         raise RuntimeError(
-            err.get("message") or f"Instagram media_publish failed ({resp.status_code}): {data}"
+            _graph_error_message(
+                data,
+                fallback=f"Instagram media_publish failed ({resp.status_code}): {data}",
+            )
         )
     return data
 
