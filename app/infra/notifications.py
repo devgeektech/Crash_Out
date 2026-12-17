@@ -105,12 +105,31 @@ def send_telegram_message_sync(
 
 
 def parse_telegram_chat_ids(raw: str) -> List[str]:
-    """Split a Chat ID field into unique IDs (comma / whitespace / newline separated)."""
+    """Split a Chat ID field into unique IDs.
+
+    Accepts comma / semicolon / pipe / whitespace separators, including
+    full-width commas. Also splits bare numeric IDs separated only by spaces.
+    """
     if not raw:
         return []
+    import re
+
+    normalized = (
+        str(raw)
+        .replace("\n", ",")
+        .replace("\r", ",")
+        .replace(";", ",")
+        .replace("|", ",")
+        .replace("，", ",")  # full-width comma
+        .replace("、", ",")
+        .replace("٫", ",")
+    )
+    # Turn whitespace between two numeric IDs into commas: "111 222" → "111,222"
+    normalized = re.sub(r"(?<=\d)\s+(?=-?\d)", ",", normalized)
+
     parts: List[str] = []
-    for chunk in str(raw).replace("\n", ",").replace(";", ",").split(","):
-        cid = chunk.strip()
+    for chunk in normalized.split(","):
+        cid = chunk.strip().strip("'\"")
         if cid and cid not in parts:
             parts.append(cid)
     return parts
@@ -126,7 +145,11 @@ def merge_telegram_chat_ids(existing: str, new_chat_id: str) -> str:
 
 
 def test_telegram_connection(bot_token: str, chat_id: str) -> Tuple[bool, str]:
-    """Send an immediate test alert to every Chat ID listed in the field."""
+    """Send an immediate test alert to every Chat ID listed in the field.
+
+    Returns success only when EVERY listed recipient accepts the message.
+    Partial delivery is treated as failure so a bad second ID is visible in Settings.
+    """
     admin_url = get_admin_base_url()
     test_text = (
         "🤖 <b>Crash Out Studio — Telegram Push Test</b>\n\n"
@@ -161,9 +184,15 @@ def test_telegram_connection(bot_token: str, chat_id: str) -> Tuple[bool, str]:
 
     if ok_ids and not errors:
         n = len(ok_ids)
-        return True, f"Test push delivered to {n} recipient{'s' if n != 1 else ''}."
+        return True, f"Test push delivered to all {n} recipient{'s' if n != 1 else ''}: {', '.join(ok_ids)}"
     if ok_ids and errors:
-        return True, f"Delivered to {len(ok_ids)}; failed: {'; '.join(errors)}"
+        # Partial = failure. Common cause: 2nd user never pressed Start on this bot.
+        return (
+            False,
+            f"Only {len(ok_ids)}/{len(chat_ids)} delivered ({', '.join(ok_ids)}). "
+            f"Failed: {'; '.join(errors)}. "
+            f"Fix: that user must open THIS bot, tap Start, then retest.",
+        )
     return False, "; ".join(errors) or "Telegram delivery failed."
 
 

@@ -128,10 +128,6 @@
 
     let pendingConfirm = null;
 
-    window.closeDeleteConfirm = function() {
-        closeAppConfirm();
-    };
-
     function setConfirmChrome({ title, message, confirmLabel, kind }) {
         const dialog = document.getElementById("app-confirm-dialog");
         const titleEl = document.getElementById("app-confirm-title");
@@ -206,6 +202,12 @@
     function closeDeleteConfirm() {
         closeAppConfirm();
     }
+
+    // Public API for Settings and other pages (avoid native confirm/alert).
+    window.openAppConfirm = openAppConfirm;
+    window.closeAppConfirm = closeAppConfirm;
+    window.openDeleteConfirm = openDeleteConfirm;
+    window.closeDeleteConfirm = closeDeleteConfirm;
 
     function autosizeTitleField(el) {
         if (!el || !el.matches || !el.matches("textarea[data-autosize-title], textarea.merch-punchline-input")) {
