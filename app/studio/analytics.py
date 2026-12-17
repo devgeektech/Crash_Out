@@ -12,6 +12,7 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
     """
     Return channel-by-channel performance metrics and growth deltas.
     Timeframe options: '24h', '7d', '30d'.
+    Instagram Reels uses live Meta Graph insights when INSTAGRAM_* credentials are set.
     """
     timeframe = timeframe.lower() if timeframe in {"24h", "7d", "30d"} else "24h"
 
@@ -180,14 +181,39 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
         },
     ]
 
-    total_combined_views = sum(ch["total_views"] for ch in channels)
-    total_combined_followers = sum(ch["total_followers"] for ch in channels)
+    try:
+        from app.publish.instagram_insights import build_instagram_reels_channel
+
+        live_ig = build_instagram_reels_channel(timeframe)
+        if isinstance(live_ig, dict) and live_ig.get("id") == "instagram_reels":
+            channels = [
+                live_ig if ch.get("id") == "instagram_reels" else ch for ch in channels
+            ]
+    except Exception:
+        pass
+
+    total_combined_views = sum(int(ch.get("total_views") or 0) for ch in channels)
+    total_combined_followers = sum(int(ch.get("total_followers") or 0) for ch in channels)
+
+    if total_combined_views >= 1_000_000:
+        views_fmt = f"{total_combined_views / 1_000_000:.2f}M"
+    elif total_combined_views >= 1_000:
+        views_fmt = f"{total_combined_views / 1_000:.1f}K"
+    else:
+        views_fmt = f"{total_combined_views}"
+
+    if total_combined_followers >= 1_000_000:
+        followers_fmt = f"{total_combined_followers / 1_000_000:.2f}M"
+    elif total_combined_followers >= 1_000:
+        followers_fmt = f"{total_combined_followers / 1_000:.1f}K"
+    else:
+        followers_fmt = f"{total_combined_followers}"
 
     return {
         "channels": channels,
         "selected_timeframe": timeframe,
-        "total_combined_views_fmt": f"{total_combined_views / 1_000_000:.2f}M",
-        "total_combined_followers_fmt": f"{total_combined_followers / 1_000:.1f}K",
+        "total_combined_views_fmt": views_fmt,
+        "total_combined_followers_fmt": followers_fmt,
     }
 
 

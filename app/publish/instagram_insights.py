@@ -1,0 +1,166 @@
+"""Fetch Instagram account insights for the dashboard Reels card."""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+from app.config import config
+from app.publish.instagram import GRAPH_BASE, instagram_credentials_ready
+
+logger = logging.getLogger("app.publish.instagram_insights")
+
+
+def _fmt_count(n: int) -> str:
+    n = int(n or 0)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M".rstrip("0").rstrip(".")
+    if n >= 1_000:
+        val = n / 1_000
+        return f"{val:.1f}K" if val < 100 else f"{int(val)}K"
+    return f"{n:,}"
+
+
+def _fmt_delta(n: int) -> str:
+    sign = "+" if n >= 0 else ""
+    return f"{sign}{n:,}"
+
+
+def _token_and_uid() -> Tuple[str, str]:
+    token = (getattr(config, "instagram_access_token", None) or "").strip()
+    uid = (getattr(config, "instagram_user_id", None) or "").strip()
+    if not token or not uid:
+        raise RuntimeError("Instagram credentials missing for insights.")
+    return token, uid
+
+
+def _insight_total(items: List[Dict[str, Any]], name: str) -> int:
+    for item in items:
+        if str(item.get("name") or "") != name:
+            continue
+        total = item.get("total_value")
+        if isinstance(total, dict) and "value" in total:
+            try:
+                return int(total.get("value") or 0)
+            except (TypeError, ValueError):
+                return 0
+        values = item.get("values")
+        if isinstance(values, list) and values:
+            try:
+                return int((values[-1] or {}).get("value") or 0)
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def _fetch_day_totals(token: str, uid: str) -> Dict[str, int]:
+    resp = requests.get(
+        f"{GRAPH_BASE}/{uid}/insights",
+        params={
+            "metric": "views,reach,total_interactions,likes,comments,shares,saves",
+            "period": "day",
+            "metric_type": "total_value",
+            "access_token": token,
+        },
+        timeout=45,
+    )
+    data = resp.json() if resp.content else {}
+    if resp.status_code >= 400 or data.get("error"):
+        err = data.get("error") if isinstance(data.get("error"), dict) else {}
+        raise RuntimeError(err.get("message") or f"insights failed ({resp.status_code})")
+    items = data.get("data") if isinstance(data.get("data"), list) else []
+    return {
+        "views": _insight_total(items, "views"),
+        "reach": _insight_total(items, "reach"),
+        "total_interactions": _insight_total(items, "total_interactions"),
+        "likes": _insight_total(items, "likes"),
+        "comments": _insight_total(items, "comments"),
+        "shares": _insight_total(items, "shares"),
+        "saves": _insight_total(items, "saves"),
+    }
+
+
+def _fetch_profile(token: str, uid: str) -> Dict[str, Any]:
+    resp = requests.get(
+        f"{GRAPH_BASE}/{uid}",
+        params={
+            "fields": "id,username,name,followers_count,media_count",
+            "access_token": token,
+        },
+        timeout=45,
+    )
+    data = resp.json() if resp.content else {}
+    if resp.status_code >= 400 or data.get("error"):
+        err = data.get("error") if isinstance(data.get("error"), dict) else {}
+        raise RuntimeError(err.get("message") or f"profile failed ({resp.status_code})")
+    return data
+
+
+def _engagement_rate(interactions: int, views: int) -> str:
+    if views <= 0:
+        return "0%"
+    return f"{(interactions / views) * 100:.1f}%"
+
+
+def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, Any]]:
+    """
+    Live Instagram Reels card payload, or None if credentials unavailable / API error
+    (caller keeps mock fallback).
+    """
+    if not instagram_credentials_ready(require_token=True):
+        return None
+    try:
+        token, uid = _token_and_uid()
+        profile = _fetch_profile(token, uid)
+        day = _fetch_day_totals(token, uid)
+    except Exception as exc:
+        logger.warning("Instagram insights unavailable: %s", exc)
+        return None
+
+    username = str(profile.get("username") or config.instagram_account_username or "instagram").lstrip("@")
+    followers = int(profile.get("followers_count") or 0)
+    media_count = int(profile.get("media_count") or 0)
+    views = int(day.get("views") or 0)
+    saves = int(day.get("saves") or 0)
+    interactions = int(day.get("total_interactions") or 0)
+    eng = _engagement_rate(interactions, views)
+
+    # Day totals are the only reliable window for new Unified accounts without history.
+    # Map 7d/30d to the same live snapshot with a clear live flag (zeros until content grows).
+    metric_block = {
+        "views_delta_count": _fmt_delta(views),
+        "views_delta_pct": "—",
+        "views_up": views >= 0,
+        "followers_delta_count": _fmt_delta(0),
+        "followers_delta_pct": "—",
+        "followers_up": True,
+        "avg_duration": "—",
+        "engagement_rate": eng,
+        "secondary_metric_label": "Saves",
+        "secondary_metric_val": f"{saves:,}",
+    }
+
+    return {
+        "id": "instagram_reels",
+        "name": "Instagram Reels",
+        "sub_label": f"@{username} · live Meta insights",
+        "icon_type": "instagram",
+        "brand_color": "#db2777",
+        "brand_bg": "#fce7f3",
+        "brand_border": "#f472b6",
+        "channel_url": f"https://instagram.com/{username}",
+        "total_views": views,
+        "total_views_fmt": _fmt_count(views),
+        "total_followers": followers,
+        "total_followers_fmt": _fmt_count(followers),
+        "follower_label": "Followers",
+        "active_episodes": media_count,
+        "live": True,
+        "metrics": {
+            "24h": dict(metric_block),
+            "7d": dict(metric_block),
+            "30d": dict(metric_block),
+        },
+        "selected_hint": timeframe,
+    }

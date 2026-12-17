@@ -63,7 +63,7 @@ def _truthy_flag(value: str) -> bool:
 
 
 def set_instagram_connected(connected: bool = True) -> None:
-    """Stub Instagram connection flag until Meta OAuth is wired."""
+    """Mark Instagram connected after SUAT verify (Settings Connect)."""
     flag = "1" if connected else ""
     config.instagram_publish_connected = flag
     if connected:
@@ -73,7 +73,32 @@ def set_instagram_connected(connected: bool = True) -> None:
 
 
 def clear_instagram_connection() -> None:
-    set_instagram_connected(False)
+    """Disconnect Instagram for Gate 4 (keeps App ID/Secret/User ID; clears token + flag)."""
+    config.instagram_access_token = ""
+    config.instagram_publish_connected = ""
+    _clear_env_key("INSTAGRAM_ACCESS_TOKEN")
+    _clear_env_key("INSTAGRAM_PUBLISH_CONNECTED")
+
+
+def connect_instagram_from_env() -> dict:
+    """
+    Verify Meta SUAT in .env, persist username if returned, set connected flag.
+    Raises RuntimeError when credentials missing or Graph verify fails.
+    """
+    from app.publish.instagram import instagram_credentials_ready, verify_instagram_connection
+
+    if not instagram_credentials_ready(require_token=True):
+        raise RuntimeError(
+            "Add INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, INSTAGRAM_ACCESS_TOKEN, "
+            "and INSTAGRAM_USER_ID to .env first."
+        )
+    profile = verify_instagram_connection()
+    username = str(profile.get("username") or "").strip().lstrip("@")
+    if username:
+        config.instagram_account_username = username
+        set_key(ENV_PATH, "INSTAGRAM_ACCOUNT_USERNAME", username)
+    set_instagram_connected(True)
+    return profile
 
 
 def set_shopify_connected(connected: bool = True) -> None:
@@ -91,6 +116,11 @@ def clear_shopify_connection() -> None:
 
 
 def instagram_is_connected() -> bool:
+    """Connected when SUAT + user id are present (auto) or Settings flag is set."""
+    from app.publish.instagram import instagram_credentials_ready
+
+    if instagram_credentials_ready(require_token=True):
+        return True
     return _truthy_flag(getattr(config, "instagram_publish_connected", "") or "")
 
 

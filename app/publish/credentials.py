@@ -35,13 +35,20 @@ def tiktok_credentials_ready(*, require_access_token: bool = False) -> bool:
     return client_ok
 
 
+def instagram_credentials_ready(*, require_token: bool = True) -> bool:
+    """True when Meta Unified Login Instagram credentials are configured."""
+    from app.publish.instagram import instagram_credentials_ready as _ig_ready
+
+    return _ig_ready(require_token=require_token)
+
+
 def publishing_credentials_status() -> Dict[str, Any]:
     """Public status for Settings / Gate 4 (no secret values)."""
     from app.publish.tokens import instagram_is_connected, shopify_is_connected
 
     yt_connected = youtube_publish_credentials_ready(require_refresh_token=True)
     tt_connected = tiktok_credentials_ready(require_access_token=True)
-    # Instagram / Shopify: stub connect flags until live OAuth ships.
+    ig_client = instagram_credentials_ready(require_token=False)
     ig_connected = instagram_is_connected()
     shop_connected = shopify_is_connected()
     return {
@@ -62,9 +69,11 @@ def publishing_credentials_status() -> Dict[str, Any]:
         },
         "instagram": {
             "connected": ig_connected,
-            "client_configured": True,
+            "client_configured": ig_client,
             "oauth_complete": ig_connected,
-            "stub": True,
+            "stub": False,
+            "account_username": (config.instagram_account_username or "").strip() or None,
+            "redirect_uri": (config.instagram_redirect_uri or "").strip() or None,
         },
         "shopify": {
             "connected": shop_connected,

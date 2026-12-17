@@ -1,12 +1,12 @@
 """
 Gate 4 publishing orchestrator.
 
-YouTube Shorts and TikTok always run the live API pipeline (credentials required).
-Instagram Reels and Shopify remain stub/dummy until live credentials exist.
+YouTube Shorts, TikTok, and Instagram Reels run live APIs when credentials exist.
+Shopify remains stub/dummy until live credentials exist.
 
-PUBLISH_MODE (affects stubs only):
-  auto / dummy — IG + Shopify return simulated success
-  live         — IG + Shopify fail until configured
+PUBLISH_MODE (Shopify stubs):
+  auto / dummy — Shopify returns simulated success
+  live         — Shopify fails until configured
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import time
 from typing import Any, Dict
 
 from app.publish.credentials import (
+    instagram_credentials_ready,
     tiktok_credentials_ready,
     youtube_publish_credentials_ready,
 )
@@ -36,7 +37,7 @@ CHANNEL_LABELS = {
 }
 
 # Always use real APIs — never dummy-success these channels.
-LIVE_REQUIRED_CHANNELS = frozenset({"youtube_shorts", "tiktok"})
+LIVE_REQUIRED_CHANNELS = frozenset({"youtube_shorts", "tiktok", "instagram_reels"})
 
 
 def publish_mode() -> str:
@@ -73,12 +74,19 @@ def _assert_live_ready(channel: str) -> None:
                 "TikTok OAuth is not connected. Click Connect TikTok on Gate 4, "
                 "then try Publish again."
             )
+        return
+    if channel == "instagram_reels":
+        if not instagram_credentials_ready(require_token=True):
+            raise RuntimeError(
+                "Instagram is not connected. Add Meta SUAT credentials to .env "
+                "and click Connect Instagram in Settings."
+            )
 
 
 def publish_channel(ep: Episode, channel: str) -> Dict[str, Any]:
     """
     Publish one Gate 4 channel. Returns a result dict stored on episode.publish_results.
-    YouTube/TikTok always call live APIs; raise RuntimeError if not ready or upload fails.
+    YouTube/TikTok/Instagram call live APIs; raise RuntimeError if not ready or upload fails.
     """
     key = str(channel or "").strip().lower()
     if key not in CHANNEL_LABELS:
@@ -111,16 +119,10 @@ def publish_channel(ep: Episode, channel: str) -> Dict[str, Any]:
                 meta=meta,
                 episode_title=str(ep.title or ""),
             )
-        else:
+        elif key == "tiktok":
             result = upload_tiktok_video(video_path=video_path, meta=meta)
-        result["published_at"] = time.time()
-        return result
-
-    # Instagram Reels — stub until Meta credentials are wired.
-    if key == "instagram_reels":
-        if mode == "live":
-            raise RuntimeError("Instagram live publish is not configured.")
-        result = upload_instagram_reel(video_path=video_path, meta=meta)
+        else:
+            result = upload_instagram_reel(video_path=video_path, meta=meta)
         result["published_at"] = time.time()
         return result
 
