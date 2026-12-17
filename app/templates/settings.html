@@ -10,8 +10,8 @@
         </div>
     </div>
 
-    {% if error %}
-    <div class="auth-alert settings-alert" role="alert">{{ error }}</div>
+    {% if error or (toast and toast_kind == 'error') %}
+    <div class="auth-alert settings-alert" role="alert">{{ error or toast }}</div>
     {% endif %}
 
     <div class="settings-grid">
@@ -71,7 +71,7 @@
                     {% if settings.has_vidu_key %}
                     <span class="status-chip status-ok">Key on file</span>
                     <span class="mono muted settings-key-mask">{{ settings.vidu_key_masked }}</span>
-                    <button class="btn btn-danger btn-sm settings-clear-key" type="submit" name="clear_vidu_key" value="1">Clear stored key</button>
+                    <button class="btn btn-danger btn-sm settings-clear-key" type="button" onclick="confirmClearSettingsKey(this.form, 'clear_vidu_key', 'Clear Vidu API key?', 'This removes the saved Vidu API key. Live generation will stop until you add a new key.')">Clear stored key</button>
                     {% else %}
                     <span class="status-chip">No key saved</span>
                     <span class="muted">Add a key to run live Vidu generation.</span>
@@ -119,7 +119,7 @@
                         {% endif %}
                     </div>
                     {% if settings.has_openai_key %}
-                    <button class="btn btn-danger btn-sm settings-clear-key" type="submit" name="clear_openai_key" value="1">Clear stored key</button>
+                    <button class="btn btn-danger btn-sm settings-clear-key" type="button" onclick="confirmClearSettingsKey(this.form, 'clear_openai_key', 'Clear OpenAI API key?', 'This removes the saved OpenAI API key. Script generation will fall back until you add a new key.')">Clear stored key</button>
                     {% endif %}
                 </div>
 
@@ -264,19 +264,39 @@
                     </p>
                 </div>
             </header>
+            <form id="telegram-clear-token-form" method="post" action="/settings/notifications/clear-token" hidden></form>
+            <form id="telegram-remove-chat-form" method="post" action="/settings/notifications/remove-chat-id" hidden>
+                <input type="hidden" name="chat_id" id="telegram-remove-chat-id-input" value="">
+            </form>
+
             <form class="settings-form" method="post" action="/settings/notifications" autocomplete="off">
-                <div class="settings-key-status" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
-                    <div style="display: flex; align-items: center; gap: 0.65rem;">
-                        {% if settings.telegram_enabled and settings.telegram_chat_id %}
-                        <span class="status-chip status-ok">Mobile Push Active</span>
-                        <span class="mono muted settings-key-mask">Chat ID: {{ settings.telegram_chat_id }}</span>
-                        {% else %}
-                        <span class="status-chip">Push Inactive</span>
-                        <span class="muted">Configure Telegram Bot & Chat ID to receive instant mobile notifications.</span>
-                        {% endif %}
-                    </div>
+                <div class="settings-telegram-status-row" aria-label="Telegram credentials on file">
                     {% if settings.has_telegram_bot_token %}
-                    <button class="btn btn-danger btn-sm settings-clear-key" type="submit" name="clear_telegram_token" value="1">Clear Bot Token</button>
+                    <span class="status-chip status-ok">Token on file</span>
+                    <span class="mono muted settings-key-mask">{{ settings.telegram_bot_token_masked }}</span>
+                    <button class="btn btn-danger btn-sm settings-clear-key" type="button" onclick="confirmClearTelegramToken()">Clear Bot Token</button>
+                    {% else %}
+                    <span class="status-chip">No token saved</span>
+                    {% endif %}
+
+                    <span class="settings-telegram-status-sep" aria-hidden="true"></span>
+
+                    <span class="status-chip {% if settings.telegram_chat_ids %}status-ok{% endif %}">Chat ID(s)</span>
+                    {% if settings.telegram_chat_ids %}
+                        {% for cid in settings.telegram_chat_ids %}
+                        <span class="settings-chat-id-chip">
+                            <span class="mono settings-chat-id-value">{{ cid }}</span>
+                            <button
+                                type="button"
+                                class="settings-chat-id-remove"
+                                aria-label="Remove Chat ID {{ cid }}"
+                                data-chat-id="{{ cid }}"
+                                onclick="confirmRemoveTelegramChatId(this.getAttribute('data-chat-id'))"
+                            >&times;</button>
+                        </span>
+                        {% endfor %}
+                    {% else %}
+                    <span class="muted" style="font-size: 0.85rem;">None saved</span>
                     {% endif %}
                 </div>
 
@@ -290,17 +310,18 @@
                     </label>
                 </div>
 
-                <div class="field-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                    <label class="field">
-                        <span class="field-label">Telegram Bot Token (from @BotFather)</span>
-                        <input class="input" type="password" name="telegram_bot_token" placeholder="{% if settings.has_telegram_bot_token %}{{ settings.telegram_bot_token_masked }}{% else %}e.g. 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ{% endif %}" autocomplete="off">
-                        <span class="field-hint muted" style="font-size: 0.75rem;">Paste the token from @BotFather. Saving a new token replaces the previously connected bot. Tokens are encrypted with AES-256 (Fernet).</span>
+                <div class="settings-telegram-inputs-row">
+                    <label class="field settings-telegram-input-col">
+                        <span class="field-label">New Telegram Bot Token</span>
+                        <input class="input" type="password" name="telegram_bot_token" placeholder="{% if settings.has_telegram_bot_token %}Paste token to replace — leave blank to keep current{% else %}e.g. 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ{% endif %}" autocomplete="off">
                     </label>
-                    <label class="field">
-                        <span class="field-label">Telegram Chat ID(s)</span>
-                        <input class="input" type="text" name="telegram_chat_id" value="{{ settings.telegram_chat_id }}" placeholder="e.g. 123456789, 987654321">
-                        <span class="field-hint muted" style="font-size: 0.75rem;">Use one ID, or comma-separate several (client + team), e.g. <code>111111, 222222</code>. Auto-Detect merges — it does not replace. Each person must message the bot once first.</span>
-                    </label>
+                    <div class="field settings-telegram-input-col">
+                        <span class="field-label">Chat ID(s)</span>
+                        <div class="settings-chat-id-control">
+                            <input class="input" type="text" name="telegram_chat_id" value="" placeholder="{% if settings.telegram_chat_ids %}Add more IDs — leave blank to keep current{% else %}e.g. 123456789{% endif %}" autocomplete="off">
+                            <button class="btn btn-primary settings-chat-id-save-btn" type="submit">Save</button>
+                        </div>
+                    </div>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
@@ -332,10 +353,7 @@
                 </div>
 
                 <div class="settings-actions" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem;">
-                    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-                        <button class="btn btn-primary" type="submit">Save Notification Preferences</button>
-                        <button class="btn btn-secondary" type="submit" formaction="/settings/notifications/detect-chat-id">Auto-Detect Chat ID from Bot</button>
-                    </div>
+                    <button class="btn btn-secondary" type="submit" formaction="/settings/notifications/detect-chat-id">Auto-Detect Chat ID from Bot</button>
                     <button class="btn btn-outline" type="submit" formaction="/settings/notifications/test">Send Test Telegram Notification</button>
                 </div>
             </form>
@@ -401,6 +419,69 @@ function scrollSettingsToPublishing() {
     });
 }
 
+function scrollSettingsToNotifications() {
+    var target = document.getElementById('notifications');
+    if (!target) return;
+    requestAnimationFrame(function () {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+}
+
+function confirmClearTelegramToken() {
+    var form = document.getElementById('telegram-clear-token-form');
+    if (!form || typeof window.openAppConfirm !== 'function') return;
+    window.openAppConfirm({
+        title: 'Clear bot token?',
+        message: 'This removes the saved Telegram bot token. Push alerts will stop until you add a new token.',
+        confirmLabel: 'Clear Token',
+        kind: 'danger',
+        action: {
+            type: 'callback',
+            run: function () { form.submit(); },
+        },
+    });
+}
+
+function confirmRemoveTelegramChatId(chatId) {
+    var form = document.getElementById('telegram-remove-chat-form');
+    var input = document.getElementById('telegram-remove-chat-id-input');
+    if (!form || !input || !chatId || typeof window.openAppConfirm !== 'function') return;
+    window.openAppConfirm({
+        title: 'Remove Chat ID?',
+        message: 'Remove Chat ID ' + chatId + ' from Telegram recipients? That person will stop receiving push alerts.',
+        confirmLabel: 'Remove',
+        kind: 'danger',
+        action: {
+            type: 'callback',
+            run: function () {
+                input.value = chatId;
+                form.submit();
+            },
+        },
+    });
+}
+
+function confirmClearSettingsKey(form, hiddenName, title, message) {
+    if (!form || typeof window.openAppConfirm !== 'function') return;
+    window.openAppConfirm({
+        title: title || 'Clear stored key?',
+        message: message || 'This removes the saved key from Settings.',
+        confirmLabel: 'Clear',
+        kind: 'danger',
+        action: {
+            type: 'callback',
+            run: function () {
+                var input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = hiddenName;
+                input.value = '1';
+                form.appendChild(input);
+                form.submit();
+            },
+        },
+    });
+}
+
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closePublishDisconnectModal();
 });
@@ -410,11 +491,21 @@ document.addEventListener('keydown', function (e) {
     var focus = (params.get('focus') || '').toLowerCase();
     var hash = (window.location.hash || '').toLowerCase();
     var wantPublishing = focus === 'publishing' || hash === '#publishing' || {{ 'true' if (settings_focus|default('')) == 'publishing' else 'false' }};
+    var wantNotifications = hash === '#notifications';
     if (wantPublishing) {
         scrollSettingsToPublishing();
         if (window.history && window.history.replaceState) {
             window.history.replaceState(null, '', '/settings#publishing');
         }
+    } else if (wantNotifications) {
+        scrollSettingsToNotifications();
+    }
+    // Drop toast query params after load so refresh stays a clean GET (no resubmit prompt).
+    if (params.has('toast') && window.history && window.history.replaceState) {
+        var nextHash = window.location.hash || '';
+        var keepFocus = params.get('focus');
+        var clean = '/settings' + (keepFocus ? ('?focus=' + encodeURIComponent(keepFocus)) : '') + nextHash;
+        window.history.replaceState(null, '', clean);
     }
 })();
 </script>

@@ -5530,6 +5530,126 @@ textarea {
     flex: 0 0 auto;
 }
 
+.settings-telegram-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.65rem;
+    margin-bottom: 0.95rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-sm, 8px);
+    background: var(--surface-2, #fbf7fa);
+    border: 1px solid var(--border, #e8d5e0);
+}
+
+.settings-telegram-inputs-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    align-items: start;
+    margin-top: 0.85rem;
+}
+
+.settings-form .field.settings-telegram-input-col {
+    margin: 0;
+    min-width: 0;
+}
+
+.settings-chat-id-control {
+    display: flex;
+    align-items: stretch;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.settings-chat-id-control .input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+}
+
+.settings-chat-id-save-btn {
+    flex: 0 0 auto;
+    align-self: stretch;
+    min-height: 0;
+    padding-left: 1.1rem;
+    padding-right: 1.1rem;
+}
+
+@media (max-width: 720px) {
+    .settings-telegram-inputs-row {
+        grid-template-columns: 1fr;
+    }
+
+    .settings-chat-id-control {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .settings-chat-id-save-btn {
+        width: 100%;
+        min-height: 2.55rem;
+    }
+}
+
+.settings-telegram-status-sep {
+    width: 1px;
+    height: 1.35rem;
+    background: var(--border, #e8d5e0);
+    margin: 0 0.15rem;
+    flex: 0 0 auto;
+}
+
+.settings-chat-id-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    padding: 0.22rem 0.35rem 0.22rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid var(--border, #e8d5e0);
+    background: var(--surface, #fff);
+    font-size: 0.82rem;
+    font-weight: 400;
+    color: var(--text, #1a1220);
+}
+
+.settings-chat-id-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--muted, #6b5a66);
+}
+
+.settings-chat-id-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted, #6b5a66);
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.settings-chat-id-remove:hover,
+.settings-chat-id-remove:focus-visible {
+    background: #fff1f2;
+    color: #be123c;
+    outline: none;
+}
+
+@media (max-width: 720px) {
+    .settings-telegram-status-sep {
+        display: none;
+    }
+}
+
 .settings-form select.input {
     appearance: none;
     background-image:

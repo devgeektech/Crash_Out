@@ -29,8 +29,14 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 - Fixed Auto-Detect Chat ID so a pasted token is persisted with the detected chat ID (previously only chat ID was saved, leaving the old bot active).
 - Chat ID field supports **comma-separated recipients**. Test / live pushes fan out per ID (not as one invalid `"id1, id2"` string).
 - Auto-Detect hardened: merges form + saved + **all** chats from `getUpdates` (never replaces). Restores a wiped client ID if their bot message is still in Telegram updates.
+- Test push now **fails on partial delivery** (shows which Chat ID failed). Usual cause: 2nd user never pressed Start on this bot.
+- Save normalizes recipient list and toasts the recipient count.
+- Settings UI split into **Client Chat ID** + **Team / Extra Chat ID(s)** (merged on save). Migration `007` widens `telegram_chat_id` to TEXT.
+- Telegram status is one horizontal row: Token on file → masked token → Clear Bot Token; Chat ID(s) → ID chips with ×. Clear token / remove ID use in-app `app-confirm` dialogs (not browser confirm).
+- Single **Chat ID(s)** input + **Save** (replaces separate Client / Team fields); typed IDs merge into existing chips.
+- Settings POSTs use PRG redirects (`?toast=`) so refresh no longer shows the browser “resubmit form” alert; toast query is cleaned after load. Vidu/OpenAI clear keys also use in-app confirm.
 - Settings copy no longer hardcodes `@CrashhOut_bot`; works with any BotFather bot.
-- Note: server `.env` `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` still act as fallback (and Agent 0 pitch dispatch); clear/update those on the host if the old bot must stop everywhere.
+- Note: server `.env` `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` still act as fallback (and Agent 0 pitch dispatch); clear/update those on the host if the old bot must stop everywhere. Needs deploy to affect `admin.crashout.tv`.
 
 ### 2026-12-16 — YouTube Shorts upload privacy
 
