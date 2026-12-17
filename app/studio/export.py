@@ -10,8 +10,7 @@ import time
 import zipfile
 from typing import Any, Dict, List, Optional
 
-import imageio_ffmpeg
-
+from app.media.ffmpeg_bin import resolve_ffmpeg
 from app.paths import OUTPUT_DIR, episode_dir, find_existing, scene_file_candidates
 from app.state import Episode
 
@@ -74,7 +73,7 @@ def export_16x9_letterbox(ep: Episode) -> Dict[str, Any]:
     if not os.path.isfile(src):
         return {"success": False, "error": "No merged_60s.mp4 — merge scenes first."}
     dest = os.path.join(folder, "merged_16x9.mp4")
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg = resolve_ffmpeg()
     vf = (
         "scale=1920:1080:force_original_aspect_ratio=decrease,"
         "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black"

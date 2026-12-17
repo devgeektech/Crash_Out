@@ -8,7 +8,7 @@ import subprocess
 import time
 from typing import Any, Dict, Optional
 
-import imageio_ffmpeg
+from app.media.ffmpeg_bin import resolve_ffmpeg
 
 
 def _probe_duration_sec(ffmpeg: str, path: str) -> Optional[float]:
@@ -49,7 +49,7 @@ def ensure_browser_playable(
     dest = output_path or video_path
     work_dir = os.path.dirname(os.path.abspath(dest)) or os.path.dirname(os.path.abspath(video_path))
     os.makedirs(work_dir, exist_ok=True)
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg = resolve_ffmpeg()
     src_dur = _probe_duration_sec(ffmpeg, video_path)
     tmp_out = os.path.join(
         work_dir, f"browser_tmp_{os.getpid()}_{int(time.time() * 1000)}.mp4"

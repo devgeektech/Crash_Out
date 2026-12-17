@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-import imageio_ffmpeg
+from app.media.ffmpeg_bin import resolve_ffmpeg
 
 try:
     from app.core.personas import SCENE_DURATION_SEC
@@ -98,7 +98,7 @@ def probe_media_duration_sec(path: str) -> float:
     """Best-effort media duration via ffprobe, then ffmpeg -i (0.0 on failure)."""
     if not path or not os.path.isfile(path):
         return 0.0
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg = resolve_ffmpeg()
     ffprobe = ffmpeg.replace("ffmpeg", "ffprobe")
     candidates = [ffprobe, "ffprobe"]
     for exe in candidates:
@@ -457,7 +457,7 @@ def burn_kinetic_captions(
     tmp_out = os.path.join(
         work_dir, f"captioned_tmp_{os.getpid()}_{int(time.time() * 1000)}.mp4"
     )
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg = resolve_ffmpeg()
     src_dur = probe_media_duration_sec(video_path)
     ass_filter = f"ass='{_ffmpeg_ass_path(ass_file)}'"
     cmd = [

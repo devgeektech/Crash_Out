@@ -2,8 +2,9 @@
 Video Merger Module for Crash Out Multi-Agent Pipeline.
 
 Concatenates sequential ~11s scene MP4 clips into a single ~55s master episode
-using FFmpeg via imageio-ffmpeg. Writes to a temp file then atomically replaces
-the destination so Windows players / antivirus cannot truncate mid-faststart.
+using FFmpeg (system binary or imageio-ffmpeg fallback). Writes to a temp file
+then atomically replaces the destination so Windows players / antivirus cannot
+truncate mid-faststart.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-import imageio_ffmpeg
+from app.media.ffmpeg_bin import resolve_ffmpeg
 
 # Normalize every input so concat never fails on minor Vidu stream drift.
 _TARGET_W = 528
@@ -31,7 +32,7 @@ def media_file_looks_valid(path: Optional[str], *, min_bytes: int = 5000) -> boo
             return False
     except OSError:
         return False
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg_exe = resolve_ffmpeg()
     try:
         proc = subprocess.run(
             [
@@ -103,7 +104,7 @@ def merge_scene_videos(
     if num_scenes == 0:
         return {"success": False, "error": "No valid scene video files to merge."}
 
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg_exe = resolve_ffmpeg()
     out_abs = os.path.abspath(output_path)
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
     temp_out = f"{out_abs}.{uuid.uuid4().hex[:8]}.partial.mp4"

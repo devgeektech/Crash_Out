@@ -24,9 +24,9 @@ VIDU_IMAGE_MAX_ASPECT = 5.0 / 1.0
 
 
 def _ffmpeg_exe() -> str:
-    import imageio_ffmpeg
+    from app.media.ffmpeg_bin import resolve_ffmpeg
 
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    return resolve_ffmpeg()
 
 
 def probe_audio_duration_sec(audio_path: str) -> Optional[float]:

@@ -10,8 +10,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-import imageio_ffmpeg
-
+from app.media.ffmpeg_bin import resolve_ffmpeg
 from app.paths import episode_dir, find_existing, scene_file_candidates
 from app.state import Episode
 
@@ -99,7 +98,7 @@ def extract_last_frame(ep: Episode, scene_id: int) -> Dict[str, Any]:
     cont_dir = os.path.join(folder, "continuity")
     os.makedirs(cont_dir, exist_ok=True)
     out = os.path.join(cont_dir, f"scene_{int(scene_id)}_last.png")
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    ffmpeg = resolve_ffmpeg()
     # Seek near end; -sseof -0.1 takes frame near EOF
     cmd = [
         ffmpeg,

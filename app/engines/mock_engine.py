@@ -10,9 +10,8 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
-import imageio_ffmpeg
-
 from app.engines.base import BaseVideoEngine, VideoJobResult
+from app.media.ffmpeg_bin import resolve_ffmpeg
 from app.paths import OUTPUT_DIR, public_url
 from app.core.personas import SCENE_DURATION_SEC
 
@@ -64,7 +63,7 @@ class MockVideoEngine(BaseVideoEngine):
         os.makedirs(os.path.dirname(abs_path), exist_ok=True)
 
         label = title.replace(":", " -").replace("'", "")[:48]
-        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        ffmpeg = resolve_ffmpeg()
         # Solid vertical placeholder + silent audio (no network).
         cmd = [
             ffmpeg,

@@ -8,7 +8,20 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** last recorded pull on `54.166.201.137` → `6c82fc8` (Usage `limit>31` follow-up pending)
+**Live:** `crashout-app` on `:8000` @ git `1fc868c` + local dockerize tree (not yet on origin/master)
+
+### 2026-12-17 — Dockerize Crash Out app
+
+- Added `Dockerfile` + `.dockerignore` + `docker/app-entrypoint.sh`; `app` service in `docker-compose.yml`.
+- Central `app/media/ffmpeg_bin.py` prefers system/`FFMPEG_PATH`; image uses static ffmpeg and uninstalls `imageio-ffmpeg`.
+- Live: built `crashout-app:latest`, runs on `crashout-network` with volumes for `outputs/` `characters/` `assets/` `temp/`.
+- Entrypoint rewrites `localhost` → `crashout-postgres` / `crashout-temporal` (container DNS). Host `venv` removed; `crashout.service` disabled.
+- Note: host Docker has no Compose v2 plugin — app started via `docker run` (compose file still source of truth for local/full stack).
+
+### 2026-12-17 — Drop Temporal Web UI (disk)
+
+- Removed `temporal-ui` service from `docker-compose.yml` (kept `temporal` + `postgres` only).
+- Live: stopped/removed `crashout-temporal-ui` and `temporalio/ui:2.26.2` image; Temporal gRPC (`:7233`) stays.
 
 ### 2026-12-17 — Telegram bot swap via Settings
 

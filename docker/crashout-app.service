@@ -1,0 +1,14 @@
+[Unit]
+Description=Crash Out app (Docker)
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/var/www/Crash_Out
+ExecStart=/usr/bin/docker start crashout-app
+ExecStop=/usr/bin/docker stop crashout-app
+
+[Install]
+WantedBy=multi-user.target
