@@ -413,9 +413,12 @@ def update_openai_settings(
 
 
 def settings_public_view(settings: UserSettings) -> Dict[str, Any]:
+    from app.infra.notifications import parse_telegram_chat_ids
+
     plaintext = settings.decrypted_vidu_key()
     plaintext_tg = settings.decrypted_telegram_bot_token()
     plaintext_openai = settings.decrypted_openai_key()
+    chat_ids = parse_telegram_chat_ids(settings.telegram_chat_id)
     return {
         "has_vidu_key": settings.has_vidu_key,
         "vidu_key_masked": mask_secret(plaintext) if plaintext else "",
@@ -426,6 +429,11 @@ def settings_public_view(settings: UserSettings) -> Dict[str, Any]:
         "has_telegram_bot_token": settings.has_telegram_bot_token,
         "telegram_bot_token_masked": mask_secret(plaintext_tg) if plaintext_tg else "",
         "telegram_chat_id": settings.telegram_chat_id,
+        "telegram_chat_ids": chat_ids,
+        # Split for Settings UI: primary (client) + extra (team) without relying on one comma field.
+        "telegram_chat_id_primary": chat_ids[0] if chat_ids else "",
+        "telegram_chat_id_extra": ", ".join(chat_ids[1:]) if len(chat_ids) > 1 else "",
+        "telegram_chat_id_count": len(chat_ids),
         "telegram_enabled": settings.telegram_enabled,
         "notify_hitl": settings.notify_hitl,
         "notify_errors": settings.notify_errors,

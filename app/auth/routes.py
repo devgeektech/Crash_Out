@@ -282,11 +282,13 @@ def settings_page(
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
-    page_toast = toast
-    page_kind = (toast_kind or "info").strip() or "info"
+    page_toast = unquote(toast) if toast else None
+    page_kind = unquote(toast_kind or "info").strip() or "info"
     if welcome and not page_toast:
         page_toast = "Welcome — set your profile and Vidu API key."
         page_kind = "ok"
+    # Surface error toasts in the page alert banner as well as the toast host.
+    page_error = page_toast if page_kind == "error" and page_toast else None
     return templates.TemplateResponse(
         request,
         "settings.html",
@@ -294,20 +296,39 @@ def settings_page(
             request,
             toast=page_toast,
             toast_kind=page_kind,
+            error=page_error,
             settings_focus=(focus or "").strip().lower() or None,
         ),
     )
 
 
-def _settings_publishing_redirect(*, toast: str, toast_kind: str = "info") -> RedirectResponse:
-    """PRGredirect back to Publishing connections so scroll position is restored."""
+def _settings_redirect(
+    *,
+    toast: str = "",
+    toast_kind: str = "info",
+    focus: Optional[str] = None,
+    anchor: str = "",
+) -> RedirectResponse:
+    """POST → Redirect → GET so refresh does not trigger the browser resubmit dialog."""
     from urllib.parse import quote
 
     q_toast = quote(toast or "", safe="")
     q_kind = quote((toast_kind or "info").strip() or "info", safe="")
-    return RedirectResponse(
-        f"/settings?focus=publishing&toast={q_toast}&toast_kind={q_kind}#publishing",
-        status_code=303,
+    parts = [f"toast={q_toast}", f"toast_kind={q_kind}"]
+    focus_key = (focus or "").strip().lower()
+    if focus_key:
+        parts.append(f"focus={quote(focus_key, safe='')}")
+    hash_bit = f"#{anchor.lstrip('#')}" if anchor else ""
+    return RedirectResponse(f"/settings?{'&'.join(parts)}{hash_bit}", status_code=303)
+
+
+def _settings_publishing_redirect(*, toast: str, toast_kind: str = "info") -> RedirectResponse:
+    """PRG redirect back to Publishing connections so scroll position is restored."""
+    return _settings_redirect(
+        toast=toast,
+        toast_kind=toast_kind,
+        focus="publishing",
+        anchor="publishing",
     )
 
 
@@ -419,18 +440,9 @@ def settings_profile(
     try:
         updated = update_profile(user.id, display_name=display_name, email=email)
         request.state.user = updated
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, toast="Profile updated.", toast_kind="ok", user=updated),
-        )
+        return _settings_redirect(toast="Profile updated.", toast_kind="ok")
     except ValueError as exc:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, error=str(exc)),
-            status_code=400,
-        )
+        return _settings_redirect(toast=str(exc), toast_kind="error")
 
 
 @router.post("/settings/password", response_class=HTMLResponse)
@@ -444,26 +456,12 @@ def settings_password(
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
     if new_password != new_password_confirm:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, error="New passwords do not match."),
-            status_code=400,
-        )
+        return _settings_redirect(toast="New passwords do not match.", toast_kind="error")
     try:
         change_password(user.id, current_password, new_password)
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, toast="Password changed.", toast_kind="ok"),
-        )
+        return _settings_redirect(toast="Password changed.", toast_kind="ok")
     except ValueError as exc:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, error=str(exc)),
-            status_code=400,
-        )
+        return _settings_redirect(toast=str(exc), toast_kind="error")
 
 
 @router.post("/settings/vidu", response_class=HTMLResponse)
@@ -493,11 +491,7 @@ def settings_vidu(
     )
     apply_user_credentials_to_config(user.id, force=True)
     msg = "Vidu API key cleared." if clear else "Vidu settings saved securely."
-    return templates.TemplateResponse(
-        request,
-        "settings.html",
-        _settings_ctx(request, toast=msg, toast_kind="ok"),
-    )
+    return _settings_redirect(toast=msg, toast_kind="ok")
 
 
 @router.post("/settings/openai", response_class=HTMLResponse)
@@ -521,18 +515,13 @@ def settings_openai(
     )
     apply_user_credentials_to_config(user.id, force=True)
     msg = "OpenAI API key cleared." if clear else "OpenAI API key saved securely."
-    return templates.TemplateResponse(
-        request,
-        "settings.html",
-        _settings_ctx(request, toast=msg, toast_kind="ok"),
-    )
+    return _settings_redirect(toast=msg, toast_kind="ok")
 
 
 @router.post("/settings/notifications", response_class=HTMLResponse)
 def settings_notifications(
     request: Request,
     telegram_bot_token: str = Form(""),
-    clear_telegram_token: Optional[str] = Form(None),
     telegram_chat_id: str = Form(""),
     telegram_enabled: Optional[str] = Form(None),
     notify_hitl: Optional[str] = Form(None),
@@ -543,26 +532,73 @@ def settings_notifications(
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
 
-    clear = bool(clear_telegram_token)
-    token_arg = None if (not telegram_bot_token.strip() and not clear) else telegram_bot_token
+    from app.infra.notifications import merge_telegram_chat_ids, parse_telegram_chat_ids
+
+    settings = get_settings(user.id)
+    token_arg = None if not telegram_bot_token.strip() else telegram_bot_token
+
+    # One Chat ID(s) field: blank keeps current; any value is merged into existing chips.
+    if not telegram_chat_id.strip():
+        chat_id_arg: Optional[str] = None
+    else:
+        chat_id_arg = merge_telegram_chat_ids(settings.telegram_chat_id, telegram_chat_id)
 
     update_notification_settings(
         user.id,
         bot_token=token_arg,
-        clear_bot_token=clear,
-        chat_id=telegram_chat_id,
+        chat_id=chat_id_arg,
         telegram_enabled=bool(telegram_enabled),
         notify_hitl=bool(notify_hitl),
         notify_errors=bool(notify_errors),
         notify_published=bool(notify_published),
     )
 
-    msg = "Telegram token cleared." if clear else "Notification & Telegram preferences saved."
-    return templates.TemplateResponse(
-        request,
-        "settings.html",
-        _settings_ctx(request, toast=msg, toast_kind="ok"),
+    saved = get_settings(user.id)
+    n = len(parse_telegram_chat_ids(saved.telegram_chat_id))
+    msg = (
+        f"Notification preferences saved. Telegram recipients: {n} "
+        f"({saved.telegram_chat_id or 'none'})."
     )
+    return _settings_redirect(toast=msg, toast_kind="ok", anchor="notifications")
+
+
+@router.post("/settings/notifications/clear-token", response_class=HTMLResponse)
+def settings_notifications_clear_token(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings", status_code=303)
+    update_notification_settings(user.id, clear_bot_token=True)
+    return _settings_redirect(
+        toast="Telegram bot token cleared.",
+        toast_kind="ok",
+        anchor="notifications",
+    )
+
+
+@router.post("/settings/notifications/remove-chat-id", response_class=HTMLResponse)
+def settings_notifications_remove_chat_id(
+    request: Request,
+    chat_id: str = Form(""),
+):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings", status_code=303)
+
+    from app.infra.notifications import parse_telegram_chat_ids
+
+    target = (chat_id or "").strip()
+    settings = get_settings(user.id)
+    remaining = [cid for cid in parse_telegram_chat_ids(settings.telegram_chat_id) if cid != target]
+    update_notification_settings(
+        user.id,
+        chat_id=", ".join(remaining),
+        telegram_enabled=bool(remaining) and settings.telegram_enabled,
+    )
+    if target and target not in remaining:
+        msg = f"Removed Chat ID {target}."
+    else:
+        msg = "Chat ID not found."
+    return _settings_redirect(toast=msg, toast_kind="ok", anchor="notifications")
 
 
 @router.post("/settings/notifications/test", response_class=HTMLResponse)
@@ -575,22 +611,21 @@ def settings_notifications_test(
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
 
-    from app.infra.notifications import parse_telegram_chat_ids, test_telegram_connection
+    from app.infra.notifications import merge_telegram_chat_ids, parse_telegram_chat_ids, test_telegram_connection
 
     settings = get_settings(user.id)
     token = telegram_bot_token.strip() or settings.decrypted_telegram_bot_token() or os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat_id = telegram_chat_id.strip() or settings.telegram_chat_id or os.getenv("TELEGRAM_CHAT_ID", "")
+    # Test against saved recipients, plus any IDs typed in the single Chat ID(s) field.
+    chat_id = (
+        merge_telegram_chat_ids(settings.telegram_chat_id, telegram_chat_id)
+        or os.getenv("TELEGRAM_CHAT_ID", "")
+    )
 
     if not token or not chat_id:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(
-                request,
-                error="Please enter both Telegram Bot Token and Chat ID before testing.",
-                toast_kind="error",
-            ),
-            status_code=400,
+        return _settings_redirect(
+            toast="Please enter both Telegram Bot Token and Chat ID before testing.",
+            toast_kind="error",
+            anchor="notifications",
         )
 
     ids = parse_telegram_chat_ids(chat_id)
@@ -598,17 +633,11 @@ def settings_notifications_test(
     if ok:
         toast_msg = f"Test push sent ({len(ids)} recipient{'s' if len(ids) != 1 else ''}). {detail}"
         kind = "ok"
-        err = None
     else:
         toast_msg = f"Telegram push failed: {detail}"
         kind = "error"
-        err = f"Telegram delivery error: {detail}"
 
-    return templates.TemplateResponse(
-        request,
-        "settings.html",
-        _settings_ctx(request, toast=toast_msg, toast_kind=kind, error=err),
-    )
+    return _settings_redirect(toast=toast_msg, toast_kind=kind, anchor="notifications")
 
 
 @router.post("/settings/notifications/detect-chat-id", response_class=HTMLResponse)
@@ -631,30 +660,22 @@ def settings_notifications_detect_chat_id(
     token = telegram_bot_token.strip() or settings.decrypted_telegram_bot_token() or os.getenv("TELEGRAM_BOT_TOKEN", "")
 
     if not token:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(request, error="Telegram Bot Token is required to detect Chat ID.", toast_kind="error"),
-            status_code=400,
+        return _settings_redirect(
+            toast="Telegram Bot Token is required to detect Chat ID.",
+            toast_kind="error",
+            anchor="notifications",
         )
 
     detected_ids, senders, err = detect_telegram_chat_ids(token)
     if not detected_ids:
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(
-                request,
-                error=err
-                or "No incoming messages found from Telegram yet. Open your bot chat, tap Start, then try Detect again.",
-                toast="No messages yet: open your bot, press Start, then click Detect again.",
-                toast_kind="info",
-            ),
+        return _settings_redirect(
+            toast=err
+            or "No messages yet: open your bot, press Start, then click Detect again.",
+            toast_kind="info",
+            anchor="notifications",
         )
 
-    # Never replace: merge (1) IDs still in the form, (2) IDs already saved, (3) all chats from getUpdates.
-    # This restores a wiped client ID if they messaged the bot and the update is still available.
-    merged_chat_ids = merge_telegram_chat_ids(telegram_chat_id, settings.telegram_chat_id)
+    merged_chat_ids = merge_telegram_chat_ids(settings.telegram_chat_id, telegram_chat_id)
     for cid in detected_ids:
         merged_chat_ids = merge_telegram_chat_ids(merged_chat_ids, cid)
 
@@ -674,14 +695,8 @@ def settings_notifications_detect_chat_id(
         if ok
         else f"Recipients saved: {merged_chat_ids}, but test push had issues: {detail}"
     )
-
-    return templates.TemplateResponse(
-        request,
-        "settings.html",
-        _settings_ctx(
-            request,
-            toast=toast,
-            toast_kind="ok" if ok else "error",
-            error=None if ok else detail,
-        ),
+    return _settings_redirect(
+        toast=toast,
+        toast_kind="ok" if ok else "error",
+        anchor="notifications",
     )
