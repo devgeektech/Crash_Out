@@ -255,8 +255,15 @@ def clear_shopify_connection() -> None:
 
 
 def instagram_is_connected() -> bool:
-    """Connected only when Settings flag is set (Disconnect must stick)."""
-    return _truthy_flag(getattr(config, "instagram_publish_connected", "") or "")
+    """Connected when Settings flag is set and a usable SUAT is available."""
+    if not _truthy_flag(getattr(config, "instagram_publish_connected", "") or ""):
+        return False
+    try:
+        from app.publish.instagram import instagram_credentials_ready
+
+        return instagram_credentials_ready(require_token=True)
+    except Exception:
+        return False
 
 
 def shopify_is_connected() -> bool:

@@ -495,11 +495,10 @@ def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> No
             apply_account_to_runtime,
             bootstrap_from_env,
             get_active_account,
-            list_accounts,
         )
 
-        if not list_accounts(uid):
-            bootstrap_from_env(uid)
+        # Per-platform bootstrap (safe when some platforms already have DB rows).
+        bootstrap_from_env(uid)
         for platform in ("youtube", "tiktok", "instagram"):
             acct = get_active_account(platform, user_id=uid, include_secrets=True)
             if acct:
