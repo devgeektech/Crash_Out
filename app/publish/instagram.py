@@ -23,21 +23,39 @@ def _nonempty(*values: str) -> bool:
     return all(bool((v or "").strip()) for v in values)
 
 
+def _hydrate_instagram_from_db() -> None:
+    """Push active DB Instagram account secrets into process config when present."""
+    try:
+        from app.publish.account_store import apply_account_to_runtime, get_active_account
+
+        active = get_active_account("instagram", include_secrets=True)
+        if active and (active.get("access_token") or active.get("external_user_id")):
+            apply_account_to_runtime(active)
+    except Exception:
+        pass
+
+
 def instagram_credentials_ready(*, require_token: bool = True) -> bool:
     """True when Meta app + IG user are configured (token required for live publish)."""
-    app_ok = _nonempty(
-        getattr(config, "instagram_app_id", "") or os.getenv("INSTAGRAM_APP_ID", ""),
-        getattr(config, "instagram_app_secret", "") or os.getenv("INSTAGRAM_APP_SECRET", ""),
-    )
-    user_ok = _nonempty(
-        getattr(config, "instagram_user_id", "") or os.getenv("INSTAGRAM_USER_ID", ""),
-    )
-    if not require_token:
-        return app_ok and user_ok
-    token_ok = _nonempty(
-        getattr(config, "instagram_access_token", "") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
-    )
-    return app_ok and user_ok and token_ok
+    def _check() -> bool:
+        app_ok = _nonempty(
+            getattr(config, "instagram_app_id", "") or os.getenv("INSTAGRAM_APP_ID", ""),
+            getattr(config, "instagram_app_secret", "") or os.getenv("INSTAGRAM_APP_SECRET", ""),
+        )
+        user_ok = _nonempty(
+            getattr(config, "instagram_user_id", "") or os.getenv("INSTAGRAM_USER_ID", ""),
+        )
+        if not require_token:
+            return app_ok and user_ok
+        token_ok = _nonempty(
+            getattr(config, "instagram_access_token", "") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
+        )
+        return app_ok and user_ok and token_ok
+
+    if _check():
+        return True
+    _hydrate_instagram_from_db()
+    return _check()
 
 
 def _access_token() -> str:
@@ -46,6 +64,13 @@ def _access_token() -> str:
         or os.getenv("INSTAGRAM_ACCESS_TOKEN")
         or ""
     ).strip()
+    if not token:
+        _hydrate_instagram_from_db()
+        token = (
+            getattr(config, "instagram_access_token", None)
+            or os.getenv("INSTAGRAM_ACCESS_TOKEN")
+            or ""
+        ).strip()
     if not token:
         raise RuntimeError(
             "Instagram access token missing. Generate a system-user token in Meta "
@@ -58,6 +83,11 @@ def _ig_user_id() -> str:
     uid = (
         getattr(config, "instagram_user_id", None) or os.getenv("INSTAGRAM_USER_ID") or ""
     ).strip()
+    if not uid:
+        _hydrate_instagram_from_db()
+        uid = (
+            getattr(config, "instagram_user_id", None) or os.getenv("INSTAGRAM_USER_ID") or ""
+        ).strip()
     if not uid:
         raise RuntimeError("INSTAGRAM_USER_ID is not configured.")
     return uid
