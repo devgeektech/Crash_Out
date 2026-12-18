@@ -28,8 +28,10 @@ def _fmt_delta(n: int) -> str:
 
 
 def _token_and_uid() -> Tuple[str, str]:
-    token = (getattr(config, "instagram_access_token", None) or "").strip()
-    uid = (getattr(config, "instagram_user_id", None) or "").strip()
+    from app.publish.instagram import _access_token, _ig_user_id
+
+    token = (_access_token() or "").strip()
+    uid = (_ig_user_id() or "").strip()
     if not token or not uid:
         raise RuntimeError("Instagram credentials missing for insights.")
     return token, uid

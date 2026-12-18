@@ -8,7 +8,20 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `dd0f086` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `175d500` (+ hotfixes for IG credentials dropdown / insights) — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-18 — Instagram credentials dropdown + live stats
+
+- Settings Instagram **Add / update credentials** `<details>` stays closed by default (no auto-`open`).
+- Live dashboard IG card was empty because `INSTAGRAM_ACCESS_TOKEN` was missing from host `.env` (connected flag + app id/uid present; no `social_accounts` IG row). Restored token from local and restarted `crashout.service`.
+- Insights now hydrate via `_access_token` / DB active account; `instagram_is_connected` requires a usable SUAT; `bootstrap_from_env` always runs per-platform on credential apply.
+- Verified live card: `@crashout.fans · live Meta insights` (views present).
+
+### 2026-12-18 — Live pull master
+
+- Fast-forward `/var/www/Crash_Out` `dd0f086` → `175d500` (`Merge branch 'dev'`).
+- Stashed blocking live edits (`app/config.py`, untracked `app/studio/channel_metrics.py`) as `pre-pull-master-20261218131322` before pull.
+- Restarted `crashout.service` (active).
 
 ### 2026-12-18 — Dynamic social card metrics (YT / TT / IG)
 

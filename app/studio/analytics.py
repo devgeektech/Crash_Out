@@ -23,10 +23,11 @@ def _ensure_instagram_connected() -> bool:
         from app.publish.instagram import instagram_credentials_ready
         from app.publish.tokens import connect_instagram_from_env, instagram_is_connected
 
-        if instagram_is_connected():
-            return True
+        # Hydrate DB secrets (or re-check env) before treating Connected as enough.
         if not instagram_credentials_ready(require_token=True):
             return False
+        if instagram_is_connected():
+            return True
         connect_instagram_from_env()
         return instagram_is_connected()
     except Exception as exc:
