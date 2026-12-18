@@ -106,3 +106,8 @@ characters/library.json.tmp
 .ipynb_checkpoints/
 *.bak
 *.orig
+
+# Local credential workbook generators (never commit secrets)
+docs/_make_credentials_xlsx.py
+docs/*credentials*.xlsx
+

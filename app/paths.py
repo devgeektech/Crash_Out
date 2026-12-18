@@ -11,6 +11,8 @@ from urllib.parse import quote, unquote
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUTPUT_DIR = os.path.join(PROJECT_ROOT, "outputs")
 EPISODES_DIR = os.path.join(OUTPUT_DIR, "episodes")
+# Local SQLite / JSON fallbacks (gitignored).
+DATA_DIR = os.path.join(PROJECT_ROOT, "data")
 # Episode-wise plain-text archives (pitches, scripts, AI prompts) — gitignored via temp/.
 TEMP_DIR = os.path.join(PROJECT_ROOT, "temp")
 TEMP_EPISODES_DIR = os.path.join(TEMP_DIR, "episodes")
@@ -27,6 +29,7 @@ CHARACTER_SOURCES_DIR = os.path.join(CHARACTERS_DIR, "sources")
 os.makedirs(CHARACTER_SOURCES_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(EPISODES_DIR, exist_ok=True)
+os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(TEMP_DIR, exist_ok=True)
 os.makedirs(TEMP_EPISODES_DIR, exist_ok=True)
 os.makedirs(CHARACTERS_DIR, exist_ok=True)

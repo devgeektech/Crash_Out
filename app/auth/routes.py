@@ -144,7 +144,7 @@ def _settings_ctx(request: Request, **extra: Any) -> Dict[str, Any]:
     try:
         from app.publish.credentials import publishing_credentials_status
 
-        publish_credentials = publishing_credentials_status()
+        publish_credentials = publishing_credentials_status(user_id=user.id)
     except Exception:
         publish_credentials = {}
     return {
@@ -355,7 +355,7 @@ def settings_publish_connect(request: Request, platform: str):
         )
     try:
         if key == "instagram":
-            profile = connect_instagram_from_env()
+            profile = connect_instagram_from_env(user_id=user.id)
             uname = str(profile.get("username") or "").strip()
             toast = (
                 f"Instagram connected as @{uname}."
@@ -408,11 +408,11 @@ def settings_publish_disconnect(request: Request, platform: str):
         )
     try:
         if key == "youtube":
-            clear_youtube_tokens()
+            clear_youtube_tokens(user_id=user.id)
         elif key == "tiktok":
-            clear_tiktok_tokens()
+            clear_tiktok_tokens(user_id=user.id)
         elif key == "instagram":
-            clear_instagram_connection()
+            clear_instagram_connection(user_id=user.id)
         else:
             clear_shopify_connection()
     except Exception as exc:
@@ -430,6 +430,138 @@ def settings_publish_disconnect(request: Request, platform: str):
         toast=f"{labels[key]} disconnected — Connect again when ready.",
         toast_kind="info",
     )
+
+
+def _secret_was_left_masked(raw: str, masked: str) -> bool:
+    """True when the client submitted the masked display (or empty) = keep stored secret."""
+    text = (raw or "").strip()
+    if not text:
+        return True
+    if masked and text == masked.strip():
+        return True
+    # Masked values are bullet-heavy; never treat as a real Meta secret.
+    if text.startswith("•") or set(text) <= set("•*• "):
+        return True
+    return False
+
+
+@router.post("/settings/publish/accounts/instagram", response_class=HTMLResponse)
+def settings_instagram_account_save(
+    request: Request,
+    app_id: str = Form(""),
+    app_secret: str = Form(""),
+    access_token: str = Form(""),
+    user_id_ig: str = Form(""),
+    username: str = Form(""),
+    account_label: str = Form(""),
+    account_id: str = Form(""),
+):
+    """Save / update Instagram credentials in encrypted social_accounts (no .env needed)."""
+    from app.auth.security import mask_secret
+    from app.publish.account_store import (
+        apply_account_to_runtime,
+        get_active_account,
+        upsert_account,
+    )
+    from app.publish.instagram import verify_instagram_connection
+    from app.publish.tokens import set_instagram_connected
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
+    try:
+        existing = get_active_account("instagram", user_id=user.id, include_secrets=True)
+        existing_secret = (existing or {}).get("client_secret") or (config.instagram_app_secret or "")
+        masked = mask_secret(existing_secret) if existing_secret else ""
+        secret_in = (app_secret or "").strip()
+        if _secret_was_left_masked(secret_in, masked):
+            secret_in = ""  # upsert keeps previous encrypted secret
+
+        acct = upsert_account(
+            user_id=user.id,
+            platform="instagram",
+            account_id=int(account_id) if str(account_id).strip().isdigit() else None,
+            account_label=(account_label or username or "Instagram").strip(),
+            username=(username or "").strip().lstrip("@"),
+            external_user_id=(user_id_ig or "").strip(),
+            access_token=(access_token or "").strip(),
+            client_id=(app_id or "").strip(),
+            client_secret=secret_in,
+            redirect_uri=(config.instagram_redirect_uri or "").strip(),
+            connected=True,
+            make_active=True,
+        )
+        apply_account_to_runtime(acct)
+        profile = verify_instagram_connection()
+        uname = str(profile.get("username") or acct.get("username") or "").strip().lstrip("@")
+        if uname:
+            upsert_account(
+                user_id=user.id,
+                platform="instagram",
+                account_id=int(acct["id"]),
+                username=uname,
+                external_user_id=acct.get("external_user_id") or "",
+                access_token=acct.get("access_token") or "",
+                client_id=acct.get("client_id") or "",
+                client_secret=acct.get("client_secret") or "",
+                connected=True,
+                make_active=True,
+            )
+        set_instagram_connected(True)
+        toast = f"Instagram account saved{' as @' + uname if uname else ''} (encrypted in database)."
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(
+                request,
+                error=f"Instagram save failed: {exc}",
+                settings_focus="publishing",
+            ),
+            status_code=400,
+        )
+    return _settings_publishing_redirect(toast=toast, toast_kind="ok")
+
+
+@router.post("/settings/publish/accounts/{account_id}/activate", response_class=HTMLResponse)
+def settings_social_account_activate(request: Request, account_id: int):
+    from app.publish.account_store import set_active
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
+    try:
+        acct = set_active(int(account_id), user.id)
+        label = (acct or {}).get("username") or (acct or {}).get("account_label") or "account"
+        toast = f"Active publishing account set to {label}."
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(request, error=str(exc), settings_focus="publishing"),
+            status_code=400,
+        )
+    return _settings_publishing_redirect(toast=toast, toast_kind="ok")
+
+
+@router.post("/settings/publish/accounts/{account_id}/delete", response_class=HTMLResponse)
+def settings_social_account_delete(request: Request, account_id: int):
+    from app.publish.account_store import delete_account
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
+    try:
+        delete_account(int(account_id), user.id)
+        toast = "Social account removed from database."
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            _settings_ctx(request, error=str(exc), settings_focus="publishing"),
+            status_code=400,
+        )
+    return _settings_publishing_redirect(toast=toast, toast_kind="info")
 
 
 @router.post("/settings/profile", response_class=HTMLResponse)

@@ -5559,6 +5559,7 @@ def ui_reset_publish_ui(request: Request):
 @router.post("/ui/publish/disconnect/{platform}", response_class=HTMLResponse)
 def ui_publish_disconnect(request: Request, platform: str):
     """Clear YouTube / TikTok OAuth tokens so Gate 4 can Connect again with fresh scopes."""
+    from app.auth.middleware import get_current_user
     from app.publish.tokens import clear_tiktok_tokens, clear_youtube_tokens
 
     key = str(platform or "").strip().lower()
@@ -5570,11 +5571,13 @@ def ui_publish_disconnect(request: Request, platform: str):
             viewing_stage=4,
             error="Unknown platform. Use youtube or tiktok.",
         )
+    user = get_current_user(request)
+    uid = user.id if user else None
     try:
         if key == "youtube":
-            clear_youtube_tokens()
+            clear_youtube_tokens(user_id=uid)
         else:
-            clear_tiktok_tokens()
+            clear_tiktok_tokens(user_id=uid)
     except Exception as exc:
         logger.exception("Disconnect %s failed", key)
         return render(

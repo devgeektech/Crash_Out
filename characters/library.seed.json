@@ -21,9 +21,7 @@
       "visible_traits": "ON-SCREEN: firm nod; jaw set; open hands near chest; watch stays on wrist (no accordion/chopping/expanding palms); blotchy flush when fired up.",
       "lexicon": [
         "Holding space",
-        "Emotional regulation",
-        "Co-regulation",
-        "Setting a boundary",
+        "Boundaries",
         "Tremendous",
         "Witch hunt",
         "Rigged",
@@ -31,13 +29,12 @@
         "Fake news",
         "Total failure",
         "Jira tickets",
-        "Sprint retro",
-        "Stakeholder alignment"
+        "Sprint"
       ],
       "catchphrases": [
-        "I am holding space for your feelings, but touch that thermostat and I tariff the Wi-Fi!",
-        "The HOA fine is a total witch hunt!",
-        "Nobody handles this household better — tremendous deals."
+        "I'm hearing you, but touch that thermostat and I shut off the Wi-Fi!",
+        "That HOA fine is a total witch hunt!",
+        "Nobody runs this house better — tremendous deals."
       ],
       "trigger": "Thermostat off 72F, open garage, utility waste, HOA fines, kids challenging authority, stress-watch alerts.",
       "guru": "Donald J. Trump",
@@ -79,22 +76,20 @@
       "relationships": "Gary: Hates his loud political bluster; weaponizes wellness critiques ('I can smell your cortisol'). | Chris: Mortified by his posture/gloom; tries to 'cure' him with powders. | Chloe: Mutual blackmail — Chloe holds binge drafts; Linda needs Chloe's social reach.",
       "visible_traits": "ON-SCREEN: smile tightens; eyes widen; palms on chest; empty hands attached — never tumbler/cup/bottle or sleeve-wipe thrash.",
       "lexicon": [
-        "Vibrational frequency",
-        "Cellular detox",
-        "Palo Santo",
+        "High vibe",
         "Grounding",
-        "Micro-dosing",
         "Optics",
         "Nextdoor",
         "PTA",
         "Property value",
         "Toxic energy",
-        "Abundance chakra"
+        "Palo Santo",
+        "Clean living"
       ],
       "catchphrases": [
-        "The optics of this family are below median HOA threshold!",
-        "I am cleansed, I am light, I release judgment...",
-        "Your abundance chakra is congested by this neighborhood dispute."
+        "The optics on this family are not HOA-ready!",
+        "I'm calm, I'm light, I release judgment...",
+        "Your energy is so off right now — the whole street can feel it."
       ],
       "trigger": "Public aesthetic breaches, mud/driveway mess, uncoordinated kids, HOA judgment, group-chat screenshots.",
       "guru": "Gwyneth Paltrow / Goop",
@@ -129,20 +124,19 @@
       "relationships": "Gary: Techno-nihilism vs MAGA hustle; proves Gary is getting poorer with data. | Linda: Treats crystals/wellness as superstition; mocks calorie-to-cost ratios. | Chloe: Despises her vanity but trades tech help for cash liquidity.",
       "visible_traits": "ON-SCREEN: small shrug; flat stare aside; tech-neck hunch; earbuds stay on; phone/tablet at chest as matte dim UI only (never bright glow).",
       "lexicon": [
-        "Late-stage capitalism",
+        "We're cooked",
         "NPC behavior",
         "Black-pilled",
         "Simulation",
-        "Entropy",
-        "First principles",
-        "Compute constraints",
-        "Sub-optimal friction",
-        "Scalability"
+        "Math says",
+        "Zero chance",
+        "Not worth it",
+        "Doomscroll"
       ],
       "catchphrases": [
-        "Statistically speaking, Gary, my chances of owning a house are zero.",
-        "Human communication is a bandwidth-constrained legacy protocol.",
-        "Cleaning my room optimizes an asset I will never own."
+        "Dad, math says I'm never owning a house — it's zero.",
+        "Talking IRL is just laggy wifi.",
+        "Cleaning my room won't matter — I'll never own this place."
       ],
       "trigger": "Boomer life advice, adults using outdated slang, chore lectures, interruptions during crypto/doomscroll.",
       "guru": "Elon Musk / Simulation Theory",
@@ -182,16 +176,15 @@
         "Delulu",
         "Rizzless",
         "Brand safety",
-        "Retention drop-off",
-        "Content pillar",
-        "Monetize the breakdown",
-        "Sponsored segment",
-        "Link in bio"
+        "Sponsored",
+        "Link in bio",
+        "For the algorithm",
+        "Content"
       ],
       "catchphrases": [
-        "Lower your voice, Gary, you're clipping my sponsored reel.",
+        "Lower your voice, Gary — you're ruining my sponsored reel.",
         "Poll is live — link in bio for the merch drop!",
-        "Normalize not talking until my routine generates engagement."
+        "Nobody talk until I finish this for the algorithm."
       ],
       "trigger": "Account strikes, shadowbans, bad lighting, clipped audio, interrupted content capture.",
       "guru": "Kris Jenner / Kardashian Dynasty",

@@ -106,7 +106,7 @@ def _engagement_rate(interactions: int, views: int) -> str:
 def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, Any]]:
     """
     Live Instagram Reels card payload, or None if credentials unavailable / API error
-    (caller keeps mock fallback).
+    (caller keeps placeholder fallback).
     """
     if not instagram_credentials_ready(require_token=True):
         return None
@@ -126,20 +126,39 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
     interactions = int(day.get("total_interactions") or 0)
     eng = _engagement_rate(interactions, views)
 
-    # Day totals are the only reliable window for new Unified accounts without history.
-    # Map 7d/30d to the same live snapshot with a clear live flag (zeros until content grows).
-    metric_block = {
-        "views_delta_count": _fmt_delta(views),
-        "views_delta_pct": "—",
-        "views_up": views >= 0,
-        "followers_delta_count": _fmt_delta(0),
-        "followers_delta_pct": "—",
-        "followers_up": True,
-        "avg_duration": "—",
-        "engagement_rate": eng,
-        "secondary_metric_label": "Saves",
-        "secondary_metric_val": f"{saves:,}",
-    }
+    from app.studio.metrics_snapshots import apply_growth_to_block, record_and_growth
+
+    # Day insight totals + follower snapshot history for growth %.
+    growth = record_and_growth("instagram_reels", views=views, followers=followers)
+    metric_block = apply_growth_to_block(
+        {
+            "views_delta_count": _fmt_delta(views),
+            "views_delta_pct": "—",
+            "views_up": True,
+            "followers_delta_count": _fmt_delta(0),
+            "followers_delta_pct": "—",
+            "followers_up": True,
+            "avg_duration": "—",
+            "engagement_rate": eng,
+            "secondary_metric_label": "Saves",
+            "secondary_metric_val": f"{saves:,}",
+        },
+        growth,
+    )
+    # Prefer live day views as the growth count when history is still warming up.
+    if growth.get("views_delta_pct") in (None, "—") and views:
+        metric_block["views_delta_count"] = _fmt_delta(views)
+        metric_block["views_up"] = True
+
+    if username:
+        try:
+            config.instagram_account_username = username
+            from dotenv import set_key
+            from app.config import ENV_PATH
+
+            set_key(ENV_PATH, "INSTAGRAM_ACCOUNT_USERNAME", username)
+        except Exception:
+            pass
 
     return {
         "id": "instagram_reels",
@@ -149,7 +168,7 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
         "brand_color": "#db2777",
         "brand_bg": "#fce7f3",
         "brand_border": "#f472b6",
-        "channel_url": f"https://instagram.com/{username}",
+        "channel_url": f"https://www.instagram.com/{username}/",
         "total_views": views,
         "total_views_fmt": _fmt_count(views),
         "total_followers": followers,
@@ -162,5 +181,6 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
             "7d": dict(metric_block),
             "30d": dict(metric_block),
         },
+        "views_label": "Views (24h)",
         "selected_hint": timeframe,
     }

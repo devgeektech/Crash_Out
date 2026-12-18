@@ -76,7 +76,9 @@ def _assert_live_ready(channel: str) -> None:
             )
         return
     if channel == "instagram_reels":
-        if not instagram_credentials_ready(require_token=True):
+        from app.publish.tokens import instagram_is_connected
+
+        if not instagram_credentials_ready(require_token=True) or not instagram_is_connected():
             raise RuntimeError(
                 "Instagram is not connected. Add Meta SUAT credentials to .env "
                 "and click Connect Instagram in Settings."
