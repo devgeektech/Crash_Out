@@ -10,6 +10,32 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `dd0f086` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-18 — Dynamic social card metrics (YT / TT / IG)
+
+- Added `app/studio/metrics_snapshots.py` (local JSON under `data/`) for ~24h views/follower growth on all three cards.
+- YouTube engagement from recent upload likes+comments/views; IG from Meta day insights; TikTok likes/followers proxy once `user.info.stats` is granted.
+- Instagram auto-connects when `INSTAGRAM_*` SUAT env is present; analytics caches live cards ~90s.
+- TikTok scopes default now includes `user.info.profile` + `user.info.stats`. Remaining client step: add sandbox **Target users**, then Connect once (local + live).
+
+### 2026-12-18 — YouTube dashboard 403 diagnosis
+
+- Public `channels.list` with `YOUTUBE_API_KEY` returns 403 Permission denied (Data API not enabled / key blocked). OAuth `mine=true` then fails with insufficient scopes (`youtube.upload` only). Logged public-path errors; client must enable YouTube Data API v3 on the API-key project (optional: add `youtube.readonly` + reconnect).
+
+### 2026-12-18 — TikTok env sync (new app + @crashout.fans)
+
+- Synced new TikTok Client Key/Secret into `.env` + `.env.local` (local redirect); cleared stale sandbox tokens.
+- Live `.env`: same key/secret, `TIKTOK_REDIRECT_URI=https://admin.crashout.tv/oauth/tiktok/callback`, `TIKTOK_USERNAME=crashout.fans`; restarted `crashout.service`.
+- `.env.example` / `.env.production.example` document local vs production redirect + username `crashout.fans`.
+
+### 2026-12-18 — Dashboard Channel button gated on Connect
+
+- Channel ↗ only opens the live profile when Settings Publishing shows Connected (YT refresh / TT token / IG flag); otherwise shows Connect ↗ → confirm → Settings Publishing. Placeholders no longer link saved env handles while disconnected.
+
+### 2026-12-18 — Script dialogue: natural spoken English
+
+- Agent 1 system + user prompts now hard-require easy conversational US English (contractions, short clauses) while keeping Gary/Linda/Chris/Chloe voices; ban bookish/essay/jargon lines.
+- Softened Character Library lexicon/catchphrases (library.json + seed) toward spoken sitcom lines; Chloe keeps Gen-Z slang.
+
 ### 2026-12-18 — Instagram account Delete button red
 
 - Settings Instagram account-row Delete already used `btn-disconnect` but CSS only styled that class inside `.settings-publish-actions`; extended to `.settings-publish-card .btn-disconnect`.

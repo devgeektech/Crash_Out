@@ -98,9 +98,13 @@ Then reconnect YouTube once (so the new scope is granted). Upload scope stays re
    - For local HTTP testing, use a **Desktop / localhost** redirect entry if the portal separates Web (HTTPS-only) vs Desktop.  
    - If the portal only allows HTTPS for Web, either enable localhost/desktop redirects or share an HTTPS staging callback and we’ll point `TIKTOK_REDIRECT_URI` at that.
 4. Confirm scopes enabled for the app include at least:
+   - `user.info.basic`
+   - `user.info.profile`
+   - `user.info.stats` (needed for dashboard followers / likes / video count)
    - `video.upload`
    - `video.publish`
-5. Save. Retry **Connect TikTok** from Gate 4.
+5. **Sandbox only:** add the creator TikTok account under **Target users** (Sandbox → Target users). Until that account is listed, Connect will hang or fail for that login — everything else in Crash Out can be configured first.
+6. Save. Retry **Connect TikTok** from Settings → Publishing (local or https://admin.crashout.tv).
 
 ---
 

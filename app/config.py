@@ -101,7 +101,8 @@ class PlatformCredentials(BaseModel):
         "TIKTOK_REDIRECT_URI", "http://localhost:8000/oauth/tiktok/callback"
     )
     tiktok_scopes: str = os.getenv(
-        "TIKTOK_SCOPES", "user.info.basic,video.upload,video.publish"
+        "TIKTOK_SCOPES",
+        "user.info.basic,user.info.profile,user.info.stats,video.upload,video.publish",
     )
     tiktok_access_token: str = os.getenv("TIKTOK_ACCESS_TOKEN", "")
     tiktok_refresh_token: str = os.getenv("TIKTOK_REFRESH_TOKEN", "")

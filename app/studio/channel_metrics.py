@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import requests
 
@@ -32,22 +32,114 @@ def _metric_block(
     *,
     views_delta: int = 0,
     followers_delta: int = 0,
+    views_delta_pct: str = "—",
+    followers_delta_pct: str = "—",
     engagement_rate: str = "0%",
     secondary_label: str = "—",
     secondary_val: str = "0",
 ) -> Dict[str, Any]:
     return {
         "views_delta_count": _fmt_delta(views_delta),
-        "views_delta_pct": "—",
+        "views_delta_pct": views_delta_pct,
         "views_up": views_delta >= 0,
         "followers_delta_count": _fmt_delta(followers_delta),
-        "followers_delta_pct": "—",
+        "followers_delta_pct": followers_delta_pct,
         "followers_up": followers_delta >= 0,
         "avg_duration": "—",
         "engagement_rate": engagement_rate,
         "secondary_metric_label": secondary_label,
         "secondary_metric_val": secondary_val,
     }
+
+
+def _engagement_pct(interactions: int, views: int) -> str:
+    if views <= 0:
+        return "0%"
+    return f"{(interactions / views) * 100:.1f}%"
+
+
+def _with_growth(
+    platform: str,
+    *,
+    views: int,
+    followers: int,
+    engagement_rate: str,
+    secondary_label: str,
+    secondary_val: str,
+) -> Dict[str, Any]:
+    from app.studio.metrics_snapshots import apply_growth_to_block, record_and_growth
+
+    block = _metric_block(
+        engagement_rate=engagement_rate,
+        secondary_label=secondary_label,
+        secondary_val=secondary_val,
+    )
+    growth = record_and_growth(platform, views=views, followers=followers)
+    return apply_growth_to_block(block, growth)
+
+
+def _youtube_recent_engagement(api_key: str, channel_id: str) -> Tuple[str, int, int]:
+    """
+    Engagement ≈ (likes + comments) / views across recent uploads.
+    Returns (rate_str, interactions, recent_views).
+    """
+    try:
+        meta = requests.get(
+            "https://www.googleapis.com/youtube/v3/channels",
+            params={"part": "contentDetails", "id": channel_id, "key": api_key},
+            timeout=30,
+        )
+        mdata = meta.json() if meta.content else {}
+        items = mdata.get("items") if isinstance(mdata.get("items"), list) else []
+        if meta.status_code >= 400 or not items:
+            return "0%", 0, 0
+        uploads = (
+            ((items[0].get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+            or ""
+        )
+        if not uploads:
+            return "0%", 0, 0
+        pl = requests.get(
+            "https://www.googleapis.com/youtube/v3/playlistItems",
+            params={
+                "part": "contentDetails",
+                "playlistId": uploads,
+                "maxResults": 15,
+                "key": api_key,
+            },
+            timeout=30,
+        )
+        pdata = pl.json() if pl.content else {}
+        pitems = pdata.get("items") if isinstance(pdata.get("items"), list) else []
+        ids = [
+            str((it.get("contentDetails") or {}).get("videoId") or "").strip()
+            for it in pitems
+        ]
+        ids = [i for i in ids if i][:15]
+        if not ids:
+            return "0%", 0, 0
+        vids = requests.get(
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={
+                "part": "statistics",
+                "id": ",".join(ids),
+                "key": api_key,
+            },
+            timeout=30,
+        )
+        vdata = vids.json() if vids.content else {}
+        vitems = vdata.get("items") if isinstance(vdata.get("items"), list) else []
+        likes = comments = views = 0
+        for it in vitems:
+            st = it.get("statistics") or {}
+            likes += int(st.get("likeCount") or 0)
+            comments += int(st.get("commentCount") or 0)
+            views += int(st.get("viewCount") or 0)
+        interactions = likes + comments
+        return _engagement_pct(interactions, views), interactions, views
+    except Exception as exc:
+        logger.debug("YouTube engagement sample failed: %s", exc)
+        return "0%", 0, 0
 
 
 def _handle(raw: str) -> str:
@@ -108,6 +200,9 @@ def instagram_channel_url() -> str:
     return "https://www.instagram.com/"
 
 
+PUBLISH_CONNECT_URL = "/settings?focus=publishing#publishing"
+
+
 def _empty_channel(
     *,
     channel_id: str,
@@ -117,7 +212,7 @@ def _empty_channel(
     brand_color: str,
     brand_bg: str,
     brand_border: str,
-    channel_url: str,
+    channel_url: str = "",
     follower_label: str,
 ) -> Dict[str, Any]:
     block = _metric_block()
@@ -129,7 +224,10 @@ def _empty_channel(
         "brand_color": brand_color,
         "brand_bg": brand_bg,
         "brand_border": brand_border,
-        "channel_url": channel_url,
+        # No outbound Channel link until Settings shows Connected.
+        "channel_url": (channel_url or "").strip(),
+        "connect_url": PUBLISH_CONNECT_URL,
+        "connected": False,
         "total_views": 0,
         "total_views_fmt": "0",
         "total_followers": 0,
@@ -186,7 +284,18 @@ def _youtube_card_from_item(item: Dict[str, Any], *, handle_hint: str = "") -> D
         url = f"https://www.youtube.com/@{handle}"
     else:
         url = youtube_channel_url()
-    block = _metric_block(secondary_label="Videos", secondary_val=f"{videos:,}")
+    api_key = (getattr(config, "youtube_api_key", None) or os.getenv("YOUTUBE_API_KEY") or "").strip()
+    eng = "0%"
+    if api_key and cid:
+        eng, _, _ = _youtube_recent_engagement(api_key, cid)
+    block = _with_growth(
+        "youtube_shorts",
+        views=views,
+        followers=subs,
+        engagement_rate=eng,
+        secondary_label="Videos",
+        secondary_val=f"{videos:,}",
+    )
     return {
         "id": "youtube_shorts",
         "name": "YouTube Shorts",
@@ -237,6 +346,10 @@ def fetch_youtube_channel_metrics() -> Optional[Dict[str, Any]]:
             items = data.get("items") if isinstance(data.get("items"), list) else []
             if resp.status_code < 400 and items:
                 return _youtube_card_from_item(items[0], handle_hint=handle)
+            logger.warning(
+                "YouTube public channels.list failed (key/id path) — check YOUTUBE_API_KEY + Data API v3: %s",
+                data.get("error") or resp.text[:240],
+            )
         except Exception as exc:
             logger.warning("YouTube public channel lookup failed: %s", exc)
 
@@ -278,7 +391,11 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
             return None
         tokens = refresh_tiktok_access_token()
         access = tokens.get("access_token") or config.tiktok_access_token
-        fields = "open_id,union_id,avatar_url,display_name,username,follower_count,following_count,likes_count,video_count"
+        # user.info.stats fields need that scope on the TikTok app + Connect grant.
+        fields = (
+            "open_id,union_id,avatar_url,display_name,username,"
+            "follower_count,following_count,likes_count,video_count"
+        )
         resp = requests.get(
             "https://open.tiktokapis.com/v2/user/info/",
             headers={"Authorization": f"Bearer {access}"},
@@ -291,7 +408,7 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
             resp = requests.get(
                 "https://open.tiktokapis.com/v2/user/info/",
                 headers={"Authorization": f"Bearer {access}"},
-                params={"fields": "open_id,display_name,avatar_url"},
+                params={"fields": "open_id,display_name,avatar_url,username"},
                 timeout=45,
             )
             data = resp.json() if resp.content else {}
@@ -317,11 +434,17 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
         followers = int(user.get("follower_count") or 0)
         likes = int(user.get("likes_count") or 0)
         videos = int(user.get("video_count") or 0)
-        # TikTok user.info does not always return view totals; use likes as secondary.
+        # TikTok Login Kit rarely returns lifetime video views; likes are the public proxy KPI.
         url = f"https://www.tiktok.com/@{username}" if username else tiktok_channel_url()
-        block = _metric_block(
-            secondary_label="Likes",
-            secondary_val=_fmt_count(likes) if likes else "0",
+        # Engagement proxy: avg likes per follower (dynamic until video.list views exist).
+        eng = _engagement_pct(likes, followers) if followers > 0 else ("0%" if likes <= 0 else "new")
+        block = _with_growth(
+            "tiktok",
+            views=likes,
+            followers=followers,
+            engagement_rate=eng,
+            secondary_label="Videos",
+            secondary_val=f"{videos:,}",
         )
         return {
             "id": "tiktok",
@@ -332,7 +455,7 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
             "brand_bg": "#e0f2fe",
             "brand_border": "#7dd3fc",
             "channel_url": url,
-            "total_views": likes,  # best available engagement proxy when views absent
+            "total_views": likes,
             "total_views_fmt": _fmt_count(likes),
             "total_followers": followers,
             "total_followers_fmt": _fmt_count(followers),
@@ -348,45 +471,42 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
 
 
 def placeholder_youtube() -> Dict[str, Any]:
-    handle = youtube_channel_handle()
     return _empty_channel(
         channel_id="youtube_shorts",
         name="YouTube Shorts",
-        sub_label=f"@{handle} · connect for live stats" if handle else "Connect YouTube for live stats",
+        sub_label="Connect YouTube for live stats",
         icon_type="youtube",
         brand_color="#ef4444",
         brand_bg="#fee2e2",
         brand_border="#fca5a5",
-        channel_url=youtube_channel_url(),
+        channel_url="",
         follower_label="Subscribers",
     )
 
 
 def placeholder_tiktok() -> Dict[str, Any]:
-    user = tiktok_username()
     return _empty_channel(
         channel_id="tiktok",
         name="TikTok",
-        sub_label=f"@{user} · connect for live stats" if user else "Connect TikTok for live stats",
+        sub_label="Connect TikTok for live stats",
         icon_type="tiktok",
         brand_color="#0284c7",
         brand_bg="#e0f2fe",
         brand_border="#7dd3fc",
-        channel_url=tiktok_channel_url(),
+        channel_url="",
         follower_label="Followers",
     )
 
 
 def placeholder_instagram() -> Dict[str, Any]:
-    user = instagram_username()
     return _empty_channel(
         channel_id="instagram_reels",
         name="Instagram Reels",
-        sub_label=f"@{user} · connect for live stats" if user else "Connect Instagram for live stats",
+        sub_label="Connect Instagram for live stats",
         icon_type="instagram",
         brand_color="#db2777",
         brand_bg="#fce7f3",
         brand_border="#f472b6",
-        channel_url=instagram_channel_url(),
+        channel_url="",
         follower_label="Followers",
     )
