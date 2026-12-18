@@ -8,7 +8,65 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `dc335a2` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `dd0f086` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-18 — Instagram account Delete button red
+
+- Settings Instagram account-row Delete already used `btn-disconnect` but CSS only styled that class inside `.settings-publish-actions`; extended to `.settings-publish-card .btn-disconnect`.
+
+### 2026-12-18 — TikTok Disconnect stuck on Connected
+
+- Settings Disconnect cleared `.env` tokens but `social_accounts.connected` stayed true; status `_merge` forced Connected.
+- `clear_tiktok_tokens` / `clear_youtube_tokens` now take `user_id` and mark DB rows disconnected; `_merge` no longer lets a stale DB row override cleared YT/TT tokens.
+
+### 2026-12-18 — Dashboard Channel links: real YT + TikTok
+
+- TikTok was still `@testcrashout`; set `TIKTOK_USERNAME=crashout.fand` (local + live).
+- YouTube had no handle; added `YOUTUBE_CHANNEL_ID=UCxh7cCqu-Z1zA_1HPCXD8jA` and Channel button → `youtube.com/channel/...`. Public insights lookup prefers channel id over handle.
+- Synced `channel_metrics.py` / `config.py` to live and restarted `crashout.service`.
+
+### 2026-12-18 — Dashboard Social Growth: remove timeframe filter
+
+- Removed Last 24 Hours / 7 Days / 30 Days switcher + `setTimeframe` JS from Channel Performance & Social Growth; cards show a single metrics block. Live Tracking badge kept.
+
+### 2026-12-18 — Live YOUTUBE_API_KEY synced for dashboard card
+
+- Confirmed local `.env` already had Data API key; wrote same `YOUTUBE_API_KEY` into live `/var/www/Crash_Out/.env` and restarted `crashout.service`. Dashboard insights still need GCP redirect URIs + channel `@handle` / Connect.
+
+### 2026-12-18 — Client GCP steps include dashboard YT insights
+
+- Extended `docs/CLIENT_OAUTH_LOCAL_REDIRECTS.md` §1b: enable YouTube Data API v3, create/restrict API key (`YOUTUBE_API_KEY`), set `@handle`, optional `youtube.readonly` for OAuth `mine=true` fallback. Card uses public `channels.list` stats (views/subs/videos).
+
+### 2026-12-18 — YouTube live `redirect_uri_mismatch` check
+
+- Verified live `/var/www/Crash_Out/.env` already has production redirects:
+  `YOUTUBE_PUBLISH_REDIRECT_URI` / `TIKTOK_REDIRECT_URI` / `INSTAGRAM_REDIRECT_URI` → `https://admin.crashout.tv/oauth/.../callback`.
+- Runtime `build_youtube_auth_url()` sends `redirect_uri=https://admin.crashout.tv/oauth/youtube/callback` — env is not the mismatch source.
+- Local harden: `_local_callback_uri` derives public callback from request when `.env` still has localhost; `YOUTUBE_OAUTH_WEB_CLIENT` + `.env.example` + `CLIENT_OAUTH_LOCAL_REDIRECTS.md` document the production URI.
+- Remaining action (Google Console, not server `.env`): add `https://admin.crashout.tv/oauth/youtube/callback` (+ origin `https://admin.crashout.tv`) on the OAuth Web client.
+
+### 2026-12-18 — Instagram App ID/Secret prefilled (masked)
+
+- Settings Instagram form prefills **App ID** and a **masked App Secret** from the active DB account / config; both remain editable.
+- Saving with the masked secret (or blank) keeps the existing Fernet-encrypted secret; a new paste replaces it. Access token optional when one is already saved.
+
+### 2026-12-18 — Social accounts DB + Settings credential UI
+
+- **Review:** Vidu/OpenAI/Telegram already Fernet-encrypted in `user_settings`; YT/TT/IG publish tokens were plaintext `.env` only; `episodes`/`pitches`/`scripts` tables exist but live state still uses JSON files.
+- **New migration `008`:** `social_accounts` (encrypted client/app tokens per platform, multi-account, `is_active`) + `publish_jobs` (Gate 4 history).
+- **Store:** `app/publish/account_store.py` — upsert/list/activate/delete + `.env` bootstrap; applied on login via `apply_user_credentials_to_config`.
+- **Settings UI:** Instagram Add/update form (App ID, Secret, token, User ID) + account list (Set active / Delete) — clients manage without server `.env`.
+- **Follow-ups:** wire `episodes.payload` on save; Agent 0 keys (News/Reddit) into Settings if clients need them; AWS stays infra `.env`.
+
+### 2026-12-18 — Instagram Disconnect + live dashboard channels
+
+- Instagram Disconnect stuck Connected because `instagram_is_connected()` auto-true while SUAT remained; now flag-only (`INSTAGRAM_PUBLISH_CONNECTED`), Disconnect clears flag (+ `os.environ`).
+- Dashboard Channel links no longer hardcode `@crashout_series` / `crashout_tv`; use live handles / `YOUTUBE_CHANNEL_HANDLE`, `TIKTOK_USERNAME`, `INSTAGRAM_ACCOUNT_USERNAME`.
+- Removed fake inflated social mock numbers; cards use live YT/TT/IG APIs when connected, else zeros + correct profile URL.
+
+### 2026-12-17 — Live pull master (Instagram poll fix)
+
+- Fast-forward `/var/www/Crash_Out` `dc335a2` → `dd0f086`; restarted `crashout.service` (active).
 
 ### 2026-12-17 — Instagram container poll fix
 

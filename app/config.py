@@ -83,6 +83,9 @@ class PlatformCredentials(BaseModel):
         "YOUTUBE_PUBLISH_CLIENT_SECRETS_FILE", ""
     )
     youtube_publish_account_email: str = os.getenv("YOUTUBE_PUBLISH_ACCOUNT_EMAIL", "")
+    # Public channel handle / id for dashboard Channel links (without @)
+    youtube_channel_handle: str = os.getenv("YOUTUBE_CHANNEL_HANDLE", "")
+    youtube_channel_id: str = os.getenv("YOUTUBE_CHANNEL_ID", "")
     youtube_publish_scopes: str = os.getenv(
         "YOUTUBE_PUBLISH_SCOPES", "https://www.googleapis.com/auth/youtube.upload"
     )
@@ -103,6 +106,8 @@ class PlatformCredentials(BaseModel):
     tiktok_access_token: str = os.getenv("TIKTOK_ACCESS_TOKEN", "")
     tiktok_refresh_token: str = os.getenv("TIKTOK_REFRESH_TOKEN", "")
     tiktok_open_id: str = os.getenv("TIKTOK_OPEN_ID", "")
+    # Public TikTok @username for dashboard Channel links (without @)
+    tiktok_username: str = os.getenv("TIKTOK_USERNAME", "")
 
     # Gate 4 — Instagram Reels (Meta Unified Login / system-user token)
     instagram_app_id: str = os.getenv("INSTAGRAM_APP_ID", "")

@@ -2932,6 +2932,7 @@ a {
 }
 
 .settings-publish-actions .btn-disconnect,
+.settings-publish-card .btn-disconnect,
 .publish-disconnect-modal-actions .btn-disconnect {
     background: #b91c1c;
     color: #fff;
@@ -2940,6 +2941,7 @@ a {
 }
 
 .settings-publish-actions .btn-disconnect:hover,
+.settings-publish-card .btn-disconnect:hover,
 .publish-disconnect-modal-actions .btn-disconnect:hover {
     background: #991b1b;
     border-color: #991b1b;

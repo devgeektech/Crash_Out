@@ -27,10 +27,12 @@ YOUTUBE_OAUTH_WEB_CLIENT: Dict[str, Any] = {
     "redirect_uris": [
         "http://localhost:8000/oauth/youtube/callback",
         "http://127.0.0.1:8000/oauth/youtube/callback",
+        "https://admin.crashout.tv/oauth/youtube/callback",
     ],
     "javascript_origins": [
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+        "https://admin.crashout.tv",
     ],
 }
 
