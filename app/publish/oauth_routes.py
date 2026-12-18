@@ -45,31 +45,47 @@ a{{color:#ff2d8a}}
     return HTMLResponse(html)
 
 
-def _local_callback_uri(request: Request, path: str, configured: str) -> str:
-    """
-    Prefer configured redirect when host matches; otherwise mirror the browser
-    host for localhost / 127.0.0.1 local testing.
-    """
-    configured = (configured or "").strip()
+def _request_callback_uri(request: Request, path: str) -> str:
     host = (request.url.hostname or "").lower()
-    if host not in {"localhost", "127.0.0.1"}:
-        return configured
-    scheme = request.url.scheme or "http"
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    scheme = forwarded_proto or (request.url.scheme or "http")
+    if host not in {"localhost", "127.0.0.1"} and scheme == "http":
+        # TLS usually terminates at nginx; prefer https for public Connect callbacks.
+        scheme = "https"
     port = request.url.port
     if port and port not in (80, 443):
         base = f"{scheme}://{host}:{port}"
     else:
         base = f"{scheme}://{host}"
-    local_uri = f"{base.rstrip('/')}{path}"
-    if not configured:
-        return local_uri
-    # If .env points at the other loopback host, follow the browser instead.
+    return f"{base.rstrip('/')}{path}"
+
+
+def _local_callback_uri(request: Request, path: str, configured: str) -> str:
+    """
+    Resolve the OAuth redirect_uri for this browser request.
+
+    - Localhost / 127.0.0.1: mirror the browser host (Google treats them as different).
+    - Public host: use configured production URI when set; if .env still has
+      localhost (common copy-paste mistake), derive from the request host instead.
+    """
+    configured = (configured or "").strip()
+    host = (request.url.hostname or "").lower()
+    derived = _request_callback_uri(request, path)
     try:
-        cfg_host = (urlparse(configured).hostname or "").lower()
+        cfg_host = (urlparse(configured).hostname or "").lower() if configured else ""
     except Exception:
         cfg_host = ""
+
+    if host not in {"localhost", "127.0.0.1"}:
+        if not configured or cfg_host in {"localhost", "127.0.0.1"}:
+            return derived
+        return configured
+
+    if not configured:
+        return derived
+    # If .env points at the other loopback host, follow the browser instead.
     if cfg_host in {"localhost", "127.0.0.1"} and cfg_host != host:
-        return local_uri
+        return derived
     return configured
 
 
@@ -141,7 +157,15 @@ def youtube_oauth_callback(
             page.delete_cookie(REDIRECT_COOKIE_YT, path="/")
             page.delete_cookie(NEXT_COOKIE, path="/")
             return page
-        save_youtube_refresh_token(refresh, access_token=access or None)
+        uid = None
+        try:
+            from app.auth.middleware import get_current_user
+
+            u = get_current_user(request)
+            uid = u.id if u else None
+        except Exception:
+            uid = None
+        save_youtube_refresh_token(refresh, access_token=access or None, user_id=uid)
         logger.info("YouTube refresh token saved")
         page = _ok_page(
             "YouTube connected",
@@ -239,10 +263,19 @@ def tiktok_oauth_callback(
     redirect = (request.cookies.get(REDIRECT_COOKIE_TT) or "").strip() or None
     try:
         tokens = exchange_tiktok_code(code, code_verifier=verifier, redirect_uri=redirect)
+        uid = None
+        try:
+            from app.auth.middleware import get_current_user
+
+            u = get_current_user(request)
+            uid = u.id if u else None
+        except Exception:
+            uid = None
         save_tiktok_tokens(
             access_token=str(tokens.get("access_token") or ""),
             refresh_token=str(tokens.get("refresh_token") or ""),
             open_id=str(tokens.get("open_id") or ""),
+            user_id=uid,
         )
         granted = str(tokens.get("scope") or "").strip()
         logger.info(

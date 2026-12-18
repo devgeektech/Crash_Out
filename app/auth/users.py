@@ -489,5 +489,23 @@ def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> No
         config.openai_model = env_model
         os.environ["OPENAI_MODEL"] = env_model
 
+    # Social publishing accounts (encrypted in social_accounts; .env bootstrap once)
+    try:
+        from app.publish.account_store import (
+            apply_account_to_runtime,
+            bootstrap_from_env,
+            get_active_account,
+            list_accounts,
+        )
+
+        if not list_accounts(uid):
+            bootstrap_from_env(uid)
+        for platform in ("youtube", "tiktok", "instagram"):
+            acct = get_active_account(platform, user_id=uid, include_secrets=True)
+            if acct:
+                apply_account_to_runtime(acct)
+    except Exception:
+        pass
+
     _creds_applied_for = uid
     _creds_applied_at = now

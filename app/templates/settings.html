@@ -139,7 +139,7 @@
                 <div>
                     <h2>Publishing connections</h2>
                     <p class="muted settings-secure-note">
-                        Connect YouTube, TikTok, and Instagram here for Gate 4 live publish. Shopify stays stubbed until that API is wired.
+                        Connect YouTube / TikTok (OAuth) and manage Instagram tokens here. Credentials are stored encrypted in the database so clients do not need server .env access. Shopify stays stubbed for now.
                     </p>
                 </div>
             </header>
@@ -213,8 +213,83 @@
                         {% endif %}
                     </div>
                     <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
-                        {% if ig.get('account_username') %}@{{ ig.account_username }} · Meta system-user token{% elif ig.get('client_configured') %}Meta Unified Login (SUAT) in .env — click Connect to verify.{% else %}Add INSTAGRAM_* credentials in .env first.{% endif %}
+                        {% if ig.get('connected') and ig.get('account_username') %}
+                        Active: @{{ ig.account_username }}
+                        {% elif ig.get('db_backed') %}
+                        Accounts saved — Set active or Connect to verify.
+                        {% else %}
+                        Add credentials below (encrypted in database).
+                        {% endif %}
                     </p>
+
+                    {% set ig_accounts = ig.get('accounts') if ig is mapping else [] %}
+                    {% if ig_accounts %}
+                    <div style="margin: 0.55rem 0; display: flex; flex-direction: column; gap: 0.35rem;">
+                        {% for acct in ig_accounts %}
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, #fbf7fa);">
+                            <div style="font-size: 0.78rem; font-weight: 400;">
+                                <strong>@{{ acct.username or acct.account_label or 'instagram' }}</strong>
+                                {% if acct.is_active and acct.connected %}<span class="publish-status-pill is-connected" style="margin-left: 0.25rem;">Active</span>{% endif %}
+                            </div>
+                            <div style="display: flex; gap: 0.3rem;">
+                                {% if not acct.is_active %}
+                                <form method="post" action="/settings/publish/accounts/{{ acct.id }}/activate">
+                                    <button class="btn btn-sm btn-connect" type="submit">Set active</button>
+                                </form>
+                                {% endif %}
+                                <form method="post" action="/settings/publish/accounts/{{ acct.id }}/delete" onsubmit="return confirm('Remove this Instagram account from the database?');">
+                                    <button class="btn btn-sm btn-disconnect" type="submit">Delete</button>
+                                </form>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <details style="margin: 0.45rem 0 0.65rem;" {% if not ig.get('accounts') %}open{% endif %}>
+                        <summary style="cursor: pointer; font-size: 0.78rem; font-weight: 600;">Add / update credentials</summary>
+                        <form method="post" action="/settings/publish/accounts/instagram" style="margin-top: 0.65rem; display: grid; gap: 0.45rem;">
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">Label (optional)</span>
+                                <input type="text" name="account_label" placeholder="e.g. Crash Out main" />
+                            </label>
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">Instagram username</span>
+                                <input type="text" name="username" placeholder="crashout.fans" value="{{ ig.form_username or ig.account_username or '' }}" />
+                            </label>
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">Instagram User ID</span>
+                                <input type="text" name="user_id_ig" placeholder="1784147…" value="{{ ig.form_user_id or '' }}" {% if not ig.form_user_id %}required{% endif %} />
+                            </label>
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">App ID</span>
+                                <input type="text" name="app_id" placeholder="Meta Instagram App ID" value="{{ ig.form_app_id or '' }}" autocomplete="off" />
+                            </label>
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">App Secret</span>
+                                <input
+                                    type="text"
+                                    name="app_secret"
+                                    value="{{ ig.form_app_secret_masked or '' }}"
+                                    placeholder="{% if ig.form_has_app_secret %}Saved (masked) — edit to replace{% else %}Meta App Secret{% endif %}"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                />
+                            </label>
+                            <label class="field" style="margin: 0;">
+                                <span class="field-label">Access token (SUAT)</span>
+                                <input
+                                    type="password"
+                                    name="access_token"
+                                    placeholder="{% if ig.form_has_access_token %}Saved — leave blank to keep{% else %}EAA…{% endif %}"
+                                    {% if not ig.form_has_access_token %}required{% endif %}
+                                    autocomplete="off"
+                                />
+                            </label>
+                            <button class="btn btn-sm btn-connect" type="submit" style="justify-self: start;">Save &amp; verify</button>
+                        </form>
+                    </details>
+
                     <div class="settings-publish-actions">
                         {% if ig.get('connected') or ig.get('oauth_complete') %}
                         <button
@@ -222,12 +297,10 @@
                             type="button"
                             onclick="openPublishDisconnectModal('instagram', 'Instagram Reels')"
                         >Disconnect</button>
-                        {% elif ig.get('client_configured') %}
+                        {% else %}
                         <form method="post" action="/settings/publish/connect/instagram">
                             <button class="btn btn-sm btn-connect" type="submit">Connect</button>
                         </form>
-                        {% else %}
-                        <span class="muted" style="font-size: 0.78rem;">Add Instagram App ID / Secret / token / user id in .env first.</span>
                         {% endif %}
                     </div>
                 </div>

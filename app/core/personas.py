@@ -63,6 +63,9 @@ PERSONA_DIRECTIVES: Tuple[str, ...] = (
     "NON-VISUAL = Character Library craft (identity, psychology, inner conflict, behavior, style, tone, pacing, relationships).",
     "No Real Healing: empathy instantly subverts into selfish fixation / parody-guru bit (no real names) / money-status agenda.",
     "Dialect + behavior follow each roster line from the Character Library (tone/pacing/lexicon/relationships).",
+    "Speech: natural conversational American English — short spoken clauses, contractions, easy words. "
+    "Never bookish/essay diction. Keep each character's vibe (Gary therapist→rally, Linda faux-zen panic, "
+    "Chris deadpan teen, Chloe Gen-Z slang / momager) without sounding like a textbook.",
     "Visible: every dialogue.action + silent cast in scene_action shows that character's Library visible_traits — never generic nods.",
     "Escalation: suburban decorum → unhinged crash-out by scene end.",
     "Props: ≤1 attached signature prop (wrist-watch flash / chest phone matte-dim / earbuds); ban tumbler/ring-light juggling / orphan hands.",

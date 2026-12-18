@@ -484,7 +484,19 @@ Names: {names_formatted}
 PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in gestures; VISUAL SoT = reference PNGs only — never narrate clothes/outfit):
 {persona_rules}
 Library gestures (hands on arms+torso — for dialogue[].action / scene_action ONLY): {gesture_line}.
-dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; use Say:/lexicon from roster. Vidu keeps PNG clothes — never restate outfits in JSON fields.
+dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; use Say:/lexicon from roster as LIGHT flavor (≤1 tiny spoken hit), never as dense jargon dumps. Vidu keeps PNG clothes — never restate outfits in JSON fields.
+
+DIALOGUE SPEECH (hard — every dialogue[].text):
+- Sound like real people talking out loud on a sitcom — natural, easy US English a 12-year-old can follow on first listen.
+- Use contractions (I'm, don't, that's, you're, we're). Prefer short punchy clauses over long compound sentences.
+- Ban bookish / essay / corporate-whitepaper diction: no "bandwidth-constrained", "legacy protocol", "vibrational frequency", "cellular detox", "first principles", "compute constraints", "sub-optimal friction", "co-regulation", "holding space for your feelings" as full stiff sentences, or similar thesaurus lines.
+- Keep CHARACTER VOICE without hard words:
+  · Gary — starts soft dad/therapist, snaps to loud grievance-rally (tremendous / rigged / witch hunt) in plain talk.
+  · Linda — breathy wellness → status panic (optics / Nextdoor / PTA) in everyday words.
+  · Chris — flat deadpan teen; cold truth with simple words ("math says zero", "we're cooked"), not lecture-speak.
+  · Chloe — Gen-Z slang + little momager (cooked / major L / delulu / brand safety / link in bio) — still clear and short.
+- Lexicon/catchphrase words are seasoning (≤1 per character per episode), woven into casual lines — never the whole line as a slogan dump.
+- Read-aloud test: if it sounds like a book, LinkedIn post, or academic paper, rewrite simpler. Comedy stays sharp; vocabulary stays easy.
 
 CAST PRESENCE (mandatory):
 - Include EVERY cast member ({cast_csv}) across the WHOLE episode — each speaks ≥1 line; each is visibly present in ≥4 of {SCENE_COUNT} scenes (silent OK; still reacting in scene_action).
@@ -509,7 +521,7 @@ EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
 6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
 7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
 8. Character Consistency — Voice/lexicon + Library gestures in action/scene_action only; cast_behavior non-visual, emotion-shifted per scene; simple one-beat gestures.
-9. Dialogue Quality — Distinct voices; concrete > abstract; each Say: lexicon ≤1 use per character/episode.
+9. Dialogue Quality — Distinct voices; natural conversational English (easy to hear); concrete > abstract; each Say: lexicon ≤1 light use per character/episode; zero bookish/essay wording.
 10. Dialogue→Story — Each line escalates, reveals, or pushes climax; cut pure reaction filler.
 11. Humour Development — Plant → callback → topper; S3–S5 funnier because of S1–S2.
 12. Escalation — S1 trigger → S2 pressure → S3/S4 crack → S5 peak; no early peak/flatline.
@@ -524,7 +536,8 @@ APPLY WHILE WRITING:
 - S4: speak CLIMAX OBJECT/ACTION from the user list as the physical crack/reversal; scene title names THAT beat.
 - S5: finish the same climax object/action + exact MERCH HOOK as closing twist clause — not `HOOK: explanation`.
 - Across: ≥2 mid-nouns spoken in S2–S4 + climax object in S4/S5 + merch; vary prop_lock/pace/cast_behavior/camera_footer/camera_cue/action gestures; Vidu section order + char cap unchanged.
-- Avoid: off-topic S1; abstract status talk with no pitch props; generic checklist nouns; cloned prop_lock/pace/camera; rewritten merch; climax that ignores the listed object; the SAME Wide→Medium→Left→Right→OTS ladder every episode.
+- Dialogue pass: every line must pass the read-aloud test (spoken sitcom, not bookish). Keep Gary/Linda/Chris/Chloe voices via tone + 1 light lexicon hit max — never stiff jargon paragraphs.
+- Avoid: off-topic S1; abstract status talk with no pitch props; generic checklist nouns; cloned prop_lock/pace/camera; rewritten merch; climax that ignores the listed object; the SAME Wide→Medium→Left→Right→OTS ladder every episode; thesaurus / LinkedIn / academic dialogue.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); walls = solid flat color (NEVER ruled/grid/notebook/height-chart lines); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase. Rotate coverage across S1–S5 AND invent a fresh mix for THIS episode (do not clone yesterday's ladder).
 
@@ -1118,7 +1131,10 @@ class Agent1Scriptwriter:
                 f"CHARACTER INVOLVEMENT while every cast id stays visible each scene; "
                 f"≤{MAX_VIDU_SOUNDS} speakers/scene; no named extras (anonymous crowd only); "
                 f"speak the listed MID-STORYLINE NOUNS in S2–S4 inside existing 3 lines/7–10 words; "
-                f"speak CLIMAX OBJECT/ACTION in S4 or S5; each Say: lexicon ≤1 use per character/episode; "
+                f"speak CLIMAX OBJECT/ACTION in S4 or S5; each Say: lexicon ≤1 light spoken use per character/episode; "
+                f"dialogue[].text = natural easy conversational English (contractions, short clauses) with each "
+                f"character's vibe (Chloe Gen-Z slang, Chris deadpan simple, Gary soft→rally, Linda zen→panic) — "
+                f"NO bookish/essay/jargon lines; "
                 f"vary prop_lock + pace + cast_behavior vibe per scene; scene titles describe THIS beat "
                 f"(never stamp The Refusal/Voucher/Upgrade unless those words are in the pitch); "
                 f"S5 earns MERCH PUNCHLINE as a spoken twist — NEVER `MERCH: explanation` colon-label; "

@@ -217,23 +217,16 @@
                 
                 <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
                     <!-- Live indicator -->
+                    {% if social_metrics.any_live %}
                     <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px;">
                         <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #16a34a;"></span>
                         Live Tracking
                     </span>
-
-                    <!-- Timeframe Switcher Tabs -->
-                    <div class="timeframe-switcher" style="display: inline-flex; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 3px;">
-                        <button type="button" class="btn btn-sm timeframe-btn {% if selected_timeframe == '24h' or not selected_timeframe %}btn-primary{% else %}btn-outline{% endif %}" data-tf="24h" onclick="setTimeframe('24h')" style="font-size: 0.78rem; padding: 0.25rem 0.65rem; border-radius: 6px;">
-                            Last 24 Hours
-                        </button>
-                        <button type="button" class="btn btn-sm timeframe-btn {% if selected_timeframe == '7d' %}btn-primary{% else %}btn-outline{% endif %}" data-tf="7d" onclick="setTimeframe('7d')" style="font-size: 0.78rem; padding: 0.25rem 0.65rem; border-radius: 6px;">
-                            Last 7 Days
-                        </button>
-                        <button type="button" class="btn btn-sm timeframe-btn {% if selected_timeframe == '30d' %}btn-primary{% else %}btn-outline{% endif %}" data-tf="30d" onclick="setTimeframe('30d')" style="font-size: 0.78rem; padding: 0.25rem 0.65rem; border-radius: 6px;">
-                            Last 30 Days
-                        </button>
-                    </div>
+                    {% else %}
+                    <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 999px;">
+                        Connect channels for live stats
+                    </span>
+                    {% endif %}
                 </div>
             </div>
 
@@ -258,16 +251,30 @@
                                     <span class="muted" style="font-size: 0.75rem; font-weight: 400;">{{ ch.sub_label }}</span>
                                 </div>
                             </div>
+                            {% if ch.get('connected') and ch.get('channel_url') %}
                             <a href="{{ ch.channel_url }}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="font-size: 0.72rem; padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;" title="Open {{ ch.name }} Channel">
                                 <span>Channel</span>
                                 <span>↗</span>
                             </a>
+                            {% else %}
+                            <a
+                                href="{{ ch.connect_url or '/settings?focus=publishing#publishing' }}"
+                                class="btn btn-outline btn-sm"
+                                style="font-size: 0.72rem; padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;"
+                                title="Connect {{ ch.name }} in Settings"
+                                data-confirm="{{ ch.name }} is not connected. Open Settings → Publishing to connect?"
+                                onclick="return window.confirm(this.getAttribute('data-confirm') || 'Connect this account in Settings?');"
+                            >
+                                <span>Connect</span>
+                                <span>↗</span>
+                            </a>
+                            {% endif %}
                         </div>
 
                         <!-- Core KPIs: Views & Followers -->
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1.15rem; padding: 0.85rem 1rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
                             <div>
-                                <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">Total Views</span>
+                                <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">{{ ch.get('views_label') or 'Total Views' }}</span>
                                 <div style="font-size: 1.65rem; font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
                                     {{ ch.total_views_fmt }}
                                 </div>
@@ -281,41 +288,46 @@
                         </div>
                     </div>
 
-                    <!-- Growth Deltas (Dynamically toggled by timeframe) -->
-                    {% for tf_key in ['24h', '7d', '30d'] %}
-                    {% set m = ch.metrics[tf_key] %}
-                    <div class="timeframe-slot" data-tf="{{ tf_key }}" style="{% if tf_key != '24h' %}display: none;{% endif %}">
+                    <!-- Growth / engagement from live APIs + local 24h snapshots -->
+                    {% set m = ch.metrics['24h'] %}
+                    <div>
                         <div style="display: flex; flex-direction: column; gap: 0.45rem;">
-                            <!-- Views Delta Row -->
                             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem;">
                                 <span class="muted" style="font-weight: 400;">Views Growth:</span>
                                 <div style="display: flex; align-items: center; gap: 0.35rem;">
                                     <span style="font-weight: 600; color: var(--text);">{{ m.views_delta_count }}</span>
+                                    {% if m.views_up %}
                                     <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
                                         ▲ {{ m.views_delta_pct }}
                                     </span>
+                                    {% else %}
+                                    <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
+                                        ▼ {{ m.views_delta_pct }}
+                                    </span>
+                                    {% endif %}
                                 </div>
                             </div>
-
-                            <!-- Followers Delta Row -->
                             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem;">
                                 <span class="muted" style="font-weight: 400;">{{ ch.follower_label }} Growth:</span>
                                 <div style="display: flex; align-items: center; gap: 0.35rem;">
                                     <span style="font-weight: 600; color: var(--text);">{{ m.followers_delta_count }}</span>
+                                    {% if m.followers_up %}
                                     <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
                                         ▲ {{ m.followers_delta_pct }}
                                     </span>
+                                    {% else %}
+                                    <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
+                                        ▼ {{ m.followers_delta_pct }}
+                                    </span>
+                                    {% endif %}
                                 </div>
                             </div>
                         </div>
-
-                        <!-- Card Footer: Engagement Rate & Secondary Metric -->
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.78rem; padding-top: 0.65rem; border-top: 1px dashed var(--border); margin-top: 0.65rem;">
                             <div>Engagement: <strong style="color: var(--text); font-weight: 600;">{{ m.engagement_rate }}</strong></div>
                             <div>{{ m.secondary_metric_label }}: <strong style="color: var(--text); font-weight: 600;">{{ m.secondary_metric_val }}</strong></div>
                         </div>
                     </div>
-                    {% endfor %}
                 </article>
                 {% endfor %}
             </div>
@@ -425,26 +437,5 @@
         </section>
     </div>
 
-    <!-- Client-side Interactive Timeframe Switcher Script -->
-    <script>
-    function setTimeframe(tf) {
-        document.querySelectorAll('.timeframe-btn').forEach(function(b) {
-            if (b.getAttribute('data-tf') === tf) {
-                b.classList.remove('btn-outline');
-                b.classList.add('btn-primary');
-            } else {
-                b.classList.remove('btn-primary');
-                b.classList.add('btn-outline');
-            }
-        });
-        document.querySelectorAll('.timeframe-slot').forEach(function(slot) {
-            if (slot.getAttribute('data-tf') === tf) {
-                slot.style.display = 'block';
-            } else {
-                slot.style.display = 'none';
-            }
-        });
-    }
-    </script>
 </section>
 {% endblock %}
