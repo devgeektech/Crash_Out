@@ -2,7 +2,7 @@
 Agent 0 persistence: Postgres/pgvector when DATABASE_URL is set, else JSON files.
 
 Tables (best-effort create):
-  agent0_raw_items, agent0_clusters, agent0_pitch_runs, agent0_episode_topics
+  agent0_raw_items, agent0_pitch_runs, agent0_episode_topics, generated_pitches
 """
 from __future__ import annotations
 
@@ -151,7 +151,6 @@ def init_store() -> None:
                 CREATE TABLE IF NOT EXISTS agent0_episode_topics (
                     episode_id TEXT PRIMARY KEY,
                     title TEXT,
-                    label TEXT,
                     embedding {embedding_type},
                     label_text TEXT,
                     approved_at TIMESTAMPTZ DEFAULT NOW()
@@ -179,10 +178,39 @@ def init_store() -> None:
                 """
             )
             if has_vector:
+                for table_name in ("generated_pitches", "agent0_episode_topics"):
+                    cur.execute(
+                        """
+                        SELECT data_type
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = %s
+                          AND column_name = 'embedding'
+                        """,
+                        (table_name,),
+                    )
+                    column = cur.fetchone()
+                    if column and column[0] == "text":
+                        cur.execute(
+                            f"""
+                            ALTER TABLE {table_name}
+                            ALTER COLUMN embedding TYPE vector(1536)
+                            USING CASE
+                                WHEN embedding IS NULL OR btrim(embedding) = '' THEN NULL
+                                ELSE embedding::vector
+                            END
+                            """
+                        )
                 cur.execute(
                     """
                     CREATE INDEX IF NOT EXISTS idx_pitches_embedding 
                     ON generated_pitches USING hnsw (embedding vector_cosine_ops)
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_agent0_topics_embedding
+                    ON agent0_episode_topics USING hnsw (embedding vector_cosine_ops)
                     """
                 )
         logger.info("Agent 0 Postgres store ready (vector_support=%s)", has_vector)
@@ -236,9 +264,15 @@ def save_pitch_run(run: Dict[str, Any]) -> Dict[str, Any]:
     if conn:
         try:
             with conn, conn.cursor() as cur:
+                stored_payload = {key: value for key, value in cleaned.items() if key != "run_date"}
                 cur.execute(
-                    "INSERT INTO agent0_pitch_runs (run_date, payload) VALUES (%s, %s)",
-                    (cleaned["run_date"], json.dumps(cleaned)),
+                    """
+                    INSERT INTO agent0_pitch_runs (run_date, payload)
+                    VALUES (%s, %s)
+                    ON CONFLICT (run_date, md5((payload - 'generated_at' - 'run_date')::text))
+                    DO NOTHING
+                    """,
+                    (cleaned["run_date"], json.dumps(stored_payload)),
                 )
                 # Compute embeddings if any are missing before persisting to generated_pitches
                 pitches_list = cleaned.get("pitches") or []
@@ -273,6 +307,16 @@ def save_pitch_run(run: Dict[str, Any]) -> Dict[str, Any]:
                         (run_date, rank, headline, youth_sentiment_summary, crash_out_angle, 
                          proposed_merch_hook, sensitivity_flag, consensus_score, sources, score_breakdown, embedding)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (run_date, lower(btrim(headline))) DO UPDATE SET
+                            rank = EXCLUDED.rank,
+                            youth_sentiment_summary = EXCLUDED.youth_sentiment_summary,
+                            crash_out_angle = EXCLUDED.crash_out_angle,
+                            proposed_merch_hook = EXCLUDED.proposed_merch_hook,
+                            sensitivity_flag = EXCLUDED.sensitivity_flag,
+                            consensus_score = EXCLUDED.consensus_score,
+                            sources = EXCLUDED.sources,
+                            score_breakdown = EXCLUDED.score_breakdown,
+                            embedding = COALESCE(EXCLUDED.embedding, generated_pitches.embedding)
                         """,
                         (
                             cleaned["run_date"],
@@ -340,14 +384,62 @@ def find_similar_pitches(
                     "id": str(row[0]),
                     "headline": row[1],
                     "crash_out_angle": row[2],
-                    "run_date": row[3],
+                    "run_date": str(row[3] or ""),
                     "similarity": round(float(row[4]), 4),
                 })
     except Exception as exc:
         logger.debug("pgvector similarity search failed: %s", exc)
+        similar = _similar_pitches_from_text(vec, threshold=threshold, limit=limit, days=days)
     finally:
         conn.close()
     return similar
+
+
+def _similar_pitches_from_text(
+    vec: List[float],
+    *,
+    threshold: float,
+    limit: int,
+    days: int,
+) -> List[Dict[str, Any]]:
+    """Compare text embeddings in Python when the pgvector extension is unavailable."""
+    from app.trends.cluster import cosine
+
+    conn = _pg_conn()
+    if not conn:
+        return []
+    matches: List[Dict[str, Any]] = []
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, headline, crash_out_angle, run_date, embedding
+                FROM generated_pitches
+                WHERE embedding IS NOT NULL
+                  AND btrim(embedding::text) <> ''
+                  AND created_at >= NOW() - (%s || ' days')::interval
+                """,
+                (str(int(days)),),
+            )
+            for row in cur.fetchall() or []:
+                stored = _parse_vector(row[4])
+                if len(stored) != len(vec):
+                    continue
+                similarity = cosine(vec, stored)
+                if similarity >= threshold:
+                    matches.append({
+                        "id": str(row[0]),
+                        "headline": row[1],
+                        "crash_out_angle": row[2],
+                        "run_date": str(row[3] or ""),
+                        "similarity": round(float(similarity), 4),
+                    })
+    except Exception as exc:
+        logger.debug("text embedding similarity search failed: %s", exc)
+    finally:
+        conn.close()
+    matches.sort(key=lambda item: item["similarity"], reverse=True)
+    return matches[: max(1, int(limit))]
 
 
 def load_recent_pitches_for_dedup(days: int = 14) -> List[Dict[str, Any]]:
@@ -377,7 +469,7 @@ def load_recent_pitches_for_dedup(days: int = 14) -> List[Dict[str, Any]]:
                         "headline": row[1] or "",
                         "crash_out_angle": row[2] or "",
                         "youth_sentiment_summary": row[3] or "",
-                        "run_date": row[4] or "",
+                        "run_date": str(row[4] or ""),
                         "embedding": vec,
                     })
         except Exception as exc:
@@ -413,14 +505,15 @@ def load_latest_pitch_run() -> Optional[Dict[str, Any]]:
         try:
             with conn, conn.cursor() as cur:
                 cur.execute(
-                    "SELECT payload FROM agent0_pitch_runs ORDER BY created_at DESC LIMIT 1"
+                    "SELECT run_date, payload FROM agent0_pitch_runs ORDER BY created_at DESC LIMIT 1"
                 )
                 row = cur.fetchone()
-                if row and row[0]:
-                    payload = row[0]
+                if row and row[1]:
+                    payload = row[1]
                     if isinstance(payload, str):
                         payload = json.loads(payload)
                     if isinstance(payload, dict) and payload.get("pitches"):
+                        payload.setdefault("run_date", str(row[0] or ""))
                         return payload
         except Exception as exc:
             logger.debug("Postgres latest run read failed: %s", exc)
@@ -600,16 +693,29 @@ def save_raw_items(run_date: str, items: List[Dict[str, Any]]) -> None:
     try:
         with conn, conn.cursor() as cur:
             for it in items[:300]:
+                if str(it.get("layer") or "").strip().upper() == "C":
+                    continue
+                layer = str(it.get("layer") or "")
+                stored = {
+                    key: value
+                    for key, value in it.items()
+                    if key not in {"title", "layer"}
+                }
+                raw = stored.get("raw")
+                if isinstance(raw, dict) and str(raw.get("layer") or "") == layer and "layer" in raw:
+                    stored["raw"] = {key: value for key, value in raw.items() if key != "layer"}
                 cur.execute(
                     """
                     INSERT INTO agent0_raw_items (run_date, layer, title, payload)
                     VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (run_date, coalesce(layer, ''), coalesce(title, ''), md5((payload - 'fetched_at')::text))
+                    DO NOTHING
                     """,
                     (
                         run_date,
-                        str(it.get("layer") or ""),
+                        layer,
                         str(it.get("title") or "")[:500],
-                        json.dumps(it),
+                        json.dumps(stored),
                     ),
                 )
     except Exception as exc:
@@ -651,37 +757,38 @@ def remember_episode_topic(
                 # Only write vector when dimension matches common OpenAI sizes; else label only
                 dim = len(embedding)
                 if dim == 1536:
+                    vec_str = "[" + ",".join(str(float(x)) for x in embedding) + "]"
                     cur.execute(
                         """
-                        INSERT INTO agent0_episode_topics (episode_id, title, label, label_text, embedding)
-                        VALUES (%s, %s, %s, %s, %s)
+                        INSERT INTO agent0_episode_topics (episode_id, title, label_text, embedding)
+                        VALUES (%s, %s, %s, %s)
                         ON CONFLICT (episode_id) DO UPDATE
-                        SET title=EXCLUDED.title, label=EXCLUDED.label, label_text=EXCLUDED.label_text,
+                        SET title=EXCLUDED.title, label_text=EXCLUDED.label_text,
                             embedding=EXCLUDED.embedding, approved_at=NOW()
                         """,
-                        (episode_id, title, label, label, embedding),
+                        (episode_id, title, label, vec_str),
                     )
                 else:
                     cur.execute(
                         """
-                        INSERT INTO agent0_episode_topics (episode_id, title, label, label_text)
-                        VALUES (%s, %s, %s, %s)
+                        INSERT INTO agent0_episode_topics (episode_id, title, label_text)
+                        VALUES (%s, %s, %s)
                         ON CONFLICT (episode_id) DO UPDATE
-                        SET title=EXCLUDED.title, label=EXCLUDED.label, label_text=EXCLUDED.label_text,
+                        SET title=EXCLUDED.title, label_text=EXCLUDED.label_text,
                             approved_at=NOW()
                         """,
-                        (episode_id, title, label, label),
+                        (episode_id, title, label),
                     )
             else:
                 cur.execute(
                     """
-                    INSERT INTO agent0_episode_topics (episode_id, title, label, label_text)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO agent0_episode_topics (episode_id, title, label_text)
+                    VALUES (%s, %s, %s)
                     ON CONFLICT (episode_id) DO UPDATE
-                    SET title=EXCLUDED.title, label=EXCLUDED.label, label_text=EXCLUDED.label_text,
+                    SET title=EXCLUDED.title, label_text=EXCLUDED.label_text,
                         approved_at=NOW()
                     """,
-                    (episode_id, title, label, label),
+                    (episode_id, title, label),
                 )
     except Exception as exc:
         logger.debug("episode topic pg save failed: %s", exc)
@@ -723,12 +830,7 @@ def load_prior_topic_embeddings(days: int = 30) -> List[Tuple[str, List[float]]]
                     (str(int(days)),),
                 )
                 for episode_id, label_text, embedding in cur.fetchall() or []:
-                    vec: List[float] = []
-                    if embedding is not None:
-                        try:
-                            vec = list(embedding)
-                        except Exception:
-                            vec = []
+                    vec = _parse_vector(embedding) if embedding is not None else []
                     results.append((str(label_text or episode_id), vec))
         except Exception as exc:
             logger.debug("prior topic pg read failed: %s", exc)

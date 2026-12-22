@@ -559,8 +559,34 @@ def record_publish_job(
     """Best-effort insert into publish_jobs (ignored if table/DB unavailable)."""
     if not is_postgres():
         return
+    from app.studio.episode_db import platform_for_channel
+
+    channel = str(platform or "").strip().lower()
+    platform = platform_for_channel(channel)
+    stored_result = dict(result or {})
+    stored_result.setdefault("channel", channel)
+    if str(stored_result.get("status") or "") == str(status or "")[:32]:
+        stored_result.pop("status", None)
+    if str(stored_result.get("platform") or "") == platform:
+        stored_result.pop("platform", None)
+    if str(stored_result.get("channel") or "") == platform:
+        stored_result.pop("channel", None)
     try:
         with get_conn() as conn:
+            if social_account_id is None and user_id:
+                account = conn.execute(
+                    """
+                    SELECT id FROM social_accounts
+                    WHERE user_id = ? AND platform = ? AND is_active = TRUE
+                    ORDER BY id DESC
+                    LIMIT 1
+                    """,
+                    (int(user_id), platform),
+                ).fetchone()
+                if account:
+                    social_account_id = int(account["id"])
+            if not conn.execute("SELECT id FROM episodes WHERE id = ?", (str(episode_id or ""),)).fetchone():
+                return
             conn.execute(
                 """
                 INSERT INTO publish_jobs (
@@ -582,7 +608,7 @@ def record_publish_job(
                     external_media_id or "",
                     external_url or "",
                     error_message or "",
-                    json.dumps(result or {}),
+                    json.dumps(stored_result, default=str),
                     status,
                 ),
             )

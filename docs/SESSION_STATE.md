@@ -10,6 +10,121 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `24df25b` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-22 — Replaced the migration files with one schema migration
+
+- Removed the previous migration files `001_create_users_and_settings.sql` through `011_fix_remaining_database_issues.sql`.
+- Added `migrations/001_initial_schema.sql` as the only migration. It creates the current schema on a new database, including tables, columns, constraints, foreign keys, indexes, triggers, and pgvector storage when the extension is available. It also upgrades a database created by the earlier migrations to that same structure.
+- Older script rows stored dialogue as a Python literal. The dialogue comparison now accepts that form, so upgrading those rows does not fail on invalid JSON.
+- `app/migrations.py` applies a migration file when its version is already recorded under a different file name, and it removes migration history rows for files that are no longer present.
+- The local `schema_migrations` table now contains one row: `001` / `001_initial_schema.sql`.
+- A backup from before this change is at `data/backups/crash_out_before_migration_consolidation_20261222.dump`.
+- Validation: applying the migration to the local database left the schema and row counts unchanged. The same migration succeeded on an empty database and on a database restored from the backup taken before the earlier schema fixes. The empty database produced the same schema as the local database. The upgraded older database matched it apart from equivalent formatting of the social account platform constraint. `import app.main` succeeded, and `/login` returned 200. The temporary test databases were removed.
+- Files: `migrations/001_initial_schema.sql`, `app/migrations.py`. Local only.
+
+### 2026-12-22 — Fixed remaining database issues and installed pgvector locally
+
+- Added migration `011_fix_remaining_database_issues.sql`. A backup from before these fixes is at `data/backups/crash_out_before_issue_fixes_20261222.dump`.
+- Removed 1,469 repeated rows from `agent0_raw_items`, leaving 10,777. The removed rows repeated the same date, layer, title, and content, and differed only in fetch time. Removed 2 repeated rows from `agent0_pitch_runs`, leaving 170. Unique indexes now prevent these repeats, and new writes skip a row that matches an existing one.
+- Removed JSON fields that repeated stored columns:
+  - `run_date` from all 172 pitch-run payloads. Reading the latest pitch run restores `run_date` from the column.
+  - `vidu_duration_sec` from all 100 script payloads, and `source_prompt` from the 86 script payloads where it matched `visual_prompt`.
+  - `episode_name` from all 20 pitch payloads. `merch_punchline` was removed from all 20. For the 7 pitches whose `merch_idea` was empty, the punchline was copied into `merch_idea` first.
+  - Nested `raw.layer` from 162 raw-item payloads.
+  - `status`, `platform`, and the matching `channel` from the publish job result.
+  - `publish_results` from episode payloads, including the TikTok result stored in `publish_jobs`. Episode files still keep `publish_results`.
+- Database triggers remove these repeated fields on later writes when the values match.
+- Added `episode_id` columns to `notifications` and `system_audit_logs`, with foreign keys to `episodes` that set the reference to null if the episode is deleted. 38 notifications and 603 audit logs are linked. The episode ID was removed from their JSON, including the two notifications where it was null. Reading notifications and audit logs puts the linked episode ID back into the returned JSON.
+- Added a check constraint so `episodes.status` accepts only `DRAFT`, `WAITING_GATEWAY_1` through `WAITING_GATEWAY_5`, `CONCEPT_APPROVED`, `SCRIPT_APPROVED`, `VIDEO_APPROVED`, `PUBLISHED`, and `COMPLETED`.
+- Built official pgvector 0.8.1 from source with Visual Studio 2019 Build Tools for PostgreSQL 18, and installed it into `C:\Program Files\PostgreSQL\18`. Enabled `vector` 0.8.1 in local database `crash_out`. Converted `generated_pitches.embedding` (299 rows) and `agent0_episode_topics.embedding` (20 rows) from text to `vector(1536)`, and added HNSW cosine indexes on both. Topic embedding writes now send the vector as text so PostgreSQL accepts it.
+- Validation: no repeated raw items or pitch runs remain, and the repeated JSON fields are gone. Duplicate inserts were skipped, and an invalid episode status was rejected. pgvector similarity search returned matches. `import app.main` succeeded, episode synchronization kept 20 episodes, and `/login` returned 200.
+- Files: `migrations/011_fix_remaining_database_issues.sql`, `app/trends/store.py`, `app/studio/episode_db.py`, `app/db.py`, `app/infra/notifications.py`, `app/publish/account_store.py`. Local only.
+
+### 2026-12-22 — Removed the production environment example
+
+- Removed `.env.production.example`. It included the Instagram user ID `17841470685707454` in a comment.
+- Kept `.env.example` as the only environment template. Its credential, token, secret, and database URL entries are empty or use placeholders such as `your_vidu_api_token` and `your-email@example.com`.
+- A scan of `.env.example` found no API keys, access tokens, OAuth client secrets, database credentials, or account IDs. It also contains none of the credential values configured in `.env` or `.env.local`.
+- Kept the local runtime files `.env` and `.env.local`, which are ignored by git.
+- Local only.
+
+### 2026-12-22 — Deleted cache files
+
+- Deleted 11 `__pycache__` directories under the project source, containing 88 compiled `.pyc` files.
+- Deleted 557 `__pycache__` directories inside `.venv`, containing 4,690 compiled `.pyc` files from installed packages.
+- `outputs/openai_admin_live_cache.json` and `outputs/trend_concepts_cache.json` were already removed and are still absent.
+- Kept `app/trends/cache.py`, which is application source code.
+- Kept saved application data: `outputs/agent0/` trend runs, `outputs/openai_usage.json`, `outputs/pipeline_index.json`, the catalog files, and `data/channel_metrics_snapshots.json`.
+- The import check recreated bytecode caches, so those 205 directories and 853 files were deleted again. Afterward, no `__pycache__` directories or `.pyc` files remained, including after a request to `/login`, which returned 200.
+- Python can recreate bytecode caches the next time modules are imported, such as when the application restarts.
+- Local only.
+
+### 2026-12-22 — Stored episode videos in S3 and played them from S3
+
+- Finished episode videos are stored in S3 bucket `crashout-tv-media-assets-763928788903-us-east-1-an` under `outputs/<path relative to outputs/>`. Older objects under `episodes/<episode_id>/` are still found when a canonical object is absent.
+- Requests to `/outputs/...` for a video redirect with HTTP 307 to a presigned S3 URL valid for 6 hours. The bucket blocks public access, so playback uses the signed URL. Other files under `/outputs/`, such as `pipeline_index.json`, are still served locally.
+- FFmpeg merging, captions, frame checks, exports, and social publishing download a temporary local working copy from S3. After that work finishes, the result is uploaded, its size is checked, and the local copy is removed. A background check every 30 seconds moves finished local videos to S3 while generation is idle.
+- ZIP exports are uploaded to S3, removed from local disk, and downloaded through the same redirect.
+- Video uploads use `put_object` with the file bytes. Earlier uploads through `upload_file` failed with `Need to rewind the stream ... stream is not seekable`.
+- Scene and master playback, episode retention, duplicate episodes, history restore, regeneration archival, and downloadable asset lists recognize videos that exist only in S3.
+- Local result: no video files remain under local `outputs/`. All 20 current episodes have video in S3. 85 studio playback URLs redirected to S3, and each signed URL returned video data.
+- Live server `admin.crashout.tv` still runs `master` at `24df25b`, which serves `/outputs` from local disk. Its 54 local video files all have S3 copies at the matching `outputs/...` key with the same size. Those live files were left in place because removing them before the S3 playback change is deployed would stop playback on the live server. The change was not deployed.
+- Files: `app/infra/storage.py`, `app/main.py`, `app/paths.py`, `app/ui.py`, `app/state.py`, `app/media/merger.py`, `app/media/captions.py`, `app/publish/media.py`, `app/publish/service.py`, `app/studio/generation.py`, `app/studio/qa.py`, `app/studio/export.py`, `app/studio/worker.py`.
+- Validation: `python -m compileall -q app run.py` and `import app.main` succeeded.
+
+### 2026-12-22 — Removed unused Docker files
+
+- The application is not running in Docker. Locally it runs with `python run.py` from `.venv`, and PostgreSQL 18 runs as the Windows service `postgresql-x64-18`. The live server runs on the host through `crashout.service`, and its Docker service was disabled on 2026-12-17.
+- Removed `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `docker/app-entrypoint.sh`, `docker/crashout-app.service`, and `docker/init-scripts/01-init.sql`, along with the empty `docker/` directory.
+- Database schema setup remains in `migrations/001` through `migrations/010`, which the application applies at startup.
+- Updated `AGENTS.md` so schema changes are recorded in `migrations/` and `app/trends/store.py`. Removed Docker-specific instructions from `.env.example` and `.gitattributes`, and updated Docker comments in `requirements.txt` and `app/media/ffmpeg_bin.py`.
+- Validation: `import app.main` succeeded, all 10 migrations are up to date, and `/login` returned 200.
+- Local only.
+
+### 2026-12-22 — Removed unused output cache files
+
+- Removed `outputs/openai_admin_live_cache.json`. It cached OpenAI Admin API usage from 2026-12-11, and every cached window had passed its 10-minute lifetime, so the application ignored it. The application writes a new cache when it fetches live usage again.
+- Removed `outputs/trend_concepts_cache.json`. It held five trend concepts saved on 2026-11-25 as a fallback. Current trend research reads the saved pitch runs in `outputs/agent0/` and the database.
+- Kept `outputs/pipeline_index.json`, which lists the 20 remaining episodes and the active episode.
+- Kept `outputs/custom_catalog.json`, which stores the production catalog. It has 101 entries, and 20 of them belong to the remaining episodes. The other 81 have no episode and appear in the studio queue as "Not started".
+- Kept `outputs/deleted_catalog.json`, which records that the built-in catalog items `hoa_q4_prompts` and `hoa_violation` were deleted, so they stay hidden.
+- Kept `outputs/openai_usage.json`, the local OpenAI token ledger used by the Credits page. It contains 2,000 usage entries.
+- Local only.
+
+### 2026-12-22 — Kept only episodes that have captions
+
+- Removed 6 episodes that had generated videos but no kinetic captions: `ep_1794920700` (Episode 2 - TikTok Trends: Generational Meltdown), `ep_1794988800` (Episode 1 - TikTok Trends: November 2026), `ep_1794999851` (Episode 4 - Fox News-Dominion Defamation Settlement), `ep_1795001647` (Episode 3 - The Strands Hint Breakdown), `ep_1795685743` (Float Your Grievances), and `ep_1796281307` (Gutter Ballad).
+- Removed their folders, their entries in `outputs/pipeline_index.json`, and their database rows. Cascading deletes removed 22 pitches, 25 scripts, and 5 topic rows. Also deleted 5 notifications and 86 audit-log rows that referred to these episodes.
+- Kept 20 episodes. Each has generated video, either locally or in S3, and each has caption files with dialogue and a `kinetic_captions` flag.
+- Removed leftover temporary files inside retained episodes: `cap_frame.jpg`, `analyze_t1.jpg` through `analyze_t9.jpg`, `merged_60s.mp4.foreign_mix.bak`, and `scene_1.mp4.short_10s.bak`.
+- A database backup from before this removal is at `data/backups/crash_out_before_caption_cleanup_20261222.dump`.
+- S3 bucket `crashout-tv-media-assets-763928788903-us-east-1-an` still contains stored copies for removed episodes. Those remote objects were left unchanged.
+- Validation after restart: 20 episode folders, 20 index entries, and 20 database episodes have matching IDs. No remaining episode lacks captions. No orphaned pitches, scripts, topics, notifications, or audit logs remain.
+- Local only.
+
+### 2026-12-22 — Removed temporary files and episodes without generated video
+
+- Removed the one-time scripts and test output in `scratch/`, the temporary scripts, backups, and inspection files in `temp/`, the probe scripts `outputs/_probe_*.py`, the unused screenshots `outputs/timer_controls.png` and `outputs/timer_crop.png`, and the caption test video `scene_1_captest.mp4`.
+- Kept the 26 episodes that have generated video files, including 7 episodes that have one generated scene and no merged video. Deleted the other 80 episode folders and removed those episodes from `outputs/pipeline_index.json`.
+- Deleted the same 80 episodes from the database, along with their pitches and scripts. Also removed 62 topic rows, 83 notifications, and 364 audit-log rows associated with episodes that are no longer stored.
+- Assigned the 56 notifications that had no user to user 3. Removed 3 inactive, disconnected social accounts: TikTok `testcrashout` and two old YouTube rows.
+- Added migration `010_remove_duplicate_payload_fields.sql`. It removes JSON payload fields that repeat columns or child pitch and script rows, and links `agent0_episode_topics.episode_id` to `episodes`.
+- A database backup from before this cleanup is at `data/backups/crash_out_before_cleanup_20261222.dump`.
+- Validation: 26 episode folders and 26 database episodes match, and every remaining episode has a video file. No duplicate column names, orphaned pitch, script, topic, or publish-job rows, duplicate generated pitches, Layer C rows, or missing embeddings remain. The automated test `tests/test_agent_m_retry.py` was kept.
+- Local only.
+
+### 2026-12-22 — Database structure cleanup
+
+- Added migration `009_fix_database_structure.sql`. A backup of `crash_out` was saved first at `data/backups/crash_out_before_schema_fixes_20261222.dump`.
+- Removed the compatibility view `script`, which duplicated `scripts`. Removed the duplicate topic column `label`; `label_text` remains. Removed the unused `video_assets` definition from `docker/init-scripts/01-init.sql`.
+- Removed redundant indexes `idx_users_email` and `idx_scripts_episode`.
+- Removed 40 repeated rows from `generated_pitches` and added a unique index on run date and headline. Removed 1,801 obsolete Layer C rows from `agent0_raw_items` and restricted that table to Layers A and B.
+- Copied all 106 episode files into `episodes`, with their pitches and script scenes. Episode saves now update these tables, and deleting an episode removes its database row. `scripts` now keeps all scenes, and its default duration is 11 seconds.
+- Added the foreign key from `episodes.user_id` to `users`, and from `publish_jobs.episode_id` to `episodes`. Required pitch episode IDs, unique pitch numbers, and one selected pitch per episode.
+- Allowed one active social account per user and platform. Publish jobs now use the platform names `youtube`, `tiktok`, `instagram`, and `shopify`. The existing TikTok publish result was copied into `publish_jobs`.
+- Converted user and settings timestamps to `timestamptz`, and Agent 0 `run_date` columns to `date`. Authentication continues to expose timestamps as epoch seconds.
+- Filled 76 missing generated-pitch embeddings and 87 missing topic embeddings. pgvector is not installed in the local PostgreSQL 18 installation, so embeddings remain text and similarity comparison falls back to Python.
+- Files: `migrations/009_fix_database_structure.sql`, `app/studio/episode_db.py`, `app/state.py`, `app/main.py`, `app/db.py`, `app/auth/users.py`, `app/trends/store.py`, `app/publish/account_store.py`, `docker/init-scripts/01-init.sql`. Local only.
+
 ### 2026-12-22 — Dashboard loads channel metrics in the background
 
 - The dashboard page no longer waits for YouTube, TikTok, and Instagram metrics before it renders. `GET /` previously took about 12.2 seconds because those channel requests ran while the page was being built.
@@ -310,7 +425,7 @@ Crash_Out/
 ├── AGENTS.md                   # Agent roles + coding conventions
 ├── assets/                     # intro/outro bumpers + height-ref.*
 ├── characters/                 # 9:16 PNG refs, voice MP3s, library.seed.json, sources/
-├── docker/ + migrations/       # Postgres init + SQL migrations
+├── migrations/                 # SQL migrations
 ├── docs/                       # PRODUCT / ARCHITECTURE / SESSION_STATE / JD
 ├── outputs/                    # Episode media (gitignored)
 ├── temp/episodes/              # Pitch/script text archives (gitignored)

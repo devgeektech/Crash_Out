@@ -92,7 +92,12 @@ def extract_last_frame(ep: Episode, scene_id: int) -> Dict[str, Any]:
     path = find_existing(
         scene_file_candidates(ep.id, int(scene_id), folder_name=ep.output_folder, title=ep.title)
     )
-    if not path or not os.path.isfile(path):
+    from app.infra.storage import materialize_video, video_exists
+
+    if not path or not video_exists(path):
+        return {"success": False, "error": f"Scene {scene_id} video not found"}
+    path = materialize_video(path) or path
+    if not os.path.isfile(path):
         return {"success": False, "error": f"Scene {scene_id} video not found"}
     folder = episode_dir(ep.output_folder or ep.id)
     cont_dir = os.path.join(folder, "continuity")

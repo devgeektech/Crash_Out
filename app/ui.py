@@ -343,24 +343,26 @@ def _resolve_scene_playable(ep: Episode, scene_id: int, sv: Optional[Dict[str, A
         candidates.append(local_path)
     candidates.extend(_scene_file_candidates(ep, scene_id))
 
+    from app.infra.storage import video_exists
+
     for path in candidates:
-        if path and os.path.exists(path) and _path_belongs_to_episode(ep, path):
+        if path and video_exists(path) and _path_belongs_to_episode(ep, path):
             return {
                 "has_video": True,
                 "playable_url": _public_output_url(relpath_from_outputs(path), path),
                 "local_path": path,
-                "source": "local",
+                "source": "local" if os.path.exists(path) else "s3",
             }
 
     if video_url and _path_belongs_to_episode(ep, video_url):
         if video_url.startswith("/outputs/"):
             path = abspath_from_public(video_url)
-            if os.path.exists(path) and _path_belongs_to_episode(ep, path):
+            if video_exists(path) and _path_belongs_to_episode(ep, path):
                 return {
                     "has_video": True,
                     "playable_url": _public_output_url(relpath_from_outputs(path), path),
                     "local_path": path,
-                    "source": "local",
+                    "source": "local" if os.path.exists(path) else "s3",
                 }
             return {
                 "has_video": True,
@@ -615,7 +617,9 @@ def _resolve_master_video(ep: Episode) -> Dict[str, Any]:
         if not path or path in seen:
             continue
         seen.add(path)
-        if not os.path.exists(path):
+        from app.infra.storage import video_exists
+
+        if not video_exists(path):
             continue
         # Reject title-only / sibling folders that share a sanitized title.
         if not _owns(path):
@@ -1093,11 +1097,15 @@ def _episode_has_local_renders(ep: Episode) -> bool:
     if ep.merged_video_url or ep.scenes_merged or (ep.scene_videos or []):
         for sv in ep.scene_videos or []:
             path = (sv or {}).get("local_path") or ""
-            if path and os.path.exists(path) and _owns(path):
+            from app.infra.storage import video_exists
+
+            if path and video_exists(path) and _owns(path):
                 return True
         if ep.merged_video_url and str(ep.merged_video_url).startswith("/outputs/"):
             path = abspath_from_public(str(ep.merged_video_url))
-            if os.path.exists(path) and _owns(path):
+            from app.infra.storage import video_exists
+
+            if video_exists(path) and _owns(path):
                 return True
     return False
 
