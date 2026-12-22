@@ -322,6 +322,34 @@
         });
     }
 
+    // A page restored from the back/forward cache skips the server, so reload it
+    // and let the server send a signed-out visitor to the sign-in page.
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) {
+            window.location.reload();
+        }
+    });
+
+    // Ask for confirmation before the Sign out link logs the user out.
+    document.addEventListener("click", (event) => {
+        const link = event.target.closest && event.target.closest("a[data-signout-confirm]");
+        if (!link) return;
+        event.preventDefault();
+        const logoutUrl = link.getAttribute("href") || "/logout";
+        openAppConfirm({
+            title: "Sign out?",
+            message: "Are you sure you want to sign out of Crash Out?",
+            confirmLabel: "Confirm",
+            kind: "warn",
+            action: {
+                type: "callback",
+                run: () => {
+                    window.location.href = logoutUrl;
+                },
+            },
+        });
+    });
+
     // Replace native browser confirm() from hx-confirm with themed in-app dialog.
     document.body.addEventListener("htmx:confirm", (evt) => {
         const question = String((evt.detail && evt.detail.question) || "").trim();

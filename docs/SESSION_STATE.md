@@ -8,7 +8,31 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `0f2cb79` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `08e69b9` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-22 — Stopped the browser Back button from reopening the app after sign out
+
+- Added `NoStoreHtmlMiddleware`, which marks HTML pages and redirects with `Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0`, `Pragma: no-cache`, and `Expires: 0`. Static files, character images, assets, and output media keep their existing cache behavior.
+- Pages loaded through `app/static/js/ui.js`, and the social connection confirmation page, reload themselves when the browser restores them from the back/forward cache. The reload reaches the server, which sends a signed-out visitor to the sign-in page.
+- Validation: signed-in Settings, Studio, and Episode Management responses returned the no-store header. After sign out, a request for Settings redirected to `/login?next=%2Fsettings`. In headless Chrome, a signed-in session visited Settings and Episode Management, clicked Sign out, and confirmed. Confirm opened the sign-in page. Browser Back then showed `/login?next=%2Fepisodes`, and Back again showed `/login?next=%2Fsettings`. Forward stayed on the sign-in page. Neither Back nor Forward showed a signed-in app page.
+- Files: `app/auth/middleware.py`, `app/main.py`, `app/static/js/ui.js`, `app/templates/oauth_result.html`. Local only; the live server was not changed.
+
+### 2026-12-22 — Added a confirmation before Sign out
+
+- Clicking the top-bar **Sign out** link now opens the existing in-app confirmation dialog with the heading "Sign out?" and the message "Are you sure you want to sign out of Crash Out?".
+- The dialog has **Cancel** and **Confirm**. Cancel closes the dialog and keeps the user signed in on the current page. Confirm goes to `/logout`, which signs the user out and opens the sign-in page.
+- Validation: on a rendered signed-in Settings page, clicking Sign out opened the dialog and stayed on the page. Cancel closed the dialog and stayed on Settings. Clicking Sign out again and choosing Confirm opened `/login`. `import app.main` succeeded and the JavaScript syntax check passed. The browser session itself was signed out, so the check used a rendered copy of the signed-in page.
+- Files: `app/templates/base.html`, `app/static/js/ui.js`. Local only; the live server was not changed.
+
+### 2026-12-22 — Pulled master on the live server, including the draft-episode fix
+
+- Pulled `origin/master` on the live server at `/var/www/Crash_Out`. The live checkout fast-forwarded from `0f2cb79` to `08e69b9`.
+- The update changes `app/trends/mockup_job.py`, `app/trends/scheduler.py`, and `docs/SESSION_STATE.md`. It includes "Stop trend ingest and find trends from automatically creating draft episodes".
+- Live scheduler code now calls `run_daily_agent0_job()` without creating a shell, and `create_research_ingest_shell` is no longer present.
+- Restarted `crashout.service` at 13:26:21 UTC (6:56 PM IST). The service is active, and the startup log says "Agent 0 scheduler started — daily 06:00 America/New_York (raw ingest only)".
+- `AGENT0_SCHEDULE_ENABLED=true` remained set in the live `.env`.
+- `http://127.0.0.1:8000/login` and `https://admin.crashout.tv/login` returned 200. Importing `app.main` on the live server succeeded.
+- Untracked `.env.bak.*` files on the live server were left in place.
 
 ### 2026-12-22 — Turned on the Agent 0 scheduler on the live server
 
