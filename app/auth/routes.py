@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import os
 from typing import Any, Dict, Optional
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
+from html import escape
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -310,8 +311,6 @@ def _settings_redirect(
     anchor: str = "",
 ) -> RedirectResponse:
     """POST → Redirect → GET so refresh does not trigger the browser resubmit dialog."""
-    from urllib.parse import quote
-
     q_toast = quote(toast or "", safe="")
     q_kind = quote((toast_kind or "info").strip() or "info", safe="")
     parts = [f"toast={q_toast}", f"toast_kind={q_kind}"]
@@ -357,15 +356,22 @@ def settings_publish_connect(request: Request, platform: str):
         if key == "instagram":
             profile = connect_instagram_from_env(user_id=user.id)
             uname = str(profile.get("username") or "").strip()
-            toast = (
-                f"Instagram connected as @{uname}."
-                if uname
-                else "Instagram connected — Gate 4 can publish Reels."
-            )
+            return _instagram_connected_redirect(uname)
         else:
             set_shopify_connected(True)
             toast = f"{labels[key]} connected (stub) — Gate 4 will show Connected."
     except Exception as exc:
+        if key == "instagram":
+            from app.publish.oauth_routes import connection_result_page
+
+            return connection_result_page(
+                request,
+                "Instagram connect failed",
+                f'<span class="err">{escape(str(exc))}</span>',
+                return_to="/settings#publishing",
+                platform="instagram",
+                status_code=400,
+            )
         return templates.TemplateResponse(
             request,
             "settings.html",
@@ -377,6 +383,39 @@ def settings_publish_connect(request: Request, platform: str):
             status_code=400,
         )
     return _settings_publishing_redirect(toast=toast, toast_kind="ok")
+
+
+def _instagram_connected_redirect(username: str = "") -> RedirectResponse:
+    """Send a successful Instagram connection to the shared confirmation page."""
+    uname = (username or "").strip().lstrip("@")
+    target = "/oauth/instagram/connected"
+    if uname:
+        target += f"?username={quote(uname, safe='')}"
+    return RedirectResponse(target, status_code=303)
+
+
+@router.get("/oauth/instagram/connected", response_class=HTMLResponse)
+def instagram_connected_page(request: Request, username: Optional[str] = None):
+    from app.publish.oauth_routes import connection_result_page
+
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login?next=/settings%23publishing", status_code=303)
+    uname = (username or "").strip().lstrip("@")[:80]
+    if uname:
+        message = (
+            f'<span class="ok">Connected as @{escape(uname)}. '
+            "You can publish Instagram Reels from Gate 4.</span>"
+        )
+    else:
+        message = '<span class="ok">Instagram is connected. You can publish Instagram Reels from Gate 4.</span>'
+    return connection_result_page(
+        request,
+        "Instagram connected",
+        message,
+        return_to="/settings#publishing",
+        platform="instagram",
+    )
 
 
 @router.post("/settings/publish/disconnect/{platform}", response_class=HTMLResponse)
@@ -508,19 +547,18 @@ def settings_instagram_account_save(
                 make_active=True,
             )
         set_instagram_connected(True)
-        toast = f"Instagram account saved{' as @' + uname if uname else ''} (encrypted in database)."
     except Exception as exc:
-        return templates.TemplateResponse(
+        from app.publish.oauth_routes import connection_result_page
+
+        return connection_result_page(
             request,
-            "settings.html",
-            _settings_ctx(
-                request,
-                error=f"Instagram save failed: {exc}",
-                settings_focus="publishing",
-            ),
+            "Instagram connect failed",
+            f'<span class="err">Instagram save failed: {escape(str(exc))}</span>',
+            return_to="/settings#publishing",
+            platform="instagram",
             status_code=400,
         )
-    return _settings_publishing_redirect(toast=toast, toast_kind="ok")
+    return _instagram_connected_redirect(uname)
 
 
 @router.post("/settings/publish/accounts/{account_id}/activate", response_class=HTMLResponse)
@@ -568,13 +606,13 @@ def settings_social_account_delete(request: Request, account_id: int):
 def settings_profile(
     request: Request,
     display_name: str = Form(...),
-    email: str = Form(...),
 ):
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings", status_code=303)
     try:
-        updated = update_profile(user.id, display_name=display_name, email=email)
+        # The profile email is fixed, so a submitted email value is ignored.
+        updated = update_profile(user.id, display_name=display_name)
         request.state.user = updated
         return _settings_redirect(toast="Profile updated.", toast_kind="ok")
     except ValueError as exc:

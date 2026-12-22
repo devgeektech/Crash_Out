@@ -17,7 +17,7 @@ logger = logging.getLogger("app.agent_m")
 
 # Matches AI Production Studio stepper (STAGE_LABELS / STAGE_MARKS in ui.py):
 # A0 Trend Research & Approve Pitch → A1 Scriptwriter → A2 Animation & Rendering
-# → A4 Publishing & Merchandising → A5 Community & Promotion (+ Agent M orchestrator).
+# → A3 Publishing & Merchandising → A4 Community & Promotion (+ Agent M orchestrator).
 GATEWAY_METADATA = {
     1: {
         "title": "Gate 1: Trend Research & Approve Pitch",
@@ -51,8 +51,8 @@ GATEWAY_METADATA = {
     },
     4: {
         "title": "Gate 4: Publishing & Merchandising",
-        "agent": "Agent 4 (Publishing & Merchandising)",
-        "agent_id": "agent_4",
+        "agent": "Agent 3 (Publishing & Merchandising)",
+        "agent_id": "agent_3",
         "stage": 4,
         "description": "Social titles/captions and merch mockup package. Awaiting Publishing & Merchandising sign-off.",
         "badge_color": "#ea580c",
@@ -61,8 +61,8 @@ GATEWAY_METADATA = {
     },
     5: {
         "title": "Gate 5: Community & Promotion",
-        "agent": "Agent 5 (Community & Promotion)",
-        "agent_id": "agent_5",
+        "agent": "Agent 4 (Community & Promotion)",
+        "agent_id": "agent_4",
         "stage": 5,
         "description": "Reddit / TikTok / Discord seeding drafts ready. Awaiting Community & Promotion launch sign-off.",
         "badge_color": "#16a34a",
@@ -77,17 +77,38 @@ STUDIO_AGENTS = {
     "agent_0": {"id": "agent_0", "name": "Agent 0", "icon": "A0", "role": "Trend Research & Approve Pitch"},
     "agent_1": {"id": "agent_1", "name": "Agent 1", "icon": "A1", "role": "Scriptwriter"},
     "agent_2": {"id": "agent_2", "name": "Agent 2", "icon": "A2", "role": "Animation & Rendering"},
-    "agent_4": {"id": "agent_4", "name": "Agent 4", "icon": "A4", "role": "Publishing & Merchandising"},
-    "agent_5": {"id": "agent_5", "name": "Agent 5", "icon": "A5", "role": "Community & Promotion"},
+    "agent_3": {"id": "agent_3", "name": "Agent 3", "icon": "A3", "role": "Publishing & Merchandising"},
+    "agent_4": {"id": "agent_4", "name": "Agent 4", "icon": "A4", "role": "Community & Promotion"},
 }
 
 
 def _normalize_agent_id(agent_id: Optional[str]) -> str:
     key = (agent_id or "all").lower().strip()
     # Legacy filter id from older Tasks UI / Agents 2 & 3 naming.
-    if key in {"agent_2_3", "agent_2&3", "agents_2_3", "a2", "a3"}:
+    if key in {"agent_2_3", "agent_2&3", "agents_2_3", "a2"}:
         return "agent_2"
+    # Older links used agent_5 / A5 for Community & Promotion, which is now Agent 4.
+    if key in {"agent_5", "a5"}:
+        return "agent_4"
+    if key == "a3":
+        return "agent_3"
+    if key == "a4":
+        return "agent_4"
     return key
+
+
+def renumber_legacy_agent_text(text: Any) -> str:
+    """Show earlier process-log lines with the sequential agent numbers."""
+    value = "" if text is None else str(text)
+    return (
+        value.replace(
+            "Agent 4 preparing social metadata and merch mockup",
+            "Agent 3 preparing social metadata and merch mockup",
+        ).replace(
+            "Agent 5 drafting community seeding responses",
+            "Agent 4 drafting community seeding responses",
+        )
+    )
 
 
 def _studio_agent(agent_id: str) -> Dict[str, str]:
@@ -719,7 +740,7 @@ class AgentMOrchestrator:
                         "scene_id": details.get("scene_id"),
                         "task_name": details.get("task_name", evt),
                         "category": details.get("category", "System Core"),
-                        "error_message": details.get("error") or details.get("message") or "System execution error",
+                        "error_message": renumber_legacy_agent_text(details.get("error") or details.get("message") or "System execution error"),
                         "retry_count": retry_cnt,
                         "max_retries": max_retries,
                         "status": "FAILED",
@@ -974,8 +995,8 @@ class AgentMOrchestrator:
                 "metrics": f"{rendered_clips} scene clips · {merged_masters} master 9:16 videos · {pending_gate_3} awaiting Gate 3 QA",
             },
             {
-                "id": "agent_4",
-                "name": "Agent 4",
+                "id": "agent_3",
+                "name": "Agent 3",
                 "role": "Publishing & Merchandising",
                 "status": "IN REVIEW" if pending_gate_4 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_4 > 0 else "#ea580c",
@@ -984,8 +1005,8 @@ class AgentMOrchestrator:
                 "metrics": f"{packaged_episodes} distribution packages · {pending_gate_4} awaiting Gate 4 sign-off",
             },
             {
-                "id": "agent_5",
-                "name": "Agent 5",
+                "id": "agent_4",
+                "name": "Agent 4",
                 "role": "Community & Promotion",
                 "status": "IN REVIEW" if pending_gate_5 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_5 > 0 else "#059669",
@@ -1090,9 +1111,9 @@ class AgentMOrchestrator:
                     "status": "IN REVIEW",
                     "status_color": "#f59e0b",
                 })
-        # Agent 4 — Publishing & Merchandising
-        if _match("agent_4"):
-            a = _studio_agent("agent_4")
+        # Agent 3 — Publishing & Merchandising
+        if _match("agent_3"):
+            a = _studio_agent("agent_3")
             for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 4][:3]:
                 active.append({
                     "agent_id": a["id"],
@@ -1104,9 +1125,9 @@ class AgentMOrchestrator:
                     "status": "IN REVIEW",
                     "status_color": "#f59e0b",
                 })
-        # Agent 5 — Community & Promotion
-        if _match("agent_5"):
-            a = _studio_agent("agent_5")
+        # Agent 4 — Community & Promotion
+        if _match("agent_4"):
+            a = _studio_agent("agent_4")
             for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 5][:3]:
                 active.append({
                     "agent_id": a["id"],
@@ -1179,8 +1200,8 @@ class AgentMOrchestrator:
                 "status": "PENDING TRIGGER",
                 "status_color": "#db2777",
             })
-        if _match("agent_4"):
-            a = _studio_agent("agent_4")
+        if _match("agent_3"):
+            a = _studio_agent("agent_3")
             scheduled.append({
                 "agent_id": a["id"],
                 "agent_name": a["name"],
@@ -1192,8 +1213,8 @@ class AgentMOrchestrator:
                 "status": "PENDING TRIGGER",
                 "status_color": "#ea580c",
             })
-        if _match("agent_5"):
-            a = _studio_agent("agent_5")
+        if _match("agent_4"):
+            a = _studio_agent("agent_4")
             scheduled.append({
                 "agent_id": a["id"],
                 "agent_name": a["name"],
@@ -1216,7 +1237,7 @@ class AgentMOrchestrator:
         page_size: int = 6,
     ) -> Dict[str, Any]:
         """
-        Dedicated task log & schedule view per agent (Agent M + Agents 0–5).
+        Dedicated task log & schedule view per agent (Agent M + Agents 0–4).
         Aggregates:
           1. Completed (Last 24 Hours): What the agent executed and its final status (Success / Failed / Retrying).
           2. Active & Upcoming (Next 24 Hours / Today): Scheduled tasks and live completion progress.
@@ -1339,7 +1360,7 @@ class AgentMOrchestrator:
                         status_badge_color=col,
                     ))
                 elif evt == "AGENT_M_LOG":
-                    msg = str(details.get("message") or "Pipeline state update.")
+                    msg = renumber_legacy_agent_text(details.get("message") or "Pipeline state update.")
                     # Attribute gateway progression to the Studio stage agent, not Agent M.
                     owner = "agent_m"
                     title = "Orchestrator · pipeline state progression"
@@ -1458,11 +1479,11 @@ class AgentMOrchestrator:
                     details="FFmpeg stitched scene clips into seamless vertical master.",
                 ))
 
-            # Agent 4 — Publishing & Merchandising
+            # Agent 3 — Publishing & Merchandising
             if (ep.social_posts or ep.merch_listing) and ep_ts >= cutoff_ts:
                 all_tasks.append(_task_row(
                     task_id=f"distro_{ep.id}",
-                    agent_id_key="agent_4",
+                    agent_id_key="agent_3",
                     title="Publishing & Merchandising · social package + merch mockup",
                     target=ep.title,
                     finished_at=ep_ts,
@@ -1470,11 +1491,11 @@ class AgentMOrchestrator:
                     details="YouTube Shorts / TikTok / IG metadata and hoodie mockup.",
                 ))
 
-            # Agent 5 — Community & Promotion
+            # Agent 4 — Community & Promotion
             if ep.seeding_drafts and ep_ts >= cutoff_ts:
                 all_tasks.append(_task_row(
                     task_id=f"seed_{ep.id}",
-                    agent_id_key="agent_5",
+                    agent_id_key="agent_4",
                     title="Community & Promotion · guerrilla seeding drafts",
                     target=ep.title,
                     finished_at=ep_ts,
@@ -1501,7 +1522,7 @@ class AgentMOrchestrator:
         agent_tabs = [
             {"id": "all", "name": "All Agents", "icon": "All", "count": len(recent)},
         ]
-        for aid in ("agent_m", "agent_0", "agent_1", "agent_2", "agent_4", "agent_5"):
+        for aid in ("agent_m", "agent_0", "agent_1", "agent_2", "agent_3", "agent_4"):
             meta = _studio_agent(aid)
             agent_tabs.append({
                 "id": meta["id"],

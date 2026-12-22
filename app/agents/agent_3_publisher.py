@@ -1,5 +1,5 @@
 """
-Agent 4: Multi-Channel Publishing & Merch Deployment Agent.
+Agent 3: Multi-Channel Publishing & Merch Deployment Agent.
 Generates algorithm-optimized metadata for YouTube Shorts, TikTok, and IG Reels,
 plus auto-renders live T-Shirt / Hoodie print mockups using the episode's Merch Trigger.
 """
@@ -19,9 +19,9 @@ def get_font(size):
     except:
         return ImageFont.load_default()
 
-class Agent4Publisher:
+class Agent3Publisher:
     def __init__(self):
-        self.name = "Agent 4 (Publishing & Merch Deployment)"
+        self.name = "Agent 3 (Publishing & Merch Deployment)"
 
     def generate_merch_mockup(self, punchline: str, episode_id: str) -> str:
         """Render high-resolution graphic apparel mockup with the punchline."""
@@ -132,5 +132,5 @@ class Agent4Publisher:
             "mockup_url": mockup_url
         }
 
-publisher_agent = Agent4Publisher()
+publisher_agent = Agent3Publisher()
 
