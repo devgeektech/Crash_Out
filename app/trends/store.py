@@ -24,6 +24,8 @@ AGENT0_PITCHES_DIR = os.path.join(AGENT0_DIR, "pitches")
 AGENT0_TOPICS_DIR = os.path.join(AGENT0_DIR, "topics")
 
 LATEST_RUN_PATH = os.path.join(AGENT0_DIR, "latest_pitch_run.json")
+MANUAL_BRIEFS_PATH = os.path.join(AGENT0_DIR, "manual_briefs.json")
+MANUAL_BRIEFS_LIMIT = 50
 EPISODE_TOPICS_PATH = os.path.join(AGENT0_TOPICS_DIR, "episode_topics.json")
 LEGACY_EPISODE_TOPICS_PATH = os.path.join(AGENT0_DIR, "episode_topics.json")
 
@@ -436,11 +438,98 @@ def load_latest_pitch_run() -> Optional[Dict[str, Any]]:
     return None
 
 
+def load_manual_briefs() -> List[Dict[str, Any]]:
+    """Topics pasted by the user on Trend Research, kept apart from scraped feeds."""
+    if not os.path.exists(MANUAL_BRIEFS_PATH):
+        return []
+    try:
+        with open(MANUAL_BRIEFS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        logger.warning("manual brief load failed: %s", exc)
+        return []
+    items = data.get("items") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return []
+    return [it for it in items if isinstance(it, dict) and it.get("manual")]
+
+
+def save_manual_brief(
+    brief: str,
+    *,
+    title: str = "",
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Store a pasted topic brief as a research item and return it."""
+    import hashlib
+    import uuid
+
+    text = " ".join((brief or "").split())
+    if not text:
+        raise ValueError("Paste a summary or brief about the topic first.")
+    heading = " ".join((title or "").split())
+    if not heading:
+        first = re_split_sentence(text)
+        heading = first
+    if len(heading) > 140:
+        heading = heading[:137].rstrip() + "…"
+    manual_id = uuid.uuid4().hex[:12]
+    item = {
+        "title": heading,
+        "snippet": text[:4000],
+        "summary": text[:4000],
+        "layer": "A",
+        "outlet": "Manual brief",
+        "source": "Manual brief",
+        "url": f"manual://brief/{manual_id}",
+        "manual": True,
+        "manual_id": manual_id,
+        "user_id": user_id,
+        "score": 1,
+        "fetched_at": time.time(),
+        "run_date": today_run_date(),
+    }
+    item["content_hash"] = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()[:16]
+    _ensure_dir()
+    items = [item] + load_manual_briefs()
+    items = items[:MANUAL_BRIEFS_LIMIT]
+    tmp = MANUAL_BRIEFS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"items": items}, f, ensure_ascii=False)
+    os.replace(tmp, MANUAL_BRIEFS_PATH)
+    return item
+
+
+def re_split_sentence(text: str) -> str:
+    import re
+
+    parts = re.split(r"(?<=[.!?])\s+|\n", text.strip(), maxsplit=1)
+    return (parts[0] if parts else text).strip()
+
+
+def _with_manual_briefs(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    manual = load_manual_briefs()
+    if not manual:
+        return bundle
+    items = list(manual) + [
+        it for it in (bundle.get("items") or []) if not (isinstance(it, dict) and it.get("manual"))
+    ]
+    out = dict(bundle)
+    out["items"] = items
+    out["count"] = len(items)
+    return out
+
+
 def load_raw_items(run_date: Optional[str] = None) -> Dict[str, Any]:
     """
     Load archived raw Agent 0 items for a run date.
     Falls back to the most recent raw_*.json under outputs/agent0/raw/.
+    Manually pasted topic briefs are included so they can become pitches.
     """
+    return _with_manual_briefs(_load_scraped_raw_items(run_date))
+
+
+def _load_scraped_raw_items(run_date: Optional[str] = None) -> Dict[str, Any]:
     _ensure_dir()
     day = (run_date or today_run_date()).strip()
     candidates = [

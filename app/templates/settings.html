@@ -190,6 +190,9 @@
                     </p>
                     <div class="settings-publish-actions">
                         {% if tt.get('connected') or tt.get('oauth_complete') %}
+                        {% if tt.get('client_configured') %}
+                        <a class="btn btn-sm btn-connect" href="/oauth/tiktok/start?next=/settings#publishing">Reconnect</a>
+                        {% endif %}
                         <button
                             class="btn btn-sm btn-disconnect"
                             type="button"

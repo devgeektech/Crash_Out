@@ -8,7 +8,81 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `175d500` (+ hotfixes for IG credentials dropdown / insights) — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `24df25b` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-22 — Dashboard loads channel metrics in the background
+
+- The dashboard page no longer waits for YouTube, TikTok, and Instagram metrics before it renders. `GET /` previously took about 12.2 seconds because those channel requests ran while the page was being built.
+- The Channel Performance & Social Growth cards now appear immediately in a loading state, with skeleton placeholders and “Loading metrics…”. After the page loads, the browser requests `GET /ui/dashboard/channel-metrics` and replaces those placeholders with the channel metrics automatically.
+- If that background request fails, the cards show unavailable values and a Retry button.
+- Local dashboard responses after the change took about 0.9–1.6 seconds. The uncached background metrics request took about 10.4 seconds and then filled the cards. Desktop and mobile views showed the loaded YouTube, TikTok, and Instagram cards with Total Views, Total Likes, and Subscribers/Followers.
+- Files: `app/ui.py`, `app/templates/dashboard.html`, `app/templates/partials/dashboard_channel_metrics.html`, `app/static/css/app.css`, `app/static/js/ui.js`. Local only.
+
+### 2026-12-22 — Dashboard channel cards show Total Views, Total Likes, and Subscribers/Followers
+
+- Each dashboard channel card now shows **Total Views**, **Total Likes**, and **Subscribers** for YouTube or **Followers** for TikTok and Instagram.
+- TikTok previously put its like count in the first metric and labeled it **Total Likes**. That metric is now labeled **Total Views**, and likes appear in their own **Total Likes** metric.
+- YouTube total likes are summed from `likeCount` across the channel uploads. Instagram total likes are summed from `like_count` across account media.
+- TikTok view counts come from `/v2/video/list/`, which requires the `video.list` scope. The connected account has not authorized that scope, and TikTok returned `scope_not_authorized`. TikTok **Total Views** therefore shows `—` until that permission is available. TikTok likes still come from `likes_count`.
+- Current local values: YouTube views 110, likes 4, subscribers 0. TikTok views unavailable, likes 1, followers 0. Instagram views 260, likes 3, followers 0.
+- Files: `app/templates/dashboard.html`, `app/studio/channel_metrics.py`, `app/publish/instagram_insights.py`. Local only.
+
+### 2026-12-22 — Automatic TikTok reconnect before publishing
+
+- Before a TikTok upload, the app renews the access token with the saved refresh token and stores the renewed tokens.
+- If TikTok rejects the access token during publish initialization, the app renews it once more and retries that initialization.
+- If the saved authorization cannot be renewed, **Publish TikTok** sends the browser to TikTok authorization automatically. After TikTok returns successfully, the browser goes back to the same episode on Gate 4 and starts the TikTok upload again.
+- The resumed upload does not start another authorization redirect if TikTok still rejects the connection, which avoids a redirect loop.
+- Files: `app/publish/tiktok.py`, `app/publish/service.py`, `app/publish/oauth_routes.py`, `app/ui.py`, `app/static/js/ui.js`. Local only.
+
+### 2026-12-22 — Bottom-right alerts auto-hide after 60 seconds and can be closed
+
+- Bottom-right alerts now stay visible for 60 seconds and then disappear. Repeated page updates no longer restart that countdown for the same alert, and an empty out-of-band toast update no longer removes a visible alert early.
+- Every bottom-right alert, including sticky pitch and script alerts, has a close button (×) so it can be dismissed manually.
+- The close button added to the publishing progress dialog was removed at the user's request. The bottom-right alerts keep their close buttons.
+- Files: `app/static/js/ui.js`, `app/static/css/app.css`, `app/templates/partials/toast.html`, `app/templates/partials/toast_oob.html`, `app/templates/partials/stages/stage_4.html`, `app/templates/base.html`. Local only.
+
+### 2026-12-22 — TikTok upload rejected an invalid access token
+
+- Local TikTok publish at 13:59 failed with `TikTok publish init failed: The access token is invalid or not found in the request. · auto` on episode `ep_1796981930`.
+- The stored access token for connected account `@crashout.fans` is rejected by TikTok (`access_token_invalid`), and TikTok rejects the stored refresh token with `invalid_grant`. The same token pair is stored on live, where dashboard metrics logged the same invalid-token error at 08:25 UTC.
+- `refresh_tiktok_access_token` previously used a refreshed token only in memory and discarded any replacement refresh token returned by TikTok. A later refresh could then fail and fall back to the old access token.
+- Successful refreshes now save the returned access token and refresh token to runtime config, `.env`, and the active `social_accounts` TikTok row. Publishing loads that stored account before refreshing.
+- When TikTok rejects both the refresh token and the stored access token, the upload now reports: `TikTok authorization is no longer valid. Reconnect TikTok in Settings, then publish again.` An invalid-token response from publish init no longer retries the inbox upload with the same token.
+- The current stored tokens cannot be renewed, so TikTok must be reconnected before the next upload.
+- File: `app/publish/tiktok.py`. Local only; live remains unchanged.
+
+### 2026-12-22 — Manual topic on Trend Research + Find Trends button
+
+- Added **Manual topic** on Trend Research. The user can paste a summary or brief, optionally add a title, and click **Create pitch**.
+- The brief is saved in `outputs/agent0/manual_briefs.json`, appears on the research board with a **Manual** tag, and is turned into a pitch through the same pitch generation and draft-episode path as a selected trend. The pitch modal opens for review and approval, and regeneration can find the saved brief.
+- Manual briefs stay separate from similar scraped stories during topic grouping, and survive later Find Trends refreshes.
+- Renamed the Trend Research **Mockup** button to **Find Trends**, including its loading reset and related empty-state text.
+- Files: `app/trends/store.py`, `app/trends/research_ui.py`, `app/ui.py`, `app/templates/partials/stages/stage_0.html`, `stage_0_research.html`, `stage_0_history.html`, `app/static/js/ui.js`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Sidebar menu order and Agent M badge
+
+- Moved **AI Production Studio** to second place in the sidebar, directly under Dashboard. **Agent M — Orchestrator** follows it.
+- When the Agent M HITL badge reached 100, the wider badge squeezed the label and `overflow-wrap: anywhere` could break the end of “Orchestrator”. The badge is now placed at the top-right of that menu item, and sidebar labels wrap only between words.
+- Files: `app/templates/base.html`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Instagram card secondary metric shows Reels
+
+- Replaced the Instagram dashboard card's **Saves** metric with **Reels**, showing the count of media whose `media_product_type` is `REELS`.
+- File: `app/publish/instagram_insights.py`. Local only.
+
+### 2026-12-22 — Instagram all-time views + TikTok OAuth entry
+
+- Instagram dashboard card used Meta account insights with `period=day`, so it showed **Views (24h)** and 0 after the day's views dropped. Local and live both had lifetime Reel views of 121 + 139 = **260**, while the day total was 0. Followers are 0 on the Meta profile.
+- Card now sums lifetime `views` across account media, labels the KPI **Total Views**, and uses lifetime interactions for engagement. Growth snapshots use key `instagram_reels_lifetime`.
+- TikTok has no saved access token locally or on live, so the dashboard shows Connect. Dashboard TikTok Connect now links directly to `/oauth/tiktok/start?next=/settings`. Settings shows **Reconnect** beside Disconnect when TikTok is connected.
+- On this machine, `www.tiktok.com` and `developers.tiktok.com` resolve through Airtel's restricted DNS (`restricted.rpz.aitelspam.com`) and connections time out, so the TikTok authorization page cannot load from this network.
+- Files: `app/publish/instagram_insights.py`, `app/studio/analytics.py`, `app/templates/dashboard.html`, `app/templates/settings.html`. Changes are local only; live remains at `24df25b`.
+
+### 2026-12-18 — Live pull master (IG hydration)
+
+- Fast-forward `/var/www/Crash_Out` `175d500` → `24df25b` (includes `111e881` Instagram credential hydration).
+- Stashed prior live hotfixes as `pre-pull-master-20261218132237`; restarted `crashout.service` (active). IG token in host `.env` retained.
 
 ### 2026-12-18 — Instagram credentials dropdown + live stats
 

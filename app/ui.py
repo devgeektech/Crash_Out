@@ -2116,13 +2116,12 @@ def _shell_context(request: Request, page: str, **extra: Any) -> Dict[str, Any]:
 def ui_home(request: Request, timeframe: str = "24h"):
     """Production dashboard — overview of pipeline health, social tracking, and Shopify revenue."""
     from app.core.catalog import list_catalog_items
-    from app.studio.analytics import get_social_engagement_metrics, get_shopify_store_metrics
+    from app.studio.analytics import get_shopify_store_metrics
 
     user = get_current_user(request)
     user_id = user.id if user else None
     snap = studio_dashboard_snapshot(user_id=user_id)
     queue = _studio_queue_cards(user_id=user_id)
-    social_data = get_social_engagement_metrics(timeframe=timeframe)
     shopify_data = get_shopify_store_metrics(timeframe=timeframe)
 
     return templates.TemplateResponse(
@@ -2134,10 +2133,41 @@ def ui_home(request: Request, timeframe: str = "24h"):
             dashboard=snap,
             catalog_count=len(queue),
             catalog_cards=queue[:8],
-            social_metrics=social_data,
             shopify_metrics=shopify_data,
             selected_timeframe=timeframe,
+            metrics_loading=True,
         ),
+    )
+
+
+@router.get("/ui/dashboard/channel-metrics", response_class=HTMLResponse)
+def ui_dashboard_channel_metrics(request: Request, timeframe: str = "24h"):
+    """Load channel performance cards after the dashboard page has rendered."""
+    from app.studio.analytics import get_social_engagement_metrics
+
+    timeframe = timeframe.lower() if timeframe in {"24h", "7d", "30d"} else "24h"
+    try:
+        social_data = get_social_engagement_metrics(timeframe=timeframe)
+        context = {
+            "request": request,
+            "social_metrics": social_data,
+            "selected_timeframe": timeframe,
+            "metrics_loading": False,
+            "metrics_error": False,
+        }
+    except Exception:
+        logger.exception("Dashboard channel metrics failed")
+        context = {
+            "request": request,
+            "social_metrics": {"channels": [], "any_live": False},
+            "selected_timeframe": timeframe,
+            "metrics_loading": False,
+            "metrics_error": True,
+        }
+    return templates.TemplateResponse(
+        request,
+        "partials/dashboard_channel_metrics.html",
+        context,
     )
 
 
@@ -3281,7 +3311,45 @@ def ui_agent0_create_pitches(request: Request):
         )
         return response
 
-    concept = dict(concepts[0])
+    ep, _concept = _attach_created_pitch(
+        request,
+        concept=dict(concepts[0]),
+        signal_id=signal_id,
+        user_id=user_id,
+        run=result.get("run") or {},
+        log_note=f"Created pitch from selected research topic {signal_id}.",
+    )
+    response = HTMLResponse(content="")
+    response.headers["HX-Trigger"] = json.dumps(
+        {
+            "researchPitchReady": {
+                "signal_id": signal_id,
+                "pitch_btn_mode": "view",
+                "show_new_pitch": False,
+                "pitch_episode_id": ep.id,
+                "toast": "Pitch ready",
+                "toast_kind": "success",
+                "episode_id": ep.id,
+            }
+        }
+    )
+    return response
+
+
+def _attach_created_pitch(
+    request: Request,
+    *,
+    concept: Dict[str, Any],
+    signal_id: str,
+    user_id: Optional[int],
+    run: Dict[str, Any],
+    log_note: str,
+):
+    """Store a newly generated pitch on a draft episode, same path for trend and manual topics."""
+    from app.studio.naming import make_studio_episode_name
+    from app.trends.research_ui import set_pitch_for_signal
+
+    concept = dict(concept)
     episode_name = str(
         concept.get("episode_name") or concept.get("headline") or concept.get("title") or ""
     ).strip()
@@ -3299,7 +3367,6 @@ def ui_agent0_create_pitches(request: Request):
         episode_name[:100],
     )
 
-    run = result.get("run") or {}
     headline = episode_name
     merch = episode_name
 
@@ -3346,7 +3413,76 @@ def ui_agent0_create_pitches(request: Request):
         state_manager.save()
         state_manager.set_active(ep.id)
 
-    orchestrator.log(ep.id, f"Created pitch from selected research topic {signal_id}.")
+    orchestrator.log(ep.id, log_note)
+    return ep, concept
+
+
+@router.post("/ui/agent0/manual-pitch", response_class=HTMLResponse)
+def ui_agent0_manual_pitch(
+    request: Request,
+    brief: str = Form(""),
+    title: str = Form(""),
+):
+    """Create a pitch from a summary or brief pasted on Trend Research."""
+    from app.auth.middleware import current_user_id
+    from app.trends.research_ui import (
+        clear_raw_feed_cache,
+        create_pitches_from_signal_ids,
+        group_items_by_presence,
+        set_active_signal,
+        set_selected_signal_ids,
+        signal_id_for,
+    )
+    from app.trends.store import load_raw_items, save_manual_brief
+    from app.trends.research_ui import _research_feed_items
+
+    user_id = current_user_id(request)
+    text = (brief or "").strip()
+
+    def _error(message: str) -> HTMLResponse:
+        response = HTMLResponse(content="")
+        response.headers["HX-Trigger"] = json.dumps(
+            {"researchPitchError": {"message": message}, "manualPitchError": {"message": message}}
+        )
+        return response
+
+    if len(text) < 12:
+        return _error("Paste a summary or brief of at least a sentence about the topic.")
+    if len(text) > 8000:
+        return _error("The brief is too long. Keep it under 8,000 characters.")
+
+    try:
+        item = save_manual_brief(text, title=title, user_id=user_id)
+        clear_raw_feed_cache()
+        member_id = signal_id_for(item)
+        bundle = load_raw_items()
+        topics = group_items_by_presence(_research_feed_items(bundle.get("items") or []))
+        signal_id = ""
+        for topic in topics:
+            if any(signal_id_for(member) == member_id for member in topic.get("members") or []):
+                signal_id = str(topic.get("id") or "")
+                break
+        if not signal_id:
+            return _error("Could not add the brief to today's research topics.")
+        set_selected_signal_ids(request.session, [signal_id], user_id=user_id)
+        set_active_signal(request.session, signal_id)
+        result = create_pitches_from_signal_ids([signal_id])
+    except Exception as exc:
+        logger.exception("[manual-pitch] failed · %s", exc)
+        return _error(str(exc) or "Could not create a pitch from this brief.")
+
+    concepts = result.get("concepts") or []
+    if not concepts:
+        return _error("Pitch generation returned no card for this brief.")
+
+    ep, _concept = _attach_created_pitch(
+        request,
+        concept=dict(concepts[0]),
+        signal_id=signal_id,
+        user_id=user_id,
+        run=result.get("run") or {},
+        log_note=f"Created pitch from manual topic brief {signal_id}.",
+    )
     response = HTMLResponse(content="")
     response.headers["HX-Trigger"] = json.dumps(
         {
@@ -3355,9 +3491,10 @@ def ui_agent0_create_pitches(request: Request):
                 "pitch_btn_mode": "view",
                 "show_new_pitch": False,
                 "pitch_episode_id": ep.id,
-                "toast": "Pitch ready",
+                "toast": "Pitch ready from your brief",
                 "toast_kind": "success",
                 "episode_id": ep.id,
+                "manual": True,
             }
         }
     )
@@ -3861,7 +3998,7 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
     return response
 
 def _mockup_button_html(*, searching: bool) -> str:
-    label = "Searching..." if searching else "Mockup"
+    label = "Searching..." if searching else "Find Trends"
     disabled = " disabled" if searching else ""
     searching_cls = " is-searching" if searching else ""
     return (
@@ -5463,6 +5600,25 @@ def ui_publish_single_channel(request: Request, channel: str):
     try:
         result = publish_channel(ep, key)
     except Exception as exc:
+        from urllib.parse import urlencode
+
+        from app.publish.tiktok import TikTokReconnectRequired
+
+        resumed = str(request.query_params.get("resumed") or "") == "1"
+        if key == "tiktok" and isinstance(exc, TikTokReconnectRequired) and not resumed:
+            logger.info("TikTok authorization needs renewal before publishing; starting reconnect")
+            return_to = "/studio?" + urlencode(
+                {
+                    "stage": "4",
+                    "episode": str(ep.id),
+                    "tiktok_publish": "resume",
+                }
+            )
+            oauth_url = "/oauth/tiktok/start?" + urlencode({"next": return_to})
+            if request.headers.get("HX-Request") == "true":
+                return HTMLResponse("", headers={"HX-Redirect": oauth_url})
+            return RedirectResponse(oauth_url, status_code=303)
+
         logger.exception("Publish %s failed", key)
         results = _ensure_publish_results(ep)
         results[key] = {

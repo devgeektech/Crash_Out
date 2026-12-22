@@ -7,6 +7,7 @@ import math
 import os
 import secrets
 import string
+import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlencode
@@ -114,38 +115,178 @@ def exchange_tiktok_code(
     return payload
 
 
-def refresh_tiktok_access_token(refresh_token: Optional[str] = None) -> Dict[str, str]:
-    key = (config.tiktok_client_key or "").strip()
-    secret = (config.tiktok_client_secret or "").strip()
-    rtok = (refresh_token or config.tiktok_refresh_token or "").strip()
-    if rtok and key and secret:
-        resp = requests.post(
-            TIKTOK_TOKEN_URL,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            data={
-                "client_key": key,
-                "client_secret": secret,
-                "grant_type": "refresh_token",
-                "refresh_token": rtok,
-            },
-            timeout=45,
+_REFRESH_LOCK = threading.Lock()
+RECONNECT_MESSAGE = (
+    "TikTok authorization is no longer valid. Reconnect TikTok in Settings, then publish again."
+)
+
+
+class TikTokReconnectRequired(RuntimeError):
+    """TikTok cannot renew the saved authorization, so a new OAuth connection is required."""
+
+    def __init__(self, message: str = RECONNECT_MESSAGE):
+        super().__init__(message)
+
+
+def _load_stored_tiktok_account() -> Optional[Dict[str, Any]]:
+    """Load the active connected TikTok account so publishing uses the latest saved tokens."""
+    try:
+        from app.publish.account_store import apply_account_to_runtime, get_active_account
+
+        acct = get_active_account("tiktok", include_secrets=True)
+        if acct and acct.get("connected"):
+            apply_account_to_runtime(acct)
+            return acct
+    except Exception as exc:
+        logger.warning("Could not load stored TikTok account: %s", exc)
+    return None
+
+
+def _persist_refreshed_tiktok_tokens(
+    *,
+    access_token: str,
+    refresh_token: str,
+    open_id: str,
+    account: Optional[Dict[str, Any]],
+) -> None:
+    """
+    Save tokens returned by a refresh.
+
+    TikTok can return a new refresh token. If that replacement is discarded,
+    the stored refresh token stops working and later uploads fail with an
+    invalid access token.
+    """
+    access = (access_token or "").strip()
+    refresh = (refresh_token or "").strip()
+    oid = (open_id or "").strip()
+    config.tiktok_access_token = access
+    os.environ["TIKTOK_ACCESS_TOKEN"] = access
+    if refresh:
+        config.tiktok_refresh_token = refresh
+        os.environ["TIKTOK_REFRESH_TOKEN"] = refresh
+    if oid:
+        config.tiktok_open_id = oid
+        os.environ["TIKTOK_OPEN_ID"] = oid
+
+    try:
+        from dotenv import set_key
+        from app.config import ENV_PATH
+
+        set_key(ENV_PATH, "TIKTOK_ACCESS_TOKEN", access)
+        if refresh:
+            set_key(ENV_PATH, "TIKTOK_REFRESH_TOKEN", refresh)
+        if oid:
+            set_key(ENV_PATH, "TIKTOK_OPEN_ID", oid)
+    except Exception as exc:
+        logger.warning("Could not write refreshed TikTok tokens to .env: %s", exc)
+
+    if not account or not account.get("id"):
+        return
+    try:
+        from app.auth.security import encrypt_secret
+        from app.db import get_conn, is_postgres
+
+        if not is_postgres():
+            return
+        with get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE social_accounts
+                SET access_token_enc = ?,
+                    refresh_token_enc = CASE WHEN ? <> '' THEN ? ELSE refresh_token_enc END,
+                    external_user_id = COALESCE(NULLIF(?, ''), external_user_id),
+                    updated_at = NOW()
+                WHERE id = ? AND platform = 'tiktok'
+                """,
+                (
+                    encrypt_secret(access),
+                    refresh,
+                    encrypt_secret(refresh) if refresh else "",
+                    oid,
+                    int(account["id"]),
+                ),
+            )
+            conn.commit()
+    except Exception as exc:
+        logger.warning("Could not save refreshed TikTok tokens to the account store: %s", exc)
+
+
+def _stored_access_token_rejected(access_token: str) -> bool:
+    """True only when TikTok explicitly rejects this access token."""
+    if not access_token:
+        return True
+    try:
+        resp = requests.get(
+            f"{TIKTOK_API}/v2/user/info/",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": "open_id"},
+            timeout=30,
         )
         data = resp.json() if resp.content else {}
-        payload = data.get("data") if isinstance(data.get("data"), dict) else data
-        access = str(payload.get("access_token") or "").strip()
-        if access:
-            return {
-                "access_token": access,
-                "refresh_token": str(payload.get("refresh_token") or rtok),
-                "open_id": str(payload.get("open_id") or config.tiktok_open_id or ""),
-            }
-    access = (config.tiktok_access_token or "").strip()
-    open_id = (config.tiktok_open_id or "").strip()
-    if not access:
-        raise RuntimeError(
-            "TikTok access token missing. Connect the creator via /oauth/tiktok/start first."
-        )
-    return {"access_token": access, "refresh_token": rtok, "open_id": open_id}
+        err = data.get("error") if isinstance(data.get("error"), dict) else {}
+        return str(err.get("code") or "").lower() == "access_token_invalid"
+    except Exception as exc:
+        logger.warning("TikTok access token check failed: %s", exc)
+        return False
+
+
+def refresh_tiktok_access_token(refresh_token: Optional[str] = None) -> Dict[str, str]:
+    with _REFRESH_LOCK:
+        account = _load_stored_tiktok_account()
+        key = (config.tiktok_client_key or "").strip()
+        secret = (config.tiktok_client_secret or "").strip()
+        rtok = (refresh_token or config.tiktok_refresh_token or "").strip()
+        refresh_rejected = False
+        if rtok and key and secret:
+            try:
+                resp = requests.post(
+                    TIKTOK_TOKEN_URL,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    data={
+                        "client_key": key,
+                        "client_secret": secret,
+                        "grant_type": "refresh_token",
+                        "refresh_token": rtok,
+                    },
+                    timeout=45,
+                )
+                data = resp.json() if resp.content else {}
+            except Exception as exc:
+                logger.warning("TikTok token refresh request failed: %s", exc)
+                data = {}
+            payload = data.get("data") if isinstance(data.get("data"), dict) else data
+            access = str(payload.get("access_token") or "").strip()
+            if access:
+                new_refresh = str(payload.get("refresh_token") or rtok).strip()
+                open_id = str(payload.get("open_id") or config.tiktok_open_id or "").strip()
+                _persist_refreshed_tiktok_tokens(
+                    access_token=access,
+                    refresh_token=new_refresh,
+                    open_id=open_id,
+                    account=account,
+                )
+                return {
+                    "access_token": access,
+                    "refresh_token": new_refresh,
+                    "open_id": open_id,
+                }
+            error = str(data.get("error") or "").strip().lower()
+            if error in {"invalid_grant", "invalid_request"}:
+                refresh_rejected = True
+                logger.warning(
+                    "TikTok refresh token rejected: %s",
+                    data.get("error_description") or error,
+                )
+
+        access = (config.tiktok_access_token or "").strip()
+        open_id = (config.tiktok_open_id or "").strip()
+        if not access:
+            raise TikTokReconnectRequired(
+                "TikTok access token missing. Connect the creator via /oauth/tiktok/start first."
+            )
+        if refresh_rejected and _stored_access_token_rejected(access):
+            raise TikTokReconnectRequired()
+        return {"access_token": access, "refresh_token": rtok, "open_id": open_id}
 
 
 def _chunk_plan(size: int) -> Tuple[int, int]:
@@ -237,6 +378,7 @@ def upload_tiktok_video(
     video_path: str,
     meta: Dict[str, Any],
     prefer_direct: bool = True,
+    token_retry: bool = False,
 ) -> Dict[str, Any]:
     if not os.path.isfile(video_path):
         raise FileNotFoundError(f"Video not found: {video_path}")
@@ -279,9 +421,23 @@ def upload_tiktok_video(
     resp = requests.post(init_url, headers=_headers(access), json=body, timeout=60)
     data = resp.json() if resp.content else {}
     err = data.get("error") if isinstance(data.get("error"), dict) else {}
+    err_code = str(err.get("code") or "").lower()
+    if err_code == "access_token_invalid":
+        # The token was renewed just before this request. If TikTok still rejects it,
+        # renew once more and retry the same initialization before asking for OAuth.
+        if not token_retry:
+            logger.warning("TikTok rejected the access token during publish init; renewing and retrying once.")
+            refresh_tiktok_access_token()
+            return upload_tiktok_video(
+                video_path=video_path,
+                meta=meta,
+                prefer_direct=prefer_direct,
+                token_retry=True,
+            )
+        raise TikTokReconnectRequired()
     if prefer_direct and (
         resp.status_code >= 400
-        or (err and str(err.get("code") or "").lower() not in {"", "ok"})
+        or (err and err_code not in {"", "ok"})
     ):
         # Fall back to inbox upload when direct post scope/audit blocks.
         logger.warning("TikTok direct post init failed; falling back to inbox upload: %s", data)

@@ -83,6 +83,110 @@ def _fetch_day_totals(token: str, uid: str) -> Dict[str, int]:
     }
 
 
+def _media_insight_value(payload: Dict[str, Any], name: str) -> Optional[int]:
+    items = payload.get("data") if isinstance(payload.get("data"), list) else []
+    for item in items:
+        if str(item.get("name") or "") != name:
+            continue
+        total = item.get("total_value")
+        if isinstance(total, dict) and "value" in total:
+            try:
+                return int(total.get("value") or 0)
+            except (TypeError, ValueError):
+                return 0
+        values = item.get("values")
+        if isinstance(values, list) and values and isinstance(values[0], dict):
+            try:
+                return int(values[0].get("value") or 0)
+            except (TypeError, ValueError):
+                return 0
+    return None
+
+
+def _fetch_lifetime_media_totals(token: str, uid: str) -> Dict[str, int]:
+    """
+    Sum lifetime views and interactions across the account's media.
+    Account insights with period=day only cover the last 24 hours.
+    """
+    views = 0
+    likes = 0
+    comments = 0
+    saves = 0
+    shares = 0
+    counted = 0
+    reels = 0
+    url: Optional[str] = f"{GRAPH_BASE}/{uid}/media"
+    params: Optional[Dict[str, Any]] = {
+        "fields": "id,media_type,media_product_type,like_count,comments_count",
+        "limit": 50,
+        "access_token": token,
+    }
+    pages = 0
+    while url and pages < 20:
+        resp = requests.get(url, params=params, timeout=45)
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400 or data.get("error"):
+            err = data.get("error") if isinstance(data.get("error"), dict) else {}
+            raise RuntimeError(err.get("message") or f"media list failed ({resp.status_code})")
+        items = data.get("data") if isinstance(data.get("data"), list) else []
+        for item in items:
+            media_id = str(item.get("id") or "").strip()
+            if not media_id:
+                continue
+            product = str(item.get("media_product_type") or "").upper()
+            media_type = str(item.get("media_type") or "").upper()
+            if product == "REELS" or (not product and media_type == "VIDEO"):
+                reels += 1
+            likes += int(item.get("like_count") or 0)
+            comments += int(item.get("comments_count") or 0)
+            ins = requests.get(
+                f"{GRAPH_BASE}/{media_id}/insights",
+                params={"metric": "views,saved,shares", "access_token": token},
+                timeout=45,
+            )
+            ij = ins.json() if ins.content else {}
+            if ins.status_code >= 400 or ij.get("error"):
+                # Older media may reject one metric; retry views alone.
+                ins = requests.get(
+                    f"{GRAPH_BASE}/{media_id}/insights",
+                    params={"metric": "views", "access_token": token},
+                    timeout=45,
+                )
+                ij = ins.json() if ins.content else {}
+                if ins.status_code >= 400 or ij.get("error"):
+                    err = ij.get("error") if isinstance(ij.get("error"), dict) else {}
+                    logger.warning(
+                        "Instagram media insights unavailable for %s: %s",
+                        media_id,
+                        err.get("message") or ins.status_code,
+                    )
+                    continue
+            media_views = _media_insight_value(ij, "views")
+            if media_views is not None:
+                views += media_views
+                counted += 1
+            media_saves = _media_insight_value(ij, "saved")
+            if media_saves is not None:
+                saves += media_saves
+            media_shares = _media_insight_value(ij, "shares")
+            if media_shares is not None:
+                shares += media_shares
+        paging = data.get("paging") if isinstance(data.get("paging"), dict) else {}
+        url = paging.get("next") or None
+        params = None
+        pages += 1
+    return {
+        "views": views,
+        "likes": likes,
+        "comments": comments,
+        "saves": saves,
+        "shares": shares,
+        "media_with_views": counted,
+        "reels": reels,
+        "total_interactions": likes + comments + saves + shares,
+    }
+
+
 def _fetch_profile(token: str, uid: str) -> Dict[str, Any]:
     resp = requests.get(
         f"{GRAPH_BASE}/{uid}",
@@ -115,7 +219,7 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
     try:
         token, uid = _token_and_uid()
         profile = _fetch_profile(token, uid)
-        day = _fetch_day_totals(token, uid)
+        lifetime = _fetch_lifetime_media_totals(token, uid)
     except Exception as exc:
         logger.warning("Instagram insights unavailable: %s", exc)
         return None
@@ -123,15 +227,16 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
     username = str(profile.get("username") or config.instagram_account_username or "instagram").lstrip("@")
     followers = int(profile.get("followers_count") or 0)
     media_count = int(profile.get("media_count") or 0)
-    views = int(day.get("views") or 0)
-    saves = int(day.get("saves") or 0)
-    interactions = int(day.get("total_interactions") or 0)
+    views = int(lifetime.get("views") or 0)
+    likes = int(lifetime.get("likes") or 0)
+    reels = int(lifetime.get("reels") or 0)
+    interactions = int(lifetime.get("total_interactions") or 0)
     eng = _engagement_rate(interactions, views)
 
     from app.studio.metrics_snapshots import apply_growth_to_block, record_and_growth
 
-    # Day insight totals + follower snapshot history for growth %.
-    growth = record_and_growth("instagram_reels", views=views, followers=followers)
+    # Lifetime media totals + follower snapshot history for growth %.
+    growth = record_and_growth("instagram_reels_lifetime", views=views, followers=followers)
     metric_block = apply_growth_to_block(
         {
             "views_delta_count": _fmt_delta(views),
@@ -142,16 +247,11 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
             "followers_up": True,
             "avg_duration": "—",
             "engagement_rate": eng,
-            "secondary_metric_label": "Saves",
-            "secondary_metric_val": f"{saves:,}",
+            "secondary_metric_label": "Reels",
+            "secondary_metric_val": f"{reels:,}",
         },
         growth,
     )
-    # Prefer live day views as the growth count when history is still warming up.
-    if growth.get("views_delta_pct") in (None, "—") and views:
-        metric_block["views_delta_count"] = _fmt_delta(views)
-        metric_block["views_up"] = True
-
     if username:
         try:
             config.instagram_account_username = username
@@ -173,6 +273,8 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
         "channel_url": f"https://www.instagram.com/{username}/",
         "total_views": views,
         "total_views_fmt": _fmt_count(views),
+        "total_likes": likes,
+        "total_likes_fmt": _fmt_count(likes),
         "total_followers": followers,
         "total_followers_fmt": _fmt_count(followers),
         "follower_label": "Followers",
@@ -183,6 +285,6 @@ def build_instagram_reels_channel(timeframe: str = "24h") -> Optional[Dict[str, 
             "7d": dict(metric_block),
             "30d": dict(metric_block),
         },
-        "views_label": "Views (24h)",
+        "views_label": "Total Views",
         "selected_hint": timeframe,
     }

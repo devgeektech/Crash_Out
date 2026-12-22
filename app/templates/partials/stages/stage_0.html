@@ -50,7 +50,45 @@
                 data-mockup-btn="1"
                 {% if mockup_searching %}disabled{% endif %}
                 title="Scrape Mainstream (A) + Social Proof (B) in the background and refresh today's signals"
-            >{% if mockup_searching %}Searching...{% else %}Mockup{% endif %}</button>
+            >{% if mockup_searching %}Searching...{% else %}Find Trends{% endif %}</button>
+            <details class="manual-topic" id="manual-topic">
+                <summary class="btn btn-outline btn-sm">Manual topic</summary>
+                <form
+                    class="manual-topic-panel"
+                    hx-post="/ui/agent0/manual-pitch"
+                    hx-swap="none"
+                    hx-indicator="#busy"
+                    hx-disabled-elt="find button[type='submit']"
+                >
+                    <label class="manual-topic-label" for="manual-topic-title">Topic title <span class="muted">(optional)</span></label>
+                    <input
+                        id="manual-topic-title"
+                        class="input"
+                        type="text"
+                        name="title"
+                        maxlength="140"
+                        placeholder="Short title for this topic"
+                    >
+                    <label class="manual-topic-label" for="manual-topic-brief">Summary or brief</label>
+                    <textarea
+                        id="manual-topic-brief"
+                        class="input"
+                        name="brief"
+                        rows="6"
+                        required
+                        minlength="12"
+                        maxlength="8000"
+                        placeholder="Paste a summary or brief about the topic. A pitch will be created from it, then it follows the same approval and production steps."
+                    ></textarea>
+                    <div class="manual-topic-actions">
+                        <button
+                            type="submit"
+                            class="btn btn-primary btn-sm"
+                            onclick="this.textContent='Creating…'"
+                        >Create pitch</button>
+                    </div>
+                </form>
+            </details>
             {% endif %}
             <div class="research-view-toggle" role="tablist" aria-label="Research view">
                 <a

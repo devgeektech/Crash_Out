@@ -70,6 +70,12 @@ def _assert_live_ready(channel: str) -> None:
         return
     if channel == "tiktok":
         if not tiktok_credentials_ready(require_access_token=True):
+            from app.publish.tiktok import TikTokReconnectRequired
+
+            if tiktok_credentials_ready():
+                raise TikTokReconnectRequired(
+                    "TikTok OAuth is not connected. Reconnect TikTok to continue publishing."
+                )
             raise RuntimeError(
                 "TikTok OAuth is not connected. Click Connect TikTok on Gate 4, "
                 "then try Publish again."
