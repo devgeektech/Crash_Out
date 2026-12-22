@@ -87,7 +87,7 @@
             style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface-2); padding:0.65rem 0.75rem; font-family:var(--mono, ui-monospace, monospace); font-size:0.75rem; line-height:1.45; font-weight:400;"
         >
             {% for line in log_slice|reverse %}
-            <div style="color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere;">{{ line }}</div>
+            <div style="color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere;">{{ line | renumber_legacy_agent_text }}</div>
             {% endfor %}
         </div>
         {% else %}

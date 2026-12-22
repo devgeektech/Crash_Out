@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import logging
+import os
+from html import escape
 from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 
 from app.publish.tiktok import PKCE_COOKIE, build_tiktok_auth_url, exchange_tiktok_code, tiktok_redirect_uri
 from app.publish.tokens import save_tiktok_tokens, save_youtube_refresh_token
@@ -14,6 +17,15 @@ from app.publish.youtube import build_youtube_auth_url, exchange_youtube_code, y
 
 logger = logging.getLogger("app.publish.oauth")
 router = APIRouter(tags=["publish-oauth"])
+
+TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates")
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+PLATFORM_LABELS = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+}
 
 REDIRECT_COOKIE_YT = "yt_oauth_redirect"
 REDIRECT_COOKIE_TT = "tt_oauth_redirect"
@@ -29,20 +41,55 @@ def _safe_return_next(raw: Optional[str]) -> str:
     return "/studio?stage=4"
 
 
-def _ok_page(title: str, body: str, *, return_to: str = "/studio?stage=4") -> HTMLResponse:
+def _platform_from_title(title: str) -> str:
+    lowered = (title or "").lower()
+    for key in PLATFORM_LABELS:
+        if key in lowered:
+            return key
+    return "generic"
+
+
+def connection_result_page(
+    request: Request,
+    title: str,
+    body: str,
+    *,
+    return_to: str = "/studio?stage=4",
+    platform: Optional[str] = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Styled result page shared by the YouTube, TikTok, and Instagram connections."""
     back = _safe_return_next(return_to)
     label = "Back to Settings" if back.startswith("/settings") else "Back to Publishing"
-    html = f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>{title}</title>
-<style>
-body{{font-family:system-ui,sans-serif;max-width:560px;margin:3rem auto;padding:0 1rem;line-height:1.45}}
-.ok{{color:#166534}} .err{{color:#be123c}}
-a{{color:#ff2d8a}}
-</style></head>
-<body><h1>{title}</h1><p>{body}</p>
-<p><a href="{back}">{label}</a></p>
-</body></html>"""
-    return HTMLResponse(html)
+    platform_key = (platform or _platform_from_title(title)).lower()
+    if platform_key not in PLATFORM_LABELS:
+        platform_key = "generic"
+    lowered_title = (title or "").lower()
+    is_error = any(word in lowered_title for word in ("failed", "incomplete", "error"))
+    return templates.TemplateResponse(
+        request,
+        "oauth_result.html",
+        {
+            "title": title,
+            "body": body,
+            "back": back,
+            "label": label,
+            "platform": platform_key,
+            "platform_label": PLATFORM_LABELS.get(platform_key, "Social"),
+            "is_error": is_error,
+        },
+        status_code=status_code,
+    )
+
+
+def _ok_page(
+    request: Request,
+    title: str,
+    body: str,
+    *,
+    return_to: str = "/studio?stage=4",
+) -> HTMLResponse:
+    return connection_result_page(request, title, body, return_to=return_to)
 
 
 def _request_callback_uri(request: Request, path: str) -> str:
@@ -118,8 +165,9 @@ def youtube_oauth_start(request: Request, next: Optional[str] = Query(None)):
         return response
     except Exception as exc:
         return _ok_page(
+            request,
             "YouTube connect failed",
-            f'<span class="err">{exc}</span>',
+            f'<span class="err">{escape(str(exc))}</span>',
             return_to=_safe_return_next(next),
         )
 
@@ -133,12 +181,14 @@ def youtube_oauth_callback(
     return_to = _safe_return_next(request.cookies.get(NEXT_COOKIE))
     if error:
         return _ok_page(
+            request,
             "YouTube connect failed",
-            f'<span class="err">{error}</span>',
+            f'<span class="err">{escape(str(error))}</span>',
             return_to=return_to,
         )
     if not code:
         return _ok_page(
+            request,
             "YouTube connect failed",
             '<span class="err">Missing authorization code.</span>',
             return_to=return_to,
@@ -150,6 +200,7 @@ def youtube_oauth_callback(
         access = str(tokens.get("access_token") or "").strip()
         if not refresh:
             page = _ok_page(
+                request,
                 "YouTube connect incomplete",
                 '<span class="err">No refresh_token returned. Revoke app access and retry with prompt=consent.</span>',
                 return_to=return_to,
@@ -168,6 +219,7 @@ def youtube_oauth_callback(
         save_youtube_refresh_token(refresh, access_token=access or None, user_id=uid)
         logger.info("YouTube refresh token saved")
         page = _ok_page(
+            request,
             "YouTube connected",
             '<span class="ok">Refresh token saved. You can publish YouTube Shorts from Gate 4.</span>',
             return_to=return_to,
@@ -178,8 +230,9 @@ def youtube_oauth_callback(
     except Exception as exc:
         logger.exception("YouTube OAuth callback failed")
         page = _ok_page(
+            request,
             "YouTube connect failed",
-            f'<span class="err">{exc}</span>',
+            f'<span class="err">{escape(str(exc))}</span>',
             return_to=return_to,
         )
         page.delete_cookie(REDIRECT_COOKIE_YT, path="/")
@@ -225,8 +278,9 @@ def tiktok_oauth_start(request: Request, next: Optional[str] = Query(None)):
         return response
     except Exception as exc:
         return _ok_page(
+            request,
             "TikTok connect failed",
-            f'<span class="err">{exc}</span>',
+            f'<span class="err">{escape(str(exc))}</span>',
             return_to=_safe_return_next(next),
         )
 
@@ -242,8 +296,9 @@ def tiktok_oauth_callback(
     if error:
         detail = error_description or error
         page = _ok_page(
+            request,
             "TikTok connect failed",
-            f'<span class="err">{detail}</span>',
+            f'<span class="err">{escape(str(detail))}</span>',
             return_to=return_to,
         )
         page.delete_cookie(NEXT_COOKIE, path="/")
@@ -253,6 +308,7 @@ def tiktok_oauth_callback(
         code = request.query_params.get("auth_code")
     if not code:
         page = _ok_page(
+            request,
             "TikTok connect failed",
             '<span class="err">Missing authorization code.</span>',
             return_to=return_to,
@@ -284,7 +340,7 @@ def tiktok_oauth_callback(
             granted or "(none)",
         )
         scope_note = (
-            f" Granted scopes: <code>{granted}</code>."
+            f" Granted scopes: <code>{escape(granted)}</code>."
             if granted
             else " No scope list returned — reconnect if Direct Post fails."
         )
@@ -298,6 +354,7 @@ def tiktok_oauth_callback(
             page = RedirectResponse(return_to, status_code=303)
         else:
             page = _ok_page(
+                request,
                 "TikTok connected",
                 f'<span class="ok">Access token saved.</span>{scope_note}',
                 return_to=return_to,
@@ -309,8 +366,9 @@ def tiktok_oauth_callback(
     except Exception as exc:
         logger.exception("TikTok OAuth callback failed")
         page = _ok_page(
+            request,
             "TikTok connect failed",
-            f'<span class="err">{exc}</span>',
+            f'<span class="err">{escape(str(exc))}</span>',
             return_to=return_to,
         )
         page.delete_cookie(PKCE_COOKIE, path="/")

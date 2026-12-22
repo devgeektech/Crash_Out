@@ -84,7 +84,7 @@ Crash_Out/
 | `app/engines/` | Vidu Q4 + local preview factory |
 | `app/studio/` | Queue, characters, export, QA, worker |
 | `app/media/merger.py` | FFmpeg → `merged_60s.mp4` |
-| `app/agents/` | Orchestrator + Agent 0/1/4/5 |
+| `app/agents/` | Orchestrator + Agent 0/1/3/4 |
 | `app/trends/` | Agent 0 Layer A/B/C ingest, clustering, friction scoring, Top-5 pitches |
 
 ## Pages

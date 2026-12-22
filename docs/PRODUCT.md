@@ -56,9 +56,9 @@ Video queue / catalog
         ↓
 Vidu Q4 × 4 scenes → FFmpeg merge  →  HITL Gateway 3 (video preview)
         ↓
-[Agent 4] Social + merch package  →  HITL Gateway 4
+[Agent 3] Social + merch package  →  HITL Gateway 4
         ↓
-[Agent 5] Seeding drafts  →  HITL Gateway 5
+[Agent 4] Seeding drafts  →  HITL Gateway 5
 ```
 
 Episode media lives under `outputs/ep_<id>_<Title>/` with per-episode `episode.json`. Shared character refs live in `characters/` (`*_9x16.png`).

@@ -54,11 +54,11 @@ Each episode targets **~40–60s**. Script generation is not wired yet — Agent
          ↓
   [HITL Gateway 3] ---> preview 9:16 video with native audio
          ↓
-[Agent 4: Publishing & Merch Mockups]
+[Agent 3: Publishing & Merch Mockups]
          ↓
   [HITL Gateway 4] ---> authorize social / merch package
          ↓
-[Agent 5: Community Seeding Drafts]
+[Agent 4: Community Seeding Drafts]
          ↓
   [HITL Gateway 5] ---> review seeding drafts
          ↓
