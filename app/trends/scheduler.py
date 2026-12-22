@@ -32,13 +32,15 @@ def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] =
     """
     Scrape layers into today's raw research feed (no pitch cards).
 
-    When create_shell=True (scheduled runs), also mint a Work history episode shell
-    and set it active so Trend Research follows the new ingest.
-    Mockup job creates its own shell after calling this with create_shell=False.
+    Ingest refreshes the trend signals and does not create an episode or
+    change the active episode. Work history lists an episode only after its
+    pitch is approved. create_shell and user_id are accepted for
+    compatibility with existing callers and do not create an episode.
     """
     from app.trends.pipeline import fetch_daily_raw_ingest
     from app.trends.research_ui import clear_raw_feed_cache
 
+    del create_shell, user_id
     logger.info("Agent 0 scheduled raw ingest starting")
     result = fetch_daily_raw_ingest()
     clear_raw_feed_cache()
@@ -51,21 +53,6 @@ def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] =
         raw_count,
         (result.get("meta") or {}).get("mode"),
     )
-    if create_shell:
-        from app.trends.mockup_job import create_research_ingest_shell
-
-        layers = (result.get("meta") or {}).get("layer_counts") or {}
-        layer_bits = " · ".join(f"{k}:{int(layers.get(k) or 0)}" for k in ("A", "B"))
-        ep = create_research_ingest_shell(
-            user_id=user_id,
-            raw_count=raw_count,
-            run_date=str(result.get("run_date") or ""),
-            layer_bits=layer_bits,
-        )
-        result = dict(result)
-        result["episode_id"] = ep.id
-        result["episode_title"] = ep.title
-        logger.info("Agent 0 scheduled shell episode=%s", ep.id)
     return result
 
 
@@ -98,7 +85,7 @@ def start_agent0_scheduler() -> Optional[Any]:
 
     sched = BackgroundScheduler(timezone=timezone)
     sched.add_job(
-        lambda: run_daily_agent0_job(create_shell=True),
+        lambda: run_daily_agent0_job(),
         CronTrigger(hour=hour, minute=minute, timezone=timezone),
         id="agent0_daily",
         replace_existing=True,
