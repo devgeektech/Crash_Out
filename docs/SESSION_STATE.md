@@ -8,7 +8,30 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `40ccb7a` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `0f2cb79` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-22 — Turned on the Agent 0 scheduler on the live server
+
+- Set `AGENT0_SCHEDULE_ENABLED=true` in the live `/var/www/Crash_Out/.env` and restarted `crashout.service` at 13:24:47 UTC (6:54 PM IST).
+- The running process has `AGENT0_SCHEDULE_ENABLED=true`. The startup log says "Agent 0 scheduler started — daily 06:00 America/New_York (raw ingest only)". The service is active and the local login page returned 200.
+- Live code is still `0f2cb79`, where the scheduled run creates a draft episode. The local change that stops ingest from creating draft episodes has not been deployed.
+- Temporal remains unavailable on live, so its separate daily schedule is not registered.
+
+### 2026-12-22 — Pulled master on the live server
+
+- Pulled `origin/master` on the live server at `/var/www/Crash_Out`. The live checkout moved from `40ccb7a` to `0f2cb79` with a fast-forward.
+- The pull includes the episode record header changes, the red Sign out button, the sequential agent numbering A0–A4, the styled social connection confirmation pages, the read-only Settings email, and the Settings scroll position and save button changes.
+- This update did not change the migration files.
+- Restarted `crashout.service`. The service is active. `http://127.0.0.1:8000/login` and `https://admin.crashout.tv/login` both returned 200.
+- The public live stylesheet includes the episode record back button, the Sign out hover style, and the disabled Settings save button style.
+- Untracked `.env.bak.*` files on the live server were left in place.
+
+### 2026-12-22 — Stopped trend ingest from creating draft episodes
+
+- The daily Agent 0 scheduler and Find Trends now only refresh the trend signals. They no longer create a draft episode, add a catalog entry named "Trend Research · date", switch the active episode, or write an Agent M ingest log for a new shell.
+- Creating a pitch still stores that pitch on a draft episode so it can be reviewed, regenerated, and approved. Work history continues to list an episode only after its pitch is approved.
+- Validation: with the trend scrape stubbed, the scheduled ingest and the Find Trends job left the episode list, the active episode, and the catalog unchanged. The Find Trends job finished with "Trends refreshed · 1 raw hits (A:1 · B:0) · select a topic to create a pitch" and no episode id. Work history filtering kept an approved episode and excluded an unapproved pitch draft, an ingest draft, and a catalog row with no episode. `import app.main` succeeded.
+- Files: `app/trends/scheduler.py`, `app/trends/mockup_job.py`. Local only; the live server was not changed.
 
 ### 2026-12-22 — Kept the Settings scroll position after saving and disabled empty key saves
 
