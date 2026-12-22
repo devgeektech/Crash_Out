@@ -78,6 +78,74 @@ def _with_growth(
     return apply_growth_to_block(block, growth)
 
 
+def _youtube_upload_totals(api_key: str, channel_id: str) -> Optional[Dict[str, int]]:
+    """Sum likes, comments, and views across every upload on the channel."""
+    try:
+        meta = requests.get(
+            "https://www.googleapis.com/youtube/v3/channels",
+            params={"part": "contentDetails", "id": channel_id, "key": api_key},
+            timeout=30,
+        )
+        mdata = meta.json() if meta.content else {}
+        items = mdata.get("items") if isinstance(mdata.get("items"), list) else []
+        if meta.status_code >= 400 or not items:
+            return None
+        uploads = (
+            ((items[0].get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+            or ""
+        )
+        if not uploads:
+            return None
+
+        ids = []
+        page_token = ""
+        for _ in range(20):
+            params: Dict[str, Any] = {
+                "part": "contentDetails",
+                "playlistId": uploads,
+                "maxResults": 50,
+                "key": api_key,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            pl = requests.get(
+                "https://www.googleapis.com/youtube/v3/playlistItems",
+                params=params,
+                timeout=30,
+            )
+            pdata = pl.json() if pl.content else {}
+            if pl.status_code >= 400:
+                return None
+            for it in pdata.get("items") or []:
+                vid = str((it.get("contentDetails") or {}).get("videoId") or "").strip()
+                if vid:
+                    ids.append(vid)
+            page_token = str(pdata.get("nextPageToken") or "")
+            if not page_token:
+                break
+
+        likes = comments = views = 0
+        for start in range(0, len(ids), 50):
+            batch = ids[start : start + 50]
+            vids = requests.get(
+                "https://www.googleapis.com/youtube/v3/videos",
+                params={"part": "statistics", "id": ",".join(batch), "key": api_key},
+                timeout=30,
+            )
+            vdata = vids.json() if vids.content else {}
+            if vids.status_code >= 400:
+                return None
+            for it in vdata.get("items") or []:
+                st = it.get("statistics") or {}
+                likes += int(st.get("likeCount") or 0)
+                comments += int(st.get("commentCount") or 0)
+                views += int(st.get("viewCount") or 0)
+        return {"likes": likes, "comments": comments, "views": views, "videos": len(ids)}
+    except Exception as exc:
+        logger.debug("YouTube upload totals failed: %s", exc)
+        return None
+
+
 def _youtube_recent_engagement(api_key: str, channel_id: str) -> Tuple[str, int, int]:
     """
     Engagement ≈ (likes + comments) / views across recent uploads.
@@ -230,6 +298,9 @@ def _empty_channel(
         "connected": False,
         "total_views": 0,
         "total_views_fmt": "0",
+        "total_likes": 0,
+        "total_likes_fmt": "0",
+        "views_label": "Total Views",
         "total_followers": 0,
         "total_followers_fmt": "0",
         "follower_label": follower_label,
@@ -286,8 +357,12 @@ def _youtube_card_from_item(item: Dict[str, Any], *, handle_hint: str = "") -> D
         url = youtube_channel_url()
     api_key = (getattr(config, "youtube_api_key", None) or os.getenv("YOUTUBE_API_KEY") or "").strip()
     eng = "0%"
+    likes: Optional[int] = None
     if api_key and cid:
         eng, _, _ = _youtube_recent_engagement(api_key, cid)
+        totals = _youtube_upload_totals(api_key, cid)
+        if totals is not None:
+            likes = int(totals.get("likes") or 0)
     block = _with_growth(
         "youtube_shorts",
         views=views,
@@ -307,9 +382,12 @@ def _youtube_card_from_item(item: Dict[str, Any], *, handle_hint: str = "") -> D
         "channel_url": url,
         "total_views": views,
         "total_views_fmt": _fmt_count(views),
+        "total_likes": likes if likes is not None else 0,
+        "total_likes_fmt": _fmt_count(likes) if likes is not None else "—",
         "total_followers": subs,
         "total_followers_fmt": _fmt_count(subs),
         "follower_label": "Subscribers",
+        "views_label": "Total Views",
         "active_episodes": videos,
         "live": True,
         "metrics": {"24h": dict(block), "7d": dict(block), "30d": dict(block)},
@@ -381,6 +459,53 @@ def fetch_youtube_channel_metrics() -> Optional[Dict[str, Any]]:
         return None
 
 
+def _tiktok_video_totals(access_token: str) -> Optional[Dict[str, int]]:
+    """Sum view and like counts from the creator's TikTok videos. Requires video.list."""
+    if not access_token:
+        return None
+    views = 0
+    likes = 0
+    count = 0
+    cursor = None
+    try:
+        for _ in range(20):
+            body: Dict[str, Any] = {"max_count": 20}
+            if cursor is not None:
+                body["cursor"] = cursor
+            resp = requests.post(
+                "https://open.tiktokapis.com/v2/video/list/",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json",
+                },
+                params={"fields": "id,view_count,like_count"},
+                json=body,
+                timeout=30,
+            )
+            data = resp.json() if resp.content else {}
+            err = data.get("error") if isinstance(data.get("error"), dict) else {}
+            if resp.status_code >= 400 or str(err.get("code") or "").lower() not in {"", "ok"}:
+                logger.info(
+                    "TikTok video list unavailable for view counts: %s",
+                    err.get("code") or resp.status_code,
+                )
+                return None
+            payload = data.get("data") if isinstance(data.get("data"), dict) else {}
+            for video in payload.get("videos") or []:
+                views += int(video.get("view_count") or 0)
+                likes += int(video.get("like_count") or 0)
+                count += 1
+            if not payload.get("has_more"):
+                break
+            cursor = payload.get("cursor")
+            if cursor is None:
+                break
+        return {"views": views, "likes": likes, "videos": count}
+    except Exception as exc:
+        logger.warning("TikTok video list failed: %s", exc)
+        return None
+
+
 def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
     """Live TikTok creator stats via Login Kit user.info."""
     try:
@@ -434,13 +559,17 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
         followers = int(user.get("follower_count") or 0)
         likes = int(user.get("likes_count") or 0)
         videos = int(user.get("video_count") or 0)
-        # TikTok Login Kit rarely returns lifetime video views; likes are the public proxy KPI.
+        # Video view counts come from /v2/video/list/, which requires the video.list scope.
+        video_totals = _tiktok_video_totals(access)
+        views = video_totals.get("views") if video_totals is not None else None
         url = f"https://www.tiktok.com/@{username}" if username else tiktok_channel_url()
-        # Engagement proxy: avg likes per follower (dynamic until video.list views exist).
-        eng = _engagement_pct(likes, followers) if followers > 0 else ("0%" if likes <= 0 else "new")
+        if views is not None:
+            eng = _engagement_pct(likes, views)
+        else:
+            eng = _engagement_pct(likes, followers) if followers > 0 else ("0%" if likes <= 0 else "new")
         block = _with_growth(
-            "tiktok",
-            views=likes,
+            "tiktok" if views is not None else "tiktok_likes",
+            views=views if views is not None else likes,
             followers=followers,
             engagement_rate=eng,
             secondary_label="Videos",
@@ -455,15 +584,18 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
             "brand_bg": "#e0f2fe",
             "brand_border": "#7dd3fc",
             "channel_url": url,
-            "total_views": likes,
-            "total_views_fmt": _fmt_count(likes),
+            "total_views": views if views is not None else 0,
+            "total_views_fmt": _fmt_count(views) if views is not None else "—",
+            "views_available": views is not None,
+            "total_likes": likes,
+            "total_likes_fmt": _fmt_count(likes),
             "total_followers": followers,
             "total_followers_fmt": _fmt_count(followers),
             "follower_label": "Followers",
             "active_episodes": videos,
             "live": True,
             "metrics": {"24h": dict(block), "7d": dict(block), "30d": dict(block)},
-            "views_label": "Total Likes",
+            "views_label": "Total Views",
         }
     except Exception as exc:
         logger.warning("TikTok live metrics unavailable: %s", exc)

@@ -279,9 +279,9 @@ def archive_clip_before_regen(
     version_num = len(versions) + 1
 
     archived_rel = None
+    dest_name = f"scene_{sid}_v{version_num}.mp4"
+    dest = os.path.join(_history_dir(ep), dest_name)
     if path and os.path.isfile(path):
-        dest_name = f"scene_{sid}_v{version_num}.mp4"
-        dest = os.path.join(_history_dir(ep), dest_name)
         try:
             # Move (not copy) so Animation UI stops showing the stale/mock clip
             # while a regen is in flight.
@@ -297,6 +297,18 @@ def archive_clip_before_regen(
                     pass
             except OSError:
                 archived_rel = None
+    elif path:
+        from app.infra.storage import copy_s3_video, delete_s3_video, video_exists
+
+        if video_exists(path) and copy_s3_video(path, dest):
+            delete_s3_video(path)
+            archived_rel = f"{ep.output_folder}/history/{dest_name}"
+    if path and archived_rel:
+        from app.infra.storage import delete_s3_video
+
+        # The current clip moved into history, so its previous S3 object must not
+        # remain available as the current scene while regeneration runs.
+        delete_s3_video(path)
 
     # Clear live scene pointer so UI shows loading instead of old/mock media.
     cleared = []
@@ -630,12 +642,32 @@ def restore_clip_version(ep: Episode, scene_id: int, version: int) -> Dict[str, 
     if not rel:
         raise ValueError("History file path missing")
     src_path = os.path.join(OUTPUT_DIR, str(rel).replace("/", os.sep))
-    if not os.path.isfile(src_path):
-        raise ValueError(f"History file missing: {rel}")
     folder = ep.output_folder or ep.id
     dest = os.path.join(episode_dir(folder), f"scene_{int(scene_id)}.mp4")
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    shutil.copy2(src_path, dest)
+    from app.infra.storage import copy_s3_video, materialize_video, upload_video, video_exists
+
+    if not os.path.isfile(src_path):
+        history_candidates = [src_path]
+        nested = os.path.join(OUTPUT_DIR, "episodes", str(rel).replace("/", os.sep))
+        history_candidates.append(nested)
+        restored_remote = False
+        for candidate in history_candidates:
+            if video_exists(candidate) and not os.path.isfile(candidate):
+                if copy_s3_video(candidate, dest):
+                    restored_remote = True
+                    break
+            materialized = materialize_video(candidate) if video_exists(candidate) else None
+            if materialized:
+                src_path = materialized
+                break
+        if restored_remote:
+            src_path = ""
+        elif not os.path.isfile(src_path):
+            raise ValueError(f"History file missing: {rel}")
+    if src_path:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(src_path, dest)
+        upload_video(dest)
     url = public_url(f"{folder}/scene_{int(scene_id)}.mp4")
     found = False
     for sc in ep.scene_videos or []:

@@ -62,16 +62,20 @@ def _episode_folder_path(ep: "Episode") -> str:
 
 def _episode_has_video_files(ep: "Episode") -> bool:
     folder = _episode_folder_path(ep)
-    if not os.path.isdir(folder):
-        return False
+    if os.path.isdir(folder):
+        try:
+            for root, _, files in os.walk(folder):
+                for name in files:
+                    if os.path.splitext(name)[1].lower() in _VIDEO_EXTS:
+                        return True
+        except OSError:
+            pass
     try:
-        for root, _, files in os.walk(folder):
-            for name in files:
-                if os.path.splitext(name)[1].lower() in _VIDEO_EXTS:
-                    return True
-    except OSError:
+        from app.infra.storage import episode_has_s3_video
+
+        return episode_has_s3_video(ep.id, ep.output_folder or None)
+    except Exception:
         return False
-    return False
 
 
 def _should_keep_episode(ep: "Episode", active_id: Optional[str]) -> bool:
@@ -278,7 +282,9 @@ class StateManager:
     def _preferred_active_id(self) -> Optional[str]:
         for ep in self.episodes.values():
             folder = _episode_folder_path(ep)
-            if os.path.isfile(os.path.join(folder, "merged_60s.mp4")) or os.path.isfile(os.path.join(folder, "video", "merged_60s.mp4")):
+            from app.infra.storage import video_exists
+
+            if video_exists(os.path.join(folder, "merged_60s.mp4")) or video_exists(os.path.join(folder, "video", "merged_60s.mp4")):
                 return ep.id
         return next(iter(self.episodes), None)
 
@@ -373,6 +379,12 @@ class StateManager:
             folder = _episode_folder_path(ep)
             if os.path.isdir(folder):
                 shutil.rmtree(folder, ignore_errors=True)
+        try:
+            from app.studio.episode_db import delete_episode_record
+
+            delete_episode_record(eid)
+        except Exception as exc:
+            print(f"Could not remove episode {eid} from the database: {exc}")
 
     def _migrate_legacy_monolith(self) -> None:
         print(f"Migrating {LEGACY_STATE_FILE} → per-episode episode.json + pipeline_index.json")
@@ -422,6 +434,12 @@ class StateManager:
             ep.output_folder = resolve_episode_folder(ep.id, ep.title)
         _ensure_episode_dir(ep)
         _atomic_write_json(episode_state_path(ep), ep.dict())
+        try:
+            from app.studio.episode_db import sync_episode_record
+
+            sync_episode_record(ep)
+        except Exception as exc:
+            print(f"Could not mirror episode {ep.id} to the database: {exc}")
 
     def save(self) -> None:
         try:
@@ -455,7 +473,11 @@ class StateManager:
             for ep in self.episodes.values():
                 if ep.user_id == int(user_id):
                     folder = _episode_folder_path(ep)
-                    if os.path.isfile(os.path.join(folder, "merged_60s.mp4")):
+                    from app.infra.storage import video_exists
+
+                    if video_exists(os.path.join(folder, "merged_60s.mp4")) or video_exists(
+                        os.path.join(folder, "video", "merged_60s.mp4")
+                    ):
                         return ep
             for ep in self.episodes.values():
                 if ep.user_id == int(user_id):
@@ -566,6 +588,22 @@ class StateManager:
                         )
                     except OSError:
                         pass
+        try:
+            from app.infra.storage import copy_s3_video, upload_video, video_exists
+
+            for sub in ("", "video"):
+                src_dir = os.path.join(src_folder, sub) if sub else src_folder
+                dst_dir = os.path.join(dst_folder, sub) if sub else dst_folder
+                for sid in range(1, 12):
+                    name = f"scene_{sid}.mp4"
+                    src_file = os.path.join(src_dir, name)
+                    dst_file = os.path.join(dst_dir, name)
+                    if os.path.isfile(dst_file):
+                        upload_video(dst_file)
+                    elif video_exists(src_file) and not video_exists(dst_file):
+                        copy_s3_video(src_file, dst_file)
+        except Exception:
+            pass
         self.save_episode(clone.id)
         return clone
 

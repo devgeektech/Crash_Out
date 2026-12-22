@@ -6,7 +6,7 @@ python-dotenv>=1.0.0
 requests>=2.32.0
 Pillow>=10.0.0
 imageio>=2.35.0
-# Bundled FFmpeg for Windows/local; Docker image uses system ffmpeg and uninstalls this.
+# Bundled FFmpeg for Windows/local. A system ffmpeg on PATH is used when available.
 imageio-ffmpeg>=0.5.0
 httpx>=0.28.0
 python-multipart>=0.0.9

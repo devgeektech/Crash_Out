@@ -3828,6 +3828,33 @@ body.publish-run-open {
     margin-top: 0.35rem;
 }
 
+.dashboard-skeleton {
+    display: block;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #f1e8ee 25%, #faf4f8 50%, #f1e8ee 75%);
+    background-size: 200% 100%;
+    animation: dashboard-skeleton-shimmer 1.2s ease-in-out infinite;
+}
+
+.dashboard-metrics-spinner {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 2px solid #d1d5db;
+    border-top-color: #6b7280;
+    border-radius: 50%;
+    animation: dashboard-metrics-spin 0.8s linear infinite;
+}
+
+@keyframes dashboard-skeleton-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+@keyframes dashboard-metrics-spin {
+    to { transform: rotate(360deg); }
+}
+
 #toast-host {
     position: fixed;
     right: 1rem;
@@ -3850,6 +3877,37 @@ body.publish-run-open {
     font-size: 0.88rem;
     max-width: min(360px, calc(100vw - 2rem));
     pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+}
+
+.toast-message {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.toast-close {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin: -0.15rem -0.25rem 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.85;
+}
+
+.toast-close:hover,
+.toast-close:focus-visible {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.18);
 }
 
 .toast[hidden] {
@@ -4062,9 +4120,36 @@ body.publish-run-open {
     white-space: normal;
     overflow: visible;
     text-overflow: unset;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: normal;
+    word-break: normal;
     line-height: 1.25;
+}
+
+.nav-link-agent-m {
+    position: relative;
+    align-items: flex-start;
+}
+
+.nav-link-agent-m .nav-label {
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: keep-all;
+    padding-right: 0.2rem;
+}
+
+.nav-hitl-badge {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.35rem;
+    flex: 0 0 auto;
+    background: var(--brand-hot, #ff007f);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 999px;
+    line-height: 1.2;
+    box-shadow: 0 1px 4px rgba(255, 0, 127, 0.4);
 }
 
 .nav-link.active {
@@ -5781,6 +5866,52 @@ textarea {
     gap: 0.75rem;
     flex-shrink: 0;
     margin-top: 0;
+}
+
+.manual-topic {
+    position: relative;
+}
+
+.manual-topic > summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.manual-topic > summary::-webkit-details-marker {
+    display: none;
+}
+
+.manual-topic-panel {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 40;
+    width: min(420px, calc(100vw - 2rem));
+    display: grid;
+    gap: 0.45rem;
+    padding: 1rem;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 14px 36px rgba(40, 8, 28, 0.14);
+}
+
+.manual-topic-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.manual-topic-panel textarea {
+    resize: vertical;
+    min-height: 7rem;
+    font-weight: 400;
+}
+
+.manual-topic-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
 }
 
 #research-mockup-btn.is-searching,
@@ -8155,8 +8286,8 @@ a.research-social-pill:hover {
     white-space: normal;
     overflow: visible;
     text-overflow: unset;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: normal;
+    word-break: normal;
     line-height: 1.25;
 }
 

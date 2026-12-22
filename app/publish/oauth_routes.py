@@ -294,11 +294,14 @@ def tiktok_oauth_callback(
                 "Direct Post will fall back to inbox. On the TikTok consent screen, "
                 "keep “Post content to TikTok” enabled, then Connect again.</span>"
             )
-        page = _ok_page(
-            "TikTok connected",
-            f'<span class="ok">Access token saved.</span>{scope_note}',
-            return_to=return_to,
-        )
+        if "tiktok_publish=resume" in return_to:
+            page = RedirectResponse(return_to, status_code=303)
+        else:
+            page = _ok_page(
+                "TikTok connected",
+                f'<span class="ok">Access token saved.</span>{scope_note}',
+                return_to=return_to,
+            )
         page.delete_cookie(PKCE_COOKIE, path="/")
         page.delete_cookie(REDIRECT_COOKIE_TT, path="/")
         page.delete_cookie(NEXT_COOKIE, path="/")

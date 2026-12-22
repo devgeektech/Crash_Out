@@ -176,6 +176,9 @@
                                         {% endif %}
                                     {% endfor %}
                                 {% endif %}
+                                {% if signal.manual %}
+                                <span class="research-tag">Manual</span>
+                                {% endif %}
                                 <span class="research-signal-time muted">{{ signal.time_ago }}</span>
                             </span>
                         </span>
@@ -196,10 +199,10 @@
                         No cross-social topics
                         {% if R.min_cross_social_families %}on {{ R.min_cross_social_families }}+ platforms{% endif %}
                         matched today’s filters.
-                        Re-run Mockup after social feeds refresh, or widen the Social proof tab.
+                        Run Find Trends after social feeds refresh, or widen the Social proof tab.
                     </p>
                     {% else %}
-                    <p class="muted" style="margin: 0;">No signals yet for today. Run <strong>Mockup</strong> or wait for the 06:00 EST Agent 0 ingest.</p>
+                    <p class="muted" style="margin: 0;">No signals yet for today. Run <strong>Find Trends</strong>, add a <strong>Manual topic</strong>, or wait for the 06:00 EST Agent 0 ingest.</p>
                     {% endif %}
                 </div>
             {% endif %}

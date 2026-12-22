@@ -283,7 +283,11 @@ def ensure_scene_captions(
     dialogue_lines = collect_dialogue_lines(script if isinstance(script, dict) else {})
     script_scenes = list((script or {}).get("scenes") or []) if isinstance(script, dict) else []
 
+    from app.infra.storage import materialize_video, video_exists
+
     path = (video_path or "").strip()
+    if path and not os.path.isfile(path) and video_exists(path):
+        path = materialize_video(path) or path
     if not path or not os.path.isfile(path):
         for sv in getattr(ep, "scene_videos", None) or []:
             try:
@@ -292,8 +296,8 @@ def ensure_scene_captions(
             except (TypeError, ValueError):
                 continue
             candidate = str(sv.get("local_path") or "").strip()
-            if candidate and os.path.isfile(candidate):
-                path = candidate
+            if candidate and video_exists(candidate):
+                path = materialize_video(candidate) or candidate
                 break
     if not path or not os.path.isfile(path):
         return {"success": False, "skipped": True, "reason": "No scene video on disk"}

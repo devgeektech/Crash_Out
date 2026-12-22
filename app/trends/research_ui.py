@@ -258,6 +258,15 @@ def _cross_attach_social_to_mainstream(topics: List[Dict[str, Any]]) -> List[Dic
     if not a_topics or not b_only:
         return topics
 
+    def _is_manual_topic(topic: Dict[str, Any]) -> bool:
+        return any(bool(m.get("manual")) for m in (topic.get("members") or []) if isinstance(m, dict))
+
+    manual_topics = [t for t in topics if _is_manual_topic(t)]
+    if manual_topics:
+        topics = [t for t in topics if not _is_manual_topic(t)]
+        attached = _cross_attach_social_to_mainstream(topics)
+        return manual_topics + attached
+
     # Embeddings-only soft A↔B attach (no lexical heuristic attach).
     if _openai_embeddings_enabled() and not _FAST_BOARD_BUILD:
         reps = [
@@ -350,6 +359,9 @@ def group_items_by_presence(items: Sequence[Dict[str, Any]]) -> List[Dict[str, A
                 continue
             inter = len(ti & tj)
             if inter <= 0:
+                continue
+            # Pasted briefs stay as their own topic so the pitch follows that brief.
+            if rows[i].get("manual") or rows[j].get("manual"):
                 continue
             union_n = len(ti | tj)
             if union_n and (inter / union_n) >= PRESENCE_JACCARD:
@@ -1096,8 +1108,23 @@ def _card_display_score(card: Dict[str, Any]) -> int:
     )
 
 
+def _card_is_manual(card: Dict[str, Any]) -> bool:
+    if card.get("manual"):
+        return True
+    item = card.get("item")
+    if isinstance(item, dict) and item.get("manual"):
+        return True
+    topic = card.get("topic") if isinstance(card.get("topic"), dict) else {}
+    return any(
+        isinstance(m, dict) and m.get("manual")
+        for m in (topic.get("members") or [])
+    )
+
+
 def _card_is_us_relevant(card: Dict[str, Any]) -> bool:
     """Trend Research board is US-trending only — drop India/foreign-only culture hits."""
+    if _card_is_manual(card):
+        return True
     try:
         from app.trends.filter import is_us_relevant_trend
     except Exception:
@@ -2295,6 +2322,7 @@ def build_signal_card(
         "active": sid == active_id,
         "item": rep,
         "topic": topic,
+        "manual": bool(rep.get("manual")),
         "presence_count": presence,
         "unanimous": bool(topic.get("unanimous")),
         "confidence": score,
@@ -2445,6 +2473,12 @@ def build_research_context(
                 continue
             viral_cards.append(c)
             have.add(str(c.get("id") or ""))
+
+    # Manually pasted briefs always stay on the board so their pitch can be reopened.
+    manual_cards = [c for c in cards if _card_is_manual(c)]
+    if manual_cards:
+        manual_ids = {str(c.get("id")) for c in manual_cards}
+        viral_cards = manual_cards + [c for c in viral_cards if str(c.get("id")) not in manual_ids]
 
     # Keep any already-selected topics visible even if they fell outside Top 10.
     if selected_set:

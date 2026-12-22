@@ -387,18 +387,7 @@
         autosizeAllTitleFields(document);
         document.querySelectorAll("textarea[data-live-char-count]").forEach(updatePromptCharBadge);
         // OOB ephemeral #toast only — sticky pitch/script slots are managed separately.
-        const toast = document.getElementById("toast");
-        if (toast && toast.classList.contains("show") && !toast.hidden) {
-            window.clearTimeout(window.__toastTimers && window.__toastTimers.ephemeral);
-            window.__toastTimers = window.__toastTimers || {};
-            window.__toastTimers.ephemeral = window.setTimeout(() => {
-                const el = document.getElementById("toast");
-                if (!el) return;
-                el.classList.remove("show");
-                el.hidden = true;
-                if (typeof syncToastHostLayout === "function") syncToastHostLayout();
-            }, 3200);
-        }
+        if (typeof window.prepareVisibleToasts === "function") window.prepareVisibleToasts();
         if (typeof restoreAllStickyToasts === "function") restoreAllStickyToasts();
 
         const player = document.getElementById("main-video-player");
@@ -501,13 +490,20 @@
         setupSidebarToggle();
     }
 
-    document.body.addEventListener("htmx:responseError", () => {
+    const isDashboardMetricsRequest = (evt) => {
+        const elt = evt.detail && evt.detail.elt;
+        return !!(elt && (elt.id === "dashboard-channel-metrics" || (elt.closest && elt.closest("#dashboard-channel-metrics"))));
+    };
+
+    document.body.addEventListener("htmx:responseError", (evt) => {
+        if (isDashboardMetricsRequest(evt)) return;
         if (window.showInAppToast) {
             window.showInAppToast("Request failed. Try again.", "error", 4000);
         }
     });
 
-    document.body.addEventListener("htmx:sendError", () => {
+    document.body.addEventListener("htmx:sendError", (evt) => {
+        if (isDashboardMetricsRequest(evt)) return;
         if (window.showInAppToast) {
             window.showInAppToast("Network error. Could not reach the server.", "error", 4000);
         }
@@ -572,12 +568,95 @@
         syncToastHostLayout();
     }
 
+    const TOAST_AUTO_HIDE_MS = 60000;
+
+    function toastMessageText(el) {
+        const message = el.querySelector(".toast-message");
+        return String((message ? message.textContent : el.textContent) || "").trim();
+    }
+
+    function ensureToastCloseButton(el) {
+        if (!el || el.querySelector(".toast-close")) return;
+        if (!el.querySelector(".toast-message")) {
+            const message = document.createElement("span");
+            message.className = "toast-message";
+            while (el.firstChild) message.appendChild(el.firstChild);
+            el.appendChild(message);
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "toast-close";
+        button.setAttribute("aria-label", "Dismiss alert");
+        button.title = "Dismiss";
+        button.textContent = "\u00d7";
+        el.appendChild(button);
+    }
+
+    function scheduleToastAutoHide(key) {
+        const slotKey = String(key || "ephemeral");
+        const el = document.getElementById(toastSlotId(slotKey));
+        if (!el || el.hidden || !el.classList.contains("show")) return;
+        ensureToastCloseButton(el);
+
+        const message = toastMessageText(el);
+        window.__toastLifetimes = window.__toastLifetimes || {};
+        const lifetime = window.__toastLifetimes[slotKey];
+        let shownAt = lifetime && lifetime.message === message ? lifetime.shownAt : 0;
+        if (!shownAt) {
+            shownAt = Date.now();
+            window.__toastLifetimes[slotKey] = { message, shownAt };
+        }
+        el.setAttribute("data-toast-shown-at", String(shownAt));
+        el.setAttribute("data-toast-message", message);
+
+        window.__toastTimers = window.__toastTimers || {};
+        if (window.__toastTimers[slotKey]) {
+            window.clearTimeout(window.__toastTimers[slotKey]);
+        }
+        const remaining = Math.max(0, TOAST_AUTO_HIDE_MS - (Date.now() - shownAt));
+        window.__toastTimers[slotKey] = window.setTimeout(() => {
+            dismissToastSlot(slotKey);
+        }, remaining);
+    }
+
+    function dismissToastSlot(key) {
+        const slotKey = String(key || "ephemeral");
+        if (window.__stickyToasts && window.__stickyToasts[slotKey]) {
+            delete window.__stickyToasts[slotKey];
+        }
+        if (slotKey === "script") window.__scriptToastMessage = "";
+        hideToastSlot(slotKey);
+        if (window.__toastLifetimes) delete window.__toastLifetimes[slotKey];
+        const el = document.getElementById(toastSlotId(slotKey));
+        if (el) {
+            el.removeAttribute("data-toast-shown-at");
+            el.removeAttribute("data-toast-message");
+        }
+    }
+
+    window.prepareVisibleToasts = function () {
+        const host = document.getElementById("toast-host");
+        if (!host) return;
+        host.querySelectorAll(".toast.show:not([hidden])").forEach((el) => {
+            const key = el.getAttribute("data-toast-key") || (el.id === "toast" ? "ephemeral" : el.id.replace(/^toast-/, ""));
+            scheduleToastAutoHide(key);
+        });
+        syncToastHostLayout();
+    };
+
     function paintToastSlot(key, message, kind) {
         const el = getOrCreateToastSlot(key);
+        const text = String(message || "");
         el.hidden = false;
         el.className = `toast toast-${kind || "info"} show`;
-        el.textContent = String(message || "");
+        el.textContent = "";
+        const messageEl = document.createElement("span");
+        messageEl.className = "toast-message";
+        messageEl.textContent = text;
+        el.appendChild(messageEl);
+        ensureToastCloseButton(el);
         el.setAttribute("data-toast-key", String(key || "ephemeral"));
+        scheduleToastAutoHide(key);
         syncToastHostLayout();
         return el;
     }
@@ -631,20 +710,39 @@
         }
 
         paintToastSlot(slotKey, text, kind);
-
-        // Sticky jobs (duration 0) stay until clearStickyToast / job finish.
-        if (duration > 0 && !stickyKey) {
-            window.__toastTimers[slotKey] = window.setTimeout(() => {
-                hideToastSlot(slotKey);
-                restoreAllStickyToasts();
-            }, duration);
-        } else if (duration > 0 && stickyKey) {
-            // Timed sticky update (rare) — still keep sticky map until cleared.
-            window.__toastTimers[slotKey] = window.setTimeout(() => {
-                // Keep sticky visible; only ephemeral timers hide.
-            }, duration);
-        }
+        // Every bottom-right alert stays for 60 seconds unless dismissed with its close button.
+        scheduleToastAutoHide(slotKey);
     };
+
+    document.addEventListener("click", (event) => {
+        const close = event.target && event.target.closest ? event.target.closest(".toast-close") : null;
+        if (close) {
+            const toast = close.closest(".toast");
+            if (!toast) return;
+            event.preventDefault();
+            const key = toast.getAttribute("data-toast-key") || (toast.id === "toast" ? "ephemeral" : toast.id.replace(/^toast-/, ""));
+            dismissToastSlot(key);
+        }
+    });
+
+    // Background responses can include an empty out-of-band toast. Keep a visible
+    // alert on screen until its 60-second timer ends or the user closes it.
+    document.body.addEventListener("htmx:oobBeforeSwap", (event) => {
+        const incoming = event.detail && event.detail.target;
+        if (!incoming || incoming.id !== "toast") return;
+        const current = document.getElementById("toast");
+        const incomingHasMessage = Boolean(toastMessageText(incoming)) && !incoming.hidden && incoming.classList.contains("show");
+        const currentVisible = current && !current.hidden && current.classList.contains("show") && Boolean(toastMessageText(current));
+        if (currentVisible && !incomingHasMessage) {
+            event.preventDefault();
+        }
+    });
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => window.prepareVisibleToasts());
+    } else {
+        window.prepareVisibleToasts();
+    }
 
     window.clearStickyToast = function(stickyKey) {
         const key = String(stickyKey || "");
@@ -1068,10 +1166,34 @@
             window.showInAppToast(detail.toast, detail.toast_kind || "success", 2500);
         }
         if (window.__scriptBusy) restoreAllStickyToasts();
+        if (detail.manual) {
+            const panel = document.getElementById("manual-topic");
+            if (panel) panel.open = false;
+            const form = panel ? panel.querySelector("form") : null;
+            if (form) form.reset();
+            const submit = form ? form.querySelector("button[type='submit']") : null;
+            if (submit) {
+                submit.disabled = false;
+                submit.textContent = "Create pitch";
+            }
+            if (window.htmx) {
+                window.htmx.ajax("GET", "/ui/stage/0?research=today", {
+                    target: "#workspace",
+                    swap: "outerHTML",
+                });
+            }
+        }
     });
 
     document.body.addEventListener("htmx:afterRequest", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/agent0/manual-pitch") && !evt.detail?.successful) {
+            const submit = document.querySelector("#manual-topic button[type='submit']");
+            if (submit) {
+                submit.disabled = false;
+                submit.textContent = "Create pitch";
+            }
+        }
         if (!path.includes("/ui/agent0/regenerate-pitch")) return;
         if (evt.detail?.successful) return;
         // Failed regenerate: clear loading state on the still-mounted card.
@@ -1121,6 +1243,14 @@
             });
         } else {
             window.syncResearchNewPitchButton(false, "", "");
+        }
+    });
+
+    document.body.addEventListener("manualPitchError", () => {
+        const submit = document.querySelector("#manual-topic button[type='submit']");
+        if (submit) {
+            submit.disabled = false;
+            submit.textContent = "Create pitch";
         }
     });
 
@@ -1206,7 +1336,7 @@
         const btn = document.getElementById("research-mockup-btn");
         if (!btn) return;
         btn.classList.toggle("is-searching", !!searching);
-        btn.textContent = searching ? "Searching..." : "Mockup";
+        btn.textContent = searching ? "Searching..." : "Find Trends";
         if (searching) btn.setAttribute("disabled", "disabled");
         else btn.removeAttribute("disabled");
         window.__mockupBusy = !!searching;
@@ -1487,7 +1617,8 @@
     };
 
     /** Publish one approved card (YouTube/TikTok = live APIs). */
-    window.startPublishChannel = async function (channel, btn) {
+    window.startPublishChannel = async function (channel, btn, options) {
+        const resumed = Boolean(options && options.resumed);
         const meta = PUBLISH_CHANNEL_META[channel];
         const overlay = document.getElementById("publish-run-overlay");
         const statusEl = document.getElementById("publish-run-status");
@@ -1528,8 +1659,9 @@
             setPublishRunStep("done", "is-active");
             if (statusEl) statusEl.textContent = "Saving publish result…";
 
+            const publishUrl = `/ui/publish/run/${encodeURIComponent(channel)}` + (resumed ? "?resumed=1" : "");
             if (window.htmx) {
-                window.htmx.ajax("POST", `/ui/publish/run/${encodeURIComponent(channel)}`, {
+                window.htmx.ajax("POST", publishUrl, {
                     target: "#workspace",
                     swap: "outerHTML",
                     indicator: "#busy",
@@ -1537,7 +1669,7 @@
             } else {
                 const form = document.createElement("form");
                 form.method = "POST";
-                form.action = `/ui/publish/run/${encodeURIComponent(channel)}`;
+                form.action = publishUrl;
                 document.body.appendChild(form);
                 form.submit();
             }
@@ -1620,6 +1752,28 @@
         document.body.classList.remove("publish-run-open");
     });
 
+    // After TikTok reconnects during publishing, continue the upload automatically.
+    function resumeTikTokPublishAfterReconnect() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("tiktok_publish") !== "resume") return;
+        if (!document.getElementById("publish-run-overlay")) return;
+        params.delete("tiktok_publish");
+        const query = params.toString();
+        const cleanUrl = window.location.pathname + (query ? `?${query}` : "") + window.location.hash;
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(window.history.state, "", cleanUrl);
+        }
+        if (window.startPublishChannel) {
+            window.startPublishChannel("tiktok", null, { resumed: true });
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", resumeTikTokPublishAfterReconnect);
+    } else {
+        resumeTikTokPublishAfterReconnect();
+    }
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             syncTopBusyBar();
@@ -1641,3 +1795,43 @@
         }
     });
 })();
+
+window.dashboardMetricsLoadFailed = function (section) {
+    if (!section || section.id !== "dashboard-channel-metrics") return;
+    const url = section.getAttribute("hx-get") || "/ui/dashboard/channel-metrics?timeframe=24h";
+    const status = section.querySelector(".dashboard-metrics-status");
+    if (status) {
+        status.textContent = "Metrics unavailable";
+    }
+    section.querySelectorAll(".dashboard-metric-card").forEach((card) => {
+        card.classList.remove("is-loading");
+        card.setAttribute("aria-busy", "false");
+        const subtitle = card.querySelector("h3 + span");
+        if (subtitle) subtitle.textContent = "Could not load metrics";
+        card.querySelectorAll(".dashboard-skeleton").forEach((placeholder, index) => {
+            if (index < 3 && placeholder.parentElement && placeholder.parentElement.querySelector(".muted")) {
+                const value = document.createElement("div");
+                value.style.fontSize = "1.65rem";
+                value.style.fontWeight = "800";
+                value.style.color = "var(--text)";
+                value.style.lineHeight = "1";
+                value.textContent = "—";
+                placeholder.replaceWith(value);
+                return;
+            }
+            if (index === 3) {
+                const retry = document.createElement("button");
+                retry.type = "button";
+                retry.className = "btn btn-outline btn-sm";
+                retry.textContent = "Retry";
+                retry.setAttribute("hx-get", url);
+                retry.setAttribute("hx-target", "#dashboard-channel-metrics");
+                retry.setAttribute("hx-swap", "outerHTML");
+                placeholder.replaceWith(retry);
+                if (window.htmx) window.htmx.process(retry);
+                return;
+            }
+            placeholder.remove();
+        });
+    });
+};
