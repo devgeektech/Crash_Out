@@ -3,7 +3,7 @@ Resolve an FFmpeg binary once for the whole app.
 
 Preference order:
 1. FFMPEG_PATH / FFMPEG_BINARY (explicit)
-2. System `ffmpeg` on PATH (Docker / Linux hosts)
+2. System `ffmpeg` on PATH (Linux hosts)
 3. imageio-ffmpeg bundled binary (Windows / offline fallback)
 """
 from __future__ import annotations

@@ -41,18 +41,23 @@ def resolve_master_video_path(ep: Episode) -> Tuple[Optional[str], Optional[str]
     except Exception:
         pass
 
+    from app.infra.storage import acquire_video, video_exists
+
     seen = set()
     for path in candidates:
         if not path or path in seen:
             continue
         seen.add(path)
-        if not os.path.isfile(path):
+        if not video_exists(path):
             continue
         if not media_belongs_to_episode(path, episode_id=eid, folder_name=folder):
             continue
         if not media_file_looks_valid(path):
             continue
-        return path, None
+        local = acquire_video(path)
+        if not local:
+            continue
+        return local, None
 
     return None, "Master 9:16 MP4 not found on disk for this episode."
 

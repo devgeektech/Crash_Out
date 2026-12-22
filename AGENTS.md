@@ -62,7 +62,7 @@ Every external service (OpenAI, Vidu, AWS S3, Temporal, Postgres) **must have an
 ### C. Database & Migrations
 - SQLite (`data/app.db`) is used for user auth, session tokens, and encrypted credentials.
 - PostgreSQL (`app_db`) is used for production vector operations (`pgvector`, `generated_pitches`, `temporal`).
-- When writing schema changes, always update `docker/init-scripts/01-init.sql` and `app/trends/store.py`.
+- When writing schema changes, add a migration in `migrations/` and update `app/trends/store.py`.
 
 ### D. UI & Styling Rules
 - **CSS Hierarchy**: Headers (`h1`–`h6`) are bold (`font-weight: 700`). Table bodies, data cells, and list items must **not** be aggressively bolded (`font-weight: 400`).

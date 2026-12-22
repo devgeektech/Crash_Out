@@ -60,7 +60,10 @@ def run_migrations() -> List[Dict[str, Any]]:
 
     for filename in sql_files:
         version = filename.split("_", 1)[0]
-        if version in applied:
+        recorded = applied.get(version)
+        # A replaced migration file keeps its version but has a different name.
+        # Run it when the recorded name does not match the file on disk.
+        if recorded and recorded.get("name") == filename:
             continue
 
         file_path = os.path.join(MIGRATIONS_DIR, filename)
@@ -78,6 +81,10 @@ def run_migrations() -> List[Dict[str, Any]]:
                 """
                 INSERT INTO schema_migrations (version, name, applied_at, execution_time_ms)
                 VALUES (?, ?, NOW(), ?)
+                ON CONFLICT (version) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    applied_at = EXCLUDED.applied_at,
+                    execution_time_ms = EXCLUDED.execution_time_ms
                 """,
                 (version, filename, elapsed_ms),
             )
@@ -89,6 +96,17 @@ def run_migrations() -> List[Dict[str, Any]]:
         }
         newly_applied.append(record)
         logger.info("Applied migration %s in %d ms.", filename, elapsed_ms)
+
+    current_names = set(sql_files)
+    obsolete = [
+        version
+        for version, row in get_applied_migrations().items()
+        if row.get("name") not in current_names
+    ]
+    if obsolete:
+        with get_conn() as conn:
+            for version in obsolete:
+                conn.execute("DELETE FROM schema_migrations WHERE version = ?", (version,))
 
     return newly_applied
 

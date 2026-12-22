@@ -158,18 +158,21 @@ def save_episode_to_db(
     cultural_hook: str = "",
     merch_punchline: str = "",
     payload: Optional[Dict[str, Any]] = None,
+    user_id: Optional[int] = None,
 ) -> None:
     """Insert or update an episode with Title, Status, and Tokens in PostgreSQL."""
     import json
-    payload_json = json.dumps(payload or {})
+    from app.studio.episode_db import _EPISODE_PAYLOAD_DUPLICATES, _without_keys
+
+    payload_json = json.dumps(_without_keys(payload or {}, _EPISODE_PAYLOAD_DUPLICATES), default=str)
 
     with get_conn() as conn:
         conn.execute(
             """
             INSERT INTO episodes (
                 id, title, status, tokens, episode_number, current_gateway,
-                cultural_hook, merch_punchline, payload, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
+                cultural_hook, merch_punchline, payload, user_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, NOW())
             ON CONFLICT (id) DO UPDATE SET
                 title = EXCLUDED.title,
                 status = EXCLUDED.status,
@@ -179,9 +182,10 @@ def save_episode_to_db(
                 cultural_hook = EXCLUDED.cultural_hook,
                 merch_punchline = EXCLUDED.merch_punchline,
                 payload = EXCLUDED.payload,
+                user_id = COALESCE(EXCLUDED.user_id, episodes.user_id),
                 updated_at = NOW()
             """,
-            (episode_id, title, status, int(tokens), int(episode_number), int(current_gateway), cultural_hook, merch_punchline, payload_json),
+            (episode_id, title, status, int(tokens), int(episode_number), int(current_gateway), cultural_hook, merch_punchline, payload_json, user_id),
         )
 
 
@@ -207,7 +211,9 @@ def save_pitches_to_db(
             synopsis = str(pitch.get("synopsis") or pitch.get("description") or "")
             target_audience = str(pitch.get("target_audience") or pitch.get("youth_sentiment_summary") or "")
             merch_idea = str(pitch.get("merch_idea") or pitch.get("merch_punchline") or "")
-            payload_json = json.dumps(pitch)
+            from app.studio.episode_db import pitch_payload
+
+            payload_json = json.dumps(pitch_payload(pitch, title, merch_idea), default=str)
 
             conn.execute(
                 """
@@ -235,20 +241,31 @@ def update_selected_pitch(episode_id: str, pitch_number: int) -> None:
 
 def save_scripts_to_db(episode_id: str, scenes: List[Dict[str, Any]]) -> None:
     """
-    Store all scripts for the 4 video scenes for the given episode in PostgreSQL.
+    Store all scripts for the video scenes for the given episode in PostgreSQL.
     """
     import json
 
     with get_conn() as conn:
-        for idx, scene in enumerate(scenes[:4], start=1):
+        for idx, scene in enumerate(scenes, start=1):
             v_num = int(scene.get("video_number") or scene.get("scene_id") or idx)
             title = str(scene.get("scene_title") or scene.get("title") or f"Scene {v_num}")
-            character = str(scene.get("character") or scene.get("character_id") or "")
-            dialogue = str(scene.get("dialogue") or scene.get("dialogue_text") or scene.get("text") or "")
-            visual = str(scene.get("visual_prompt") or scene.get("prompt") or scene.get("video_prompt") or "")
+            character_value = scene.get("character") or scene.get("character_id") or scene.get("characters") or ""
+            character = json.dumps(character_value, ensure_ascii=False) if isinstance(character_value, (list, dict)) else str(character_value)
+            dialogue_value = scene.get("dialogue") or scene.get("dialogue_text") or scene.get("text") or ""
+            dialogue = json.dumps(dialogue_value, ensure_ascii=False) if isinstance(dialogue_value, (list, dict)) else str(dialogue_value)
+            visual = str(
+                scene.get("visual_prompt")
+                or scene.get("vidu_prompt")
+                or scene.get("source_prompt")
+                or scene.get("prompt")
+                or scene.get("video_prompt")
+                or ""
+            )
             audio = str(scene.get("audio_prompt") or scene.get("audio") or "")
-            duration = int(scene.get("duration_sec") or scene.get("duration") or 11)
-            payload_json = json.dumps(scene)
+            duration = int(scene.get("duration_sec") or scene.get("duration") or scene.get("vidu_duration_sec") or 11)
+            from app.studio.episode_db import script_payload
+
+            payload_json = json.dumps(script_payload(scene, visual, duration), default=str)
 
             conn.execute(
                 """
@@ -326,7 +343,7 @@ def list_system_audit_logs(
             if event_type:
                 cursor = conn.execute(
                     """
-                    SELECT id, event_type, actor, details, created_at
+                    SELECT id, event_type, actor, details, episode_id, created_at
                     FROM system_audit_logs
                     WHERE event_type = ?
                     ORDER BY created_at DESC
@@ -337,14 +354,30 @@ def list_system_audit_logs(
             else:
                 cursor = conn.execute(
                     """
-                    SELECT id, event_type, actor, details, created_at
+                    SELECT id, event_type, actor, details, episode_id, created_at
                     FROM system_audit_logs
                     ORDER BY created_at DESC
                     LIMIT ?
                     """,
                     (int(limit),),
                 )
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            import json
+
+            for row in rows:
+                details = row.get("details")
+                if isinstance(details, str):
+                    try:
+                        details = json.loads(details)
+                    except Exception:
+                        details = {}
+                if not isinstance(details, dict):
+                    details = {}
+                if row.get("episode_id") and "episode_id" not in details:
+                    details = dict(details)
+                    details["episode_id"] = row["episode_id"]
+                row["details"] = details
+            return rows
     except Exception as exc:
         logger.warning("Could not list system audit logs: %s", exc)
         return []

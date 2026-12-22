@@ -357,7 +357,7 @@ def list_notifications(
             # Fetch page items
             query = f"""
                 SELECT id, user_id, category, title, message, deep_link,
-                       metadata, is_read, telegram_sent, created_at
+                       metadata, episode_id, is_read, telegram_sent, created_at
                 FROM notifications
                 {where_clause}
                 ORDER BY created_at DESC
@@ -370,6 +370,18 @@ def list_notifications(
             now = time.time()
             for r in rows:
                 item = dict(r)
+                metadata = item.get("metadata")
+                if isinstance(metadata, str):
+                    try:
+                        metadata = json.loads(metadata)
+                    except Exception:
+                        metadata = {}
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                if item.get("episode_id") and "episode_id" not in metadata:
+                    metadata = dict(metadata)
+                    metadata["episode_id"] = item["episode_id"]
+                item["metadata"] = metadata
                 # Parse created_at display
                 ts = item.get("created_at")
                 if hasattr(ts, "timestamp"):

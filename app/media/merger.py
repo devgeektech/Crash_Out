@@ -25,8 +25,16 @@ _TARGET_SAMPLE_RATE = 48000
 
 def media_file_looks_valid(path: Optional[str], *, min_bytes: int = 5000) -> bool:
     """True when path exists, is large enough, and FFmpeg can decode a few frames."""
-    if not path or not os.path.isfile(path):
+    if not path:
         return False
+    if not os.path.isfile(path):
+        try:
+            from app.infra.storage import s3_object_info
+
+            info = s3_object_info(path)
+        except Exception:
+            info = None
+        return bool(info and int(info.get("size") or 0) >= min_bytes)
     try:
         if os.path.getsize(path) < min_bytes:
             return False

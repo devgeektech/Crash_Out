@@ -279,6 +279,15 @@ def find_existing(candidates: List[str]) -> Optional[str]:
     for path in candidates:
         if path and os.path.exists(path) and os.path.getsize(path) > 1000:
             return path
+    try:
+        from app.infra.storage import s3_enabled, video_exists
+    except Exception:
+        return None
+    if not s3_enabled():
+        return None
+    for path in candidates:
+        if path and video_exists(path, min_bytes=1000):
+            return path
     return None
 
 

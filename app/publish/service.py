@@ -70,6 +70,12 @@ def _assert_live_ready(channel: str) -> None:
         return
     if channel == "tiktok":
         if not tiktok_credentials_ready(require_access_token=True):
+            from app.publish.tiktok import TikTokReconnectRequired
+
+            if tiktok_credentials_ready():
+                raise TikTokReconnectRequired(
+                    "TikTok OAuth is not connected. Reconnect TikTok to continue publishing."
+                )
             raise RuntimeError(
                 "TikTok OAuth is not connected. Click Connect TikTok on Gate 4, "
                 "then try Publish again."
@@ -113,19 +119,24 @@ def publish_channel(ep: Episode, channel: str) -> Dict[str, Any]:
 
     meta = social_payload(ep, key)
 
-    if key in LIVE_REQUIRED_CHANNELS:
-        _assert_live_ready(key)
-        if key == "youtube_shorts":
-            result = upload_youtube_short(
-                video_path=video_path,
-                meta=meta,
-                episode_title=str(ep.title or ""),
-            )
-        elif key == "tiktok":
-            result = upload_tiktok_video(video_path=video_path, meta=meta)
-        else:
-            result = upload_instagram_reel(video_path=video_path, meta=meta)
-        result["published_at"] = time.time()
-        return result
+    from app.infra.storage import release_video
 
-    raise RuntimeError(f"Unsupported channel: {key}")
+    try:
+        if key in LIVE_REQUIRED_CHANNELS:
+            _assert_live_ready(key)
+            if key == "youtube_shorts":
+                result = upload_youtube_short(
+                    video_path=video_path,
+                    meta=meta,
+                    episode_title=str(ep.title or ""),
+                )
+            elif key == "tiktok":
+                result = upload_tiktok_video(video_path=video_path, meta=meta)
+            else:
+                result = upload_instagram_reel(video_path=video_path, meta=meta)
+            result["published_at"] = time.time()
+            return result
+
+        raise RuntimeError(f"Unsupported channel: {key}")
+    finally:
+        release_video(video_path)

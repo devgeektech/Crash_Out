@@ -121,6 +121,10 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
 
     yt = _gate_channel(yt, connected=yt_ok, fallback_url=youtube_channel_url())
     tt = _gate_channel(tt, connected=tt_ok, fallback_url=tiktok_channel_url())
+    if not tt_ok:
+        # Dashboard Connect for TikTok starts Login Kit OAuth directly.
+        tt["connect_url"] = "/oauth/tiktok/start?next=/settings"
+        tt["connect_direct"] = True
     ig = _gate_channel(ig, connected=ig_ok, fallback_url=instagram_channel_url())
 
     channels = [yt, tt, ig]

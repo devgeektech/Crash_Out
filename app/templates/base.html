@@ -50,7 +50,15 @@
                     </span>
                     <span class="nav-label">Dashboard</span>
                 </a>
-                <a class="nav-link {% if page == 'agent_m' %}active{% endif %}" href="/agent-m" title="Master Supervisor, Temporal telemetry, and HITL Gateway Approvals">
+                <a class="nav-link {% if page == 'studio' %}active{% endif %}" href="/studio?stage=0">
+                    <span class="nav-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                        </svg>
+                    </span>
+                    <span class="nav-label">AI Production Studio</span>
+                </a>
+                <a class="nav-link nav-link-agent-m {% if page == 'agent_m' %}active{% endif %}" href="/agent-m" title="Master Supervisor, Temporal telemetry, and HITL Gateway Approvals">
                     <span class="nav-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect width="18" height="18" x="3" y="3" rx="2"></rect>
@@ -65,7 +73,7 @@
                     <span class="nav-label">Agent M — Orchestrator</span>
                     {% set hitl_count = pending_hitl_count if pending_hitl_count is defined else get_pending_hitl_count(user.id if user else None) %}
                     {% if hitl_count > 0 %}
-                    <span class="nav-hitl-badge" style="margin-left: auto; background: var(--brand-hot, #ff007f); color: #fff; font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; line-height: 1.2; box-shadow: 0 1px 4px rgba(255, 0, 127, 0.4);" title="{{ hitl_count }} items waiting for HITL approval">{{ hitl_count }}</span>
+                    <span class="nav-hitl-badge" title="{{ hitl_count }} items waiting for HITL approval">{{ hitl_count }}</span>
                     {% endif %}
                 </a>
                 <a class="nav-link {% if page == 'tasks' %}active{% endif %}" href="/tasks" title="Per-Agent Task Transparency & Schedules (Agent M + Agents 0–5)">
@@ -84,14 +92,6 @@
                         </svg>
                     </span>
                     <span class="nav-label">Task & Schedule</span>
-                </a>
-                <a class="nav-link {% if page == 'studio' %}active{% endif %}" href="/studio?stage=0">
-                    <span class="nav-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polygon points="6 3 20 12 6 21 6 3"></polygon>
-                        </svg>
-                    </span>
-                    <span class="nav-label">AI Production Studio</span>
                 </a>
                 <a class="nav-link {% if page == 'episodes' %}active{% endif %}" href="/episodes">
                     <span class="nav-icon" aria-hidden="true">
@@ -207,6 +207,6 @@
         </form>
     </dialog>
 
-    <script src="/static/js/ui.js"></script>
+    <script src="/static/js/ui.js?v={{ static_cache_bust() }}"></script>
 </body>
 </html>

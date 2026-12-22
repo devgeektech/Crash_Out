@@ -99,13 +99,21 @@ def validate_signup(email: str, password: str, display_name: str = "") -> Option
     return None
 
 
+def _epoch_seconds(value: Any) -> float:
+    if value is None:
+        return 0.0
+    if hasattr(value, "timestamp"):
+        return float(value.timestamp())
+    return float(value or 0)
+
+
 def _row_user(row: Any) -> User:
     return User(
         id=int(row["id"]),
         email=str(row["email"]),
         display_name=str(row["display_name"] or ""),
-        created_at=float(row["created_at"] or 0),
-        updated_at=float(row["updated_at"] or 0),
+        created_at=_epoch_seconds(row["created_at"]),
+        updated_at=_epoch_seconds(row["updated_at"]),
     )
 
 
@@ -133,7 +141,7 @@ def _insert_user(email: str, password: str, display_name: str = "") -> User:
         cur = conn.execute(
             """
             INSERT INTO users (email, password_hash, display_name, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, to_timestamp(?), to_timestamp(?))
             """,
             (email_n, pw_hash, name, now, now),
         )
@@ -141,7 +149,7 @@ def _insert_user(email: str, password: str, display_name: str = "") -> User:
         conn.execute(
             """
             INSERT INTO user_settings (user_id, updated_at)
-            VALUES (?, ?)
+            VALUES (?, to_timestamp(?))
             """,
             (user_id, now),
         )
@@ -203,7 +211,7 @@ def update_profile(user_id: int, *, display_name: Optional[str] = None, email: O
         conn.execute(
             """
             UPDATE users
-            SET display_name = ?, email = ?, updated_at = ?
+            SET display_name = ?, email = ?, updated_at = to_timestamp(?)
             WHERE id = ?
             """,
             (new_name, new_email, now, int(user_id)),
@@ -230,7 +238,7 @@ def change_password(user_id: int, current_password: str, new_password: str) -> N
     with get_conn() as conn:
         conn.execute(
             """
-            UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
+            UPDATE users SET password_hash = ?, updated_at = to_timestamp(?) WHERE id = ?
             """,
             (hash_password(new_password), now, int(user_id)),
         )
@@ -246,7 +254,7 @@ def get_settings(user_id: int) -> UserSettings:
         if not row:
             now = time.time()
             conn.execute(
-                "INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)",
+                "INSERT INTO user_settings (user_id, updated_at) VALUES (?, to_timestamp(?))",
                 (int(user_id), now),
             )
             return UserSettings(user_id=int(user_id), updated_at=now)
@@ -265,7 +273,7 @@ def get_settings(user_id: int) -> UserSettings:
         notify_published=True if row.get("notify_published") is None else bool(row.get("notify_published")),
         openai_api_key_enc=str(row.get("openai_api_key_enc") or ""),
         openai_model=str(row.get("openai_model") or ""),
-        updated_at=float(row.get("updated_at") or 0),
+        updated_at=_epoch_seconds(row.get("updated_at")),
     )
 
 
@@ -312,7 +320,7 @@ def update_vidu_settings(
                 vidu_model = ?,
                 vidu_reference_model = ?,
                 vidu_resolution = ?,
-                updated_at = ?
+                updated_at = to_timestamp(?)
             WHERE user_id = ?
             """,
             (enc, email, vidu_model, ref_model, res, now, int(user_id)),
@@ -368,7 +376,7 @@ def update_notification_settings(
                 notify_hitl = ?,
                 notify_errors = ?,
                 notify_published = ?,
-                updated_at = ?
+                updated_at = to_timestamp(?)
             WHERE user_id = ?
             """,
             (token_enc, cid, tg_enabled, n_hitl, n_err, n_pub, now, int(user_id)),
@@ -404,7 +412,7 @@ def update_openai_settings(
             UPDATE user_settings
             SET openai_api_key_enc = ?,
                 openai_model = ?,
-                updated_at = ?
+                updated_at = to_timestamp(?)
             WHERE user_id = ?
             """,
             (enc, openai_model, now, int(user_id)),

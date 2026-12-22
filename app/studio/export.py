@@ -23,11 +23,14 @@ def list_downloadable_assets(ep: Episode) -> List[Dict[str, Any]]:
     folder = _episode_folder(ep)
     assets = []
     from app.config import config as _cfg
+    from app.infra.storage import video_exists
+    from app.paths import merged_file_candidates
+
     for sid in range(1, int(_cfg.total_scenes) + 1):
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=ep.output_folder, title=ep.title)
         )
-        if path and os.path.isfile(path):
+        if path and video_exists(path):
             rel = os.path.relpath(path, OUTPUT_DIR).replace("\\", "/")
             assets.append(
                 {
@@ -39,8 +42,10 @@ def list_downloadable_assets(ep: Episode) -> List[Dict[str, Any]]:
                     "aspect": "9:16",
                 }
             )
-    master = os.path.join(folder, "merged_60s.mp4")
-    if os.path.isfile(master):
+    master = find_existing(
+        merged_file_candidates(ep.id, folder_name=ep.output_folder, title=ep.title)
+    ) or os.path.join(folder, "video", "merged_60s.mp4")
+    if video_exists(master):
         rel = os.path.relpath(master, OUTPUT_DIR).replace("\\", "/")
         assets.append(
             {
@@ -52,7 +57,9 @@ def list_downloadable_assets(ep: Episode) -> List[Dict[str, Any]]:
             }
         )
     wide = os.path.join(folder, "merged_16x9.mp4")
-    if os.path.isfile(wide):
+    if not video_exists(wide):
+        wide = os.path.join(folder, "video", "merged_16x9.mp4")
+    if video_exists(wide):
         rel = os.path.relpath(wide, OUTPUT_DIR).replace("\\", "/")
         assets.append(
             {
@@ -69,10 +76,24 @@ def list_downloadable_assets(ep: Episode) -> List[Dict[str, Any]]:
 def export_16x9_letterbox(ep: Episode) -> Dict[str, Any]:
     """Letterbox 9:16 master into 1920x1080 16:9."""
     folder = _episode_folder(ep)
-    src = os.path.join(folder, "merged_60s.mp4")
-    if not os.path.isfile(src):
+    from app.infra.storage import acquire_video, release_video, upload_video, video_exists
+    from app.paths import find_existing, merged_file_candidates
+
+    src = find_existing(
+        merged_file_candidates(ep.id, folder_name=ep.output_folder, title=ep.title)
+    ) or os.path.join(folder, "video", "merged_60s.mp4")
+    if not video_exists(src):
         return {"success": False, "error": "No merged_60s.mp4 — merge scenes first."}
-    dest = os.path.join(folder, "merged_16x9.mp4")
+    src = acquire_video(src) or src
+    dest = os.path.join(os.path.dirname(src), "merged_16x9.mp4")
+    dest_lease = acquire_video(dest) if video_exists(dest) else None
+    from app.infra import storage as media_storage
+
+    if not dest_lease:
+        with media_storage._cache_lock:
+            lease_key = media_storage._lease_key(dest)
+            media_storage._leases[lease_key] = media_storage._leases.get(lease_key, 0) + 1
+        dest_lease = dest
     ffmpeg = resolve_ffmpeg()
     vf = (
         "scale=1920:1080:force_original_aspect_ratio=decrease,"
@@ -100,6 +121,7 @@ def export_16x9_letterbox(ep: Episode) -> Dict[str, Any]:
                 "success": False,
                 "error": (proc.stderr or "ffmpeg failed")[-400:],
             }
+        upload_video(dest)
         rel = os.path.relpath(dest, OUTPUT_DIR).replace("\\", "/")
         return {
             "success": True,
@@ -108,6 +130,9 @@ def export_16x9_letterbox(ep: Episode) -> Dict[str, Any]:
         }
     except Exception as exc:
         return {"success": False, "error": str(exc)}
+    finally:
+        release_video(src)
+        release_video(dest_lease)
 
 
 def export_episode_zip(ep: Episode) -> Dict[str, Any]:
@@ -117,15 +142,29 @@ def export_episode_zip(ep: Episode) -> Dict[str, Any]:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     zip_path = os.path.join(exports, f"{ep.id}_{stamp}.zip")
     assets = list_downloadable_assets(ep)
-    # Include episode.json for provenance
-    ep_json = os.path.join(folder, "episode.json")
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        if os.path.isfile(ep_json):
-            zf.write(ep_json, arcname="episode.json")
-        for asset in assets:
-            path = asset.get("path")
-            if path and os.path.isfile(path):
-                zf.write(path, arcname=os.path.basename(path))
+    from app.infra.storage import acquire_video, release_video, upload_video
+
+    leased = []
+    try:
+        # Include episode.json for provenance
+        ep_json = os.path.join(folder, "episode.json")
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            if os.path.isfile(ep_json):
+                zf.write(ep_json, arcname="episode.json")
+            for asset in assets:
+                path = asset.get("path")
+                local = acquire_video(path) if path else None
+                if local:
+                    leased.append(local)
+                    zf.write(local, arcname=os.path.basename(local))
+        if upload_video(zip_path):
+            try:
+                os.remove(zip_path)
+            except OSError:
+                pass
+    finally:
+        for local in leased:
+            release_video(local)
     rel = os.path.relpath(zip_path, OUTPUT_DIR).replace("\\", "/")
     return {
         "success": True,

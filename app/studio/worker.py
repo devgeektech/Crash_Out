@@ -217,9 +217,11 @@ def _maybe_merge_when_ready(ep) -> None:
         path = find_existing(
             scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
         )
+        from app.infra.storage import video_exists
+
         if (
             path
-            and os.path.isfile(path)
+            and video_exists(path)
             and media_belongs_to_episode(path, episode_id=ep.id, folder_name=folder)
         ):
             ready.add(sid)
@@ -234,8 +236,7 @@ def _maybe_merge_when_ready(ep) -> None:
             lp = v.get("local_path") or ""
             if (
                 lp
-                and os.path.isfile(lp)
-                and os.path.getsize(lp) > 1000
+                and video_exists(lp)
                 and media_belongs_to_episode(lp, episode_id=ep.id, folder_name=folder)
             ):
                 ready.add(sid)
@@ -250,7 +251,9 @@ def _maybe_merge_when_ready(ep) -> None:
     if local_master and ep.scenes_merged and _episode_owns_merged_url(ep, ep.merged_video_url):
         # Re-stitch when any scene clip is newer than the master (post-regen safety net).
         try:
-            master_mtime = os.path.getmtime(local_master)
+            from app.infra.storage import video_mtime
+
+            master_mtime = video_mtime(local_master)
             newer_clip = False
             for sid in needed:
                 clip = find_existing(
@@ -258,7 +261,7 @@ def _maybe_merge_when_ready(ep) -> None:
                         ep.id, sid, folder_name=folder, title=title
                     )
                 )
-                if clip and os.path.isfile(clip) and os.path.getmtime(clip) > master_mtime + 0.5:
+                if clip and video_exists(clip) and video_mtime(clip) > master_mtime + 0.5:
                     newer_clip = True
                     break
             if not newer_clip:
@@ -936,15 +939,18 @@ def try_restore_caption_backup(ep, scene_id: int) -> Optional[str]:
     folder = getattr(ep, "output_folder", None)
     title = getattr(ep, "title", None)
     for cand in scene_file_candidates(ep.id, sid, folder_name=folder, title=title):
+        from app.infra.storage import materialize_video, video_exists
+
         if (
             cand
-            and os.path.isfile(cand)
-            and os.path.getsize(cand) > 1000
+            and video_exists(cand)
             and media_belongs_to_episode(cand, episode_id=ep.id, folder_name=folder)
         ):
             # Playable clip already present — nothing to restore.
             return None
         bak = f"{cand}.pre_captions.bak"
+        if video_exists(bak) and not os.path.isfile(bak):
+            materialize_video(bak)
         if not (os.path.isfile(bak) and os.path.getsize(bak) > 1000):
             continue
         if not media_belongs_to_episode(bak, episode_id=ep.id, folder_name=folder):
@@ -976,13 +982,14 @@ def recover_scene_clip_from_backup(ep, scene_id: int) -> Optional[str]:
     sid = int(scene_id)
     folder = getattr(ep, "output_folder", None)
     title = getattr(ep, "title", None)
+    from app.infra.storage import video_exists
+
     path = find_existing(
         scene_file_candidates(ep.id, sid, folder_name=folder, title=title)
     )
     if (
         path
-        and os.path.isfile(path)
-        and os.path.getsize(path) > 1000
+        and video_exists(path)
         and media_belongs_to_episode(path, episode_id=ep.id, folder_name=folder)
     ):
         return path
@@ -995,8 +1002,10 @@ def _reattach_scene_clip(ep, scene_id: int, path: str) -> None:
 
     from app.paths import public_url, relpath_from_outputs
 
+    from app.infra.storage import video_exists
+
     sid = int(scene_id)
-    if not path or not os.path.isfile(path):
+    if not path or not video_exists(path):
         return
     url = public_url(relpath_from_outputs(path))
     updated = False
@@ -1052,10 +1061,11 @@ def existing_scene_clip_path(ep, scene_id: int) -> Optional[str]:
         except (TypeError, ValueError):
             continue
         lp = v.get("local_path") or ""
+        from app.infra.storage import video_exists
+
         if (
             lp
-            and os.path.isfile(lp)
-            and os.path.getsize(lp) > 1000
+            and video_exists(lp)
             and media_belongs_to_episode(lp, episode_id=ep.id, folder_name=folder)
         ):
             return lp

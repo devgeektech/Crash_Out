@@ -126,8 +126,20 @@ async def _lifespan(_app: FastAPI):
     init_db()
     ensure_auth_ready()
     init_store()
+    try:
+        from app.studio.episode_db import sync_episode_files
+
+        sync_episode_files()
+    except Exception:
+        pass
     start_worker()
     start_agent0_scheduler()
+    try:
+        from app.infra.storage import start_video_offload
+
+        start_video_offload()
+    except Exception:
+        pass
 
     # Warm Trend Research board off the request path so cold /studio paints fast.
     try:
@@ -144,6 +156,12 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        try:
+            from app.infra.storage import stop_video_offload
+
+            stop_video_offload()
+        except Exception:
+            pass
         shutdown_agent0_scheduler()
         if not temporal_boot.done():
             temporal_boot.cancel()
@@ -209,6 +227,62 @@ app.include_router(publish_oauth_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/characters", StaticFiles(directory=CHARACTERS_DIR), name="characters")
 app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
+
+
+@app.api_route("/outputs/{file_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_output_file(file_path: str, request: Request):
+    """Serve episode videos from S3. Other output files stay on the local static mount."""
+    from fastapi.responses import RedirectResponse
+    from app.infra import storage as media_storage
+
+    local_path = media_storage.local_path_for_output(file_path)
+    if local_path is None:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    is_zip = file_path.lower().endswith(".zip")
+    if media_storage.s3_enabled() and (media_storage.is_video_name(file_path) or is_zip):
+        local_exists = os.path.isfile(local_path)
+        if local_exists and is_zip:
+            key = media_storage.canonical_s3_key(local_path)
+            if key and media_storage.upload_video(local_path, key=key):
+                try:
+                    os.remove(local_path)
+                except OSError:
+                    pass
+                local_exists = os.path.isfile(local_path)
+        elif local_exists and not media_storage.is_temporary_video_name(local_path):
+            # A newly written local file is uploaded before playback moves to S3.
+            # Files still being processed stay local until that work finishes.
+            try:
+                age = time.time() - os.path.getmtime(local_path)
+            except OSError:
+                age = 0
+            if age >= 5 and not media_storage.is_leased(local_path):
+                media_storage.offload_video(local_path)
+                local_exists = os.path.isfile(local_path)
+
+        if not local_exists:
+            download_name = os.path.basename(file_path) if request.query_params.get("download") else None
+            if is_zip:
+                signed = media_storage.presigned_video_url(file_path, download_name=download_name or os.path.basename(file_path))
+            else:
+                signed = media_storage.presigned_video_url(file_path, download_name=download_name)
+            if signed:
+                return RedirectResponse(
+                    signed,
+                    status_code=307,
+                    headers={"Cache-Control": "private, no-store"},
+                )
+
+    if request.method == "HEAD":
+        if os.path.isfile(local_path):
+            return FileResponse(local_path)
+        raise HTTPException(status_code=404, detail="Not found")
+    if not os.path.isfile(local_path):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(local_path)
+
+
 app.mount("/outputs", StaticFiles(directory=OUTPUT_DIR), name="outputs")
 
 
@@ -667,12 +741,21 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
             by_sid[int(sc.get("scene_id") or 0)] = sc
         except (TypeError, ValueError):
             continue
+    from app.infra.storage import acquire_video, release_video, video_exists
+
+    leased_paths: list[str] = []
+
+    def _release_merge_files() -> None:
+        for leased in leased_paths:
+            release_video(leased)
+        leased_paths.clear()
+
     for sc_id in needed_ids:
         sc = by_sid.get(sc_id) or {}
         p = sc.get("local_path")
         if (
             not p
-            or not os.path.exists(p)
+            or not video_exists(p)
             or not media_belongs_to_episode(p, episode_id=ep.id, folder_name=folder)
         ):
             p = find_existing(
@@ -680,18 +763,22 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
             )
         if (
             p
-            and os.path.exists(p)
+            and video_exists(p)
             and media_belongs_to_episode(p, episode_id=ep.id, folder_name=folder)
         ):
-            scene_paths.append(p)
-        else:
-            return {
-                "success": False,
-                "error": (
-                    f"Scene {sc_id} clip missing for this episode "
-                    f"(refusing foreign/MOCK paths from other folders)."
-                ),
-            }
+            local_clip = acquire_video(p)
+            if local_clip:
+                leased_paths.append(local_clip)
+                scene_paths.append(local_clip)
+                continue
+        _release_merge_files()
+        return {
+            "success": False,
+            "error": (
+                f"Scene {sc_id} clip missing for this episode "
+                f"(refusing foreign/MOCK paths from other folders)."
+            ),
+        }
 
     merged_rel = merged_relpath(folder)
     merged_path = merged_abspath(folder)
@@ -704,14 +791,17 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
             continue
         sid = int(sv.get("scene_id") or 0)
         path = sv.get("local_path") or ""
-        if not path or not os.path.isfile(path):
+        if not path or not video_exists(path):
             path = find_existing(
                 scene_file_candidates(ep.id, sid, folder_name=folder)
             ) if sid else None
             if path:
                 sv["local_path"] = path
-        if sid and path and os.path.isfile(path):
-            _burn_scene_kinetic_captions(ep, sid, path)
+        if sid and path and video_exists(path):
+            local_caption_path = acquire_video(path)
+            if local_caption_path:
+                leased_paths.append(local_caption_path)
+                _burn_scene_kinetic_captions(ep, sid, local_caption_path)
 
     orchestrator.log(
         ep.id,
@@ -720,12 +810,29 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
         f"{' + outro' if os.path.isfile(outro) else ''}"
         f" into outputs/{merged_rel}...",
     )
-    merge_res = merge_scene_videos(
-        scene_paths,
-        merged_path,
-        intro_path=intro if os.path.isfile(intro) else None,
-        outro_path=outro if os.path.isfile(outro) else None,
-    )
+    output_lease = acquire_video(merged_path) if video_exists(merged_path) else None
+    if output_lease:
+        leased_paths.append(output_lease)
+    else:
+        # The output path is written by FFmpeg; keep it leased until captions finish.
+        with_lease = merged_path
+        from app.infra import storage as _media_storage
+
+        with _media_storage._cache_lock:
+            lease_key = _media_storage._lease_key(with_lease)
+            _media_storage._leases[lease_key] = _media_storage._leases.get(lease_key, 0) + 1
+        leased_paths.append(with_lease)
+
+    try:
+        merge_res = merge_scene_videos(
+            scene_paths,
+            merged_path,
+            intro_path=intro if os.path.isfile(intro) else None,
+            outro_path=outro if os.path.isfile(outro) else None,
+        )
+    except Exception:
+        _release_merge_files()
+        raise
 
     if merge_res.get("success"):
         flagged = sum(1 for sv in (ep.scene_videos or []) if sv.get("kinetic_captions"))
@@ -783,6 +890,7 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
             ep.video_url = ep.scene_videos[0].get("video_url")
 
     state_manager.save()
+    _release_merge_files()
     return merge_res
 
 
@@ -976,6 +1084,9 @@ async def import_video_file(
         shutil.copyfileobj(file.file, buffer)
 
     passed, qa_msg = orchestrator.validate_video_qa(saved_path)
+    from app.infra.storage import offload_video
+
+    offload_video(saved_path)
     orchestrator.log(ep.id, f"Imported video from {platform_source}: {qa_msg}")
 
     ep.video_url = public_url(saved_rel)
@@ -1010,6 +1121,9 @@ def import_video_url(payload: Dict[str, Any] = Body(...)):
                 f.write(chunk)
 
         passed, qa_msg = orchestrator.validate_video_qa(saved_path)
+        from app.infra.storage import offload_video
+
+        offload_video(saved_path)
         orchestrator.log(ep.id, f"Downloaded web video: {qa_msg}")
         ep.video_url = public_url(saved_rel)
         ep.video_engine_used = f"{platform} (Native Audio)"
