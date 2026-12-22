@@ -8,7 +8,90 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `24df25b` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `40ccb7a` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-22 — Kept the Settings scroll position after saving and disabled empty key saves
+
+- Submitting a form on the Settings page stores the current scroll position. After the redirect reloads Settings, the page returns to that position. This covers saving Vidu, OpenAI, Telegram, profile, password, and the other Settings forms, including clearing a stored key.
+- The saved position is used once and expires after 60 seconds.
+- "Save OpenAI key" is grey and disabled while the OpenAI key field is empty or contains only spaces. It becomes enabled when a key is entered.
+- "Save Vidu settings" is grey and disabled while the Vidu key field is empty and the Vidu account email and resolution are unchanged. Entering a key, or changing the email or resolution, enables it. Returning those settings to their original values disables it again when the key field is empty.
+- Validation: on the rendered local Settings page, both buttons started disabled with a grey background. Entering an OpenAI key enabled its button, and clearing it or entering only spaces disabled it. Entering a Vidu key, changing the resolution, or changing the email enabled the Vidu button, and restoring the original values disabled it. After a form submission at scroll position 900, reloading the page restored scroll position 900. The browser session was signed out, so the signed-in Settings page was checked from a rendered copy. No keys were saved during this check.
+- Files: `app/templates/settings.html`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Styled the social connection confirmation pages
+
+- Replaced the plain YouTube and TikTok OAuth result page with a centered Crash Out card. It shows the Crash Out logo, the platform icon, a success or failure badge, the result message, and a pink back button.
+- YouTube, TikTok, and Instagram use the same confirmation page, including their connection failure messages.
+- A successful Instagram connection from Settings, including saving Instagram credentials, now redirects to `/oauth/instagram/connected`, which shows "Instagram connected" and the connected username when available. Signed-out visitors to that page are sent to login.
+- Error text returned by the providers, and the Instagram username shown on the confirmation page, are escaped before display.
+- Shopify connection behavior is unchanged.
+- Validation: rendered YouTube, TikTok, and Instagram success pages and YouTube and TikTok failure pages. Each showed the matching platform icon and result state. The pages were checked in the browser at desktop and mobile widths. `import app.main` succeeded.
+- Files: `app/templates/oauth_result.html`, `app/publish/oauth_routes.py`, `app/auth/routes.py`. Local only.
+
+### 2026-12-22 — Made agent numbering sequential: A0, A1, A2, A3, A4
+
+- The Production Studio stepper previously showed A0, A1, A2, A4, A5. It now shows A0 Trend Research & Approve Pitch, A1 Scriptwriter, A2 Animation & Rendering, A3 Publishing & Merchandising, and A4 Community & Promotion.
+- Publishing & Merchandising changed from Agent 4 / A4 to Agent 3 / A3. Community & Promotion changed from Agent 5 / A5 to Agent 4 / A4.
+- Dashboard badges changed from A3 on Generating to A2, and from A4/A5 on Published to A3/A4. The merch note now refers to Agent 3.
+- Task & Schedule filters, Agent M roster entries, gateway agent labels, log messages, module names, and class names use the new numbers. Renamed `app/agents/agent_4_publisher.py` to `app/agents/agent_3_publisher.py`, and `app/agents/agent_5_seeder.py` to `app/agents/agent_4_seeder.py`.
+- Older Task & Schedule links that used `agent_id=agent_5` open the Community & Promotion filter, Agent 4.
+- Older process-log lines that say "Agent 4 preparing social metadata and merch mockup" are displayed as Agent 3, and lines that say "Agent 5 drafting community seeding responses" are displayed as Agent 4. Stored log records were left unchanged.
+- Gateway numbers and Studio stage numbers are unchanged: Publishing remains Gateway 4 and stage 4, and Community & Promotion remains Gateway 5 and stage 5.
+- Updated `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, and the current pipeline diagram in `docs/PRODUCT.md`. The original requirements in `docs/JD_RFP_CRASH_OUT.md`, the JD comparison column in `docs/PRODUCT.md`, and earlier session entries keep their original numbering.
+- Validation: `import app.main` succeeded. The studio stepper rendered A0, A1, A2, A3, A4. Task & Schedule tabs rendered M, A0, A1, A2, A3, A4. Agent M roster rendered Agent 0 through Agent 4. Dashboard badges rendered A0, A1, A2, A3/A4. The browser session was signed out, so signed-in pages were checked from rendered previews.
+- Local only.
+
+### 2026-12-22 — Made the Sign out button red
+
+- The top bar Sign out button now has a red background (`#b91c1c`) with white text and icon, matching the existing danger button.
+- Hover and keyboard focus use a darker red (`#991b1b`).
+- Files: `app/templates/base.html`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Updated the episode record page header
+
+- Removed the "← Episode Management" link above the episode title and the "Published record" text below it.
+- Added a round back button immediately before the episode title. It links to `/episodes` and has the accessible label "Back to Episode Management".
+- Replaced the "Script Review" panel heading with the episode title.
+- Removed the merch punchline capsule from the right side of that panel header.
+- Validation: the local episode record for `ep_1797941524` rendered with status 200. The removed texts and capsule were absent, both headings showed the episode title, and the back button linked to `/episodes`. Clicking the back button navigated toward `/episodes`. The browser session was signed out, so the authenticated page was checked from a rendered preview. Desktop layout placed the back button and title on one row beside Download MP4.
+- Files: `app/templates/episode_record.html`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Removed mock episodes from live Episode Management
+
+- Removed live episodes `ep_1795001647` (Episode 3 - The Strands Hint Breakdown) and `ep_1794999851` (Episode 4 - Fox News-Dominion Defamation Settlement). Frames from both merged videos show the placeholder text "MOCK SCENE 1", and each merged file is 160,457 bytes with a bitrate of 23 kb/s.
+- Removed their entries from the live `outputs/pipeline_index.json`, their folders under `outputs/`, their rows in the live `episodes` table, and 10 `video_assets` rows that referred to their S3 videos. Their pitches and scripts were removed by the episode foreign keys.
+- Their S3 video objects were left in the bucket.
+- Backups: `/home/ubuntu/backups/crash_out_before_mock_episode_removal_20261222_121844.dump` and `/home/ubuntu/backups/mock_episodes_before_removal_20261222_121844.tar.gz`.
+- Live Episode Management now lists `ep_1797941591` (The Hailstorm Exception test copy), `ep_1794920700` (Episode 2), and `ep_1794988800` (Episode 1). `crashout.service` is active, and `/login` returned 200.
+
+### 2026-12-22 — Removed unnecessary live database records and added test episodes to Episode Management
+
+- Live database `crash_out` on the server: removed 1,722 repeated `agent0_raw_items` rows that shared the same date, layer, and source URL, leaving 2,685. Removed 20 duplicate `video_assets` rows, leaving one row for each of 20 S3 keys. Removed 95 repeated `system_audit_logs` rows and 10 repeated error notifications for the Scene 3 Vidu timeout.
+- Removed unused live episode `ep_1795096038` ("EP-9-20261119"). It was waiting at Gateway 1, had no pitches, scripts, or videos, and was absent from `pipeline_index.json`. Removed inactive, disconnected YouTube account ID 1, labeled "YouTube (from .env)". The active YouTube Shorts account remains.
+- Live database backup before this removal: `/home/ubuntu/backups/crash_out_before_duplicate_cleanup_20261222_121112.dump`. Episode files were archived at `/home/ubuntu/backups/outputs_episode_files_before_duplicate_20261222_121112.tar.gz`.
+- Added a finished test copy for Episode Management on the live server: `ep_1797941591`, "EP_2026-Dec-12 - The Hailstorm Exception (Test Copy)", copied from `ep_1797105861`.
+- Added a finished test copy for Episode Management locally: `ep_1797941524`, "EP_2026-Dec-11 (7) - Portrait of a Bad Hair Day (Test Copy)", copied from `ep_1796981930`.
+- Both copies have status `COMPLETED`, gateway 6, and production status `published`. Their merged videos and five scene clips were copied to their own S3 keys under `outputs/episodes/`. Caption files and the merch mockup were copied into the new episode folders. Requests for the copied merged videos redirect to S3.
+- Local database backup before adding the test episode: `data/backups/crash_out_before_test_episode_20261222_174110.dump`.
+- After restart, local Episode Management lists the test copy. Live Episode Management lists the test copy and the four previously completed episodes. The local database still contains repeated trend items, audit logs, and notifications; those local records were not removed.
+- `crashout.service` is active, and the live login page returned 200.
+
+### 2026-12-22 — Made the Settings profile email read-only
+
+- The Email field in the Settings profile form is read-only and styled as a non-editable field. It still shows the account email and can be selected and copied.
+- `POST /settings/profile` updates only the display name. A submitted email value is ignored, so the saved email stays unchanged.
+- The Vidu account email field is unchanged.
+- Validation: the local settings page returned 200 and rendered the profile email input with `readonly`. Submitting the profile form with a different email returned the profile-updated redirect, and the stored email remained `crashoutv.series@gmail.com`. The browser session was signed out, so the page was checked through the application test client.
+- Files: `app/templates/settings.html`, `app/auth/routes.py`, `app/static/css/app.css`. Local only.
+
+### 2026-12-22 — Pulled master on the live server
+
+- Pulled `origin/master` on the live server at `/var/www/Crash_Out`. The live checkout moved from `24df25b` to `40ccb7a` with a fast-forward.
+- Before the pull, the live database was backed up to `/home/ubuntu/backups/crash_out_before_master_pull_20261222_114858.dump`.
+- Restarted `crashout.service`. Startup applied `migrations/001_initial_schema.sql`, and the live migration history now has only that migration.
+- Live database has pgvector 0.8.1, and the embedding columns use the `vector` type. The episode status check and the episode foreign keys on notifications and audit logs are present.
+- `crashout.service` is active. `http://127.0.0.1:8000/login` and `https://admin.crashout.tv/login` both returned 200.
 
 ### 2026-12-22 — Replaced the migration files with one schema migration
 

@@ -18,8 +18,8 @@ from fastapi.templating import Jinja2Templates
 
 from app.agents.agent_0_trend_ingest import trend_ingest_agent
 from app.agents.agent_1_scriptwriter import scriptwriter_agent
-from app.agents.agent_4_publisher import publisher_agent
-from app.agents.agent_5_seeder import seeder_agent
+from app.agents.agent_3_publisher import publisher_agent
+from app.agents.agent_4_seeder import seeder_agent
 from app.agents.agent_m_orchestrator import orchestrator
 from app.core.catalog import (
     add_manual_catalog_video,
@@ -284,6 +284,10 @@ templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
 templates.env.globals["pitch_name_only"] = _pitch_name_only
+
+from app.agents.agent_m_orchestrator import renumber_legacy_agent_text as _renumber_legacy_agent_text
+
+templates.env.filters["renumber_legacy_agent_text"] = _renumber_legacy_agent_text
 
 router = APIRouter(tags=["ui"])
 
@@ -692,18 +696,20 @@ STAGE_LABELS = {
     5: "Community & Promotion",
 }
 
-# Letter marks shown in the stepper (A0 / A1 / A2 / A4 / A5)
-# Stage 3 = Agent 2 (Animation & Rendering); A3 is not a separate stepper chip.
+# Letter marks shown in the stepper (A0 / A1 / A2 / A3 / A4)
+# Stage 3 = Agent 2 (Animation & Rendering).
+# Stage 4 = Agent 3 (Publishing & Merchandising).
+# Stage 5 = Agent 4 (Community & Promotion).
 STAGE_MARKS = {
     0: "A0",
     1: "A0",
     2: "A1",
     3: "A2",
-    4: "A4",
-    5: "A5",
+    4: "A3",
+    5: "A4",
 }
 
-# Gates not ready yet — shown in stepper but not clickable (A5 seeding still stubbed)
+# Gates not ready yet — shown in stepper but not clickable (A4 seeding still stubbed)
 DISABLED_STAGES = {5}
 
 PUBLISH_APPROVAL_KEYS = ("youtube_shorts", "tiktok", "instagram_reels", "shopify")
@@ -5491,7 +5497,7 @@ def ui_approve_gateway_3(request: Request):
                 error="Finish generating all scene clips (and the merged episode) before approving video.",
             )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
-        orchestrator.log(ep.id, "Agent 4 preparing social metadata and merch mockup...")
+        orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
         deploy_result = publisher_agent.prepare_deployment(
             episode_id=ep.id,
             episode_title=ep.title,
@@ -5782,7 +5788,7 @@ def ui_approve_gateway_4(request: Request):
                 error="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) before final sign-off.",
             )
         orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
-        orchestrator.log(ep.id, "Agent 5 drafting community seeding responses...")
+        orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
         seeding_campaign = seeder_agent.generate_seeding_campaign(
             episode_title=ep.title,
             merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
@@ -5800,7 +5806,7 @@ def ui_approve_gateway_4(request: Request):
             publish_tab=_publish_tab_from_request(request),
             error=str(exc),
         )
-    # A5 remains disabled in the stepper — stay on Publishing with package authorized.
+    # A4 remains disabled in the stepper — stay on Publishing with package authorized.
     return render(
         request,
         "partials/htmx_workspace.html",

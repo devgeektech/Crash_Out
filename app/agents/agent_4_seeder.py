@@ -1,13 +1,13 @@
 """
-Agent 5: Active Community Seeding & Guerrilla Promotion Agent.
+Agent 4: Active Community Seeding & Guerrilla Promotion Agent.
 Generates organic, contextual, meme-literate engagement drafts for targeted subreddits
 and X threads with strict anti-spam limits and brand safety controls.
 """
 from typing import List, Dict, Any
 
-class Agent5Seeder:
+class Agent4Seeder:
     def __init__(self):
-        self.name = "Agent 5 (Community Seeding)"
+        self.name = "Agent 4 (Community Seeding)"
 
     def generate_seeding_campaign(self, episode_title: str, merch_punchline: str) -> List[Dict[str, Any]]:
         """Prepare target threads and contextual comment drafts."""
@@ -56,5 +56,5 @@ class Agent5Seeder:
         ]
         return campaign
 
-seeder_agent = Agent5Seeder()
+seeder_agent = Agent4Seeder()
 

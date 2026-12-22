@@ -15,13 +15,13 @@ The system operates across **5 Autonomous Agents** coordinated by an Orchestrato
 [Agent 1: Scriptwriter] 
       │
       ▼ (Gateway 2: Script & Prompt Review)
-[Agent 2 & 3: Audio & Vidu Q4 Video Animation] 
+[Agent 2: Audio & Vidu Q4 Video Animation] 
       │
       ▼ (Gateway 3: Master 9:16 Merged Video Review)
-[Agent 4: Merch & Distribution Package] 
+[Agent 3: Merch & Distribution Package] 
       │
       ▼ (Gateway 4: Merch Sign-Off)
-[Agent 5: Guerrilla Seeder] 
+[Agent 4: Guerrilla Seeder] 
       │
       ▼ (Gateway 5: Publishing Sign-Off -> Episodes Library)
 ```
@@ -34,12 +34,12 @@ The system operates across **5 Autonomous Agents** coordinated by an Orchestrato
 2. **Agent 1 (`app/agents/agent_1_scriptwriter.py`)**:
    - Transforms approved pitch into a 5-clip (~11s each, ~55s total) episodic dialogue script.
    - Caps ≤3 speaking characters per clip (Vidu `sounds` max) and crafts Vidu Q4 prompts with image + voice bindings.
-3. **Agent 2/3 (`app/studio/generation.py`, `app/engines/vidu_engine.py`)**:
+3. **Agent 2 (`app/studio/generation.py`, `app/engines/vidu_engine.py`)**:
    - Manages scene-by-scene 9:16 vertical video renders using Vidu reference2video (character PNGs + up to 3 voice MP3s).
    - Master FFmpeg stitcher (`app/media/merger.py`) stitches clips into a seamless ~55s episode.
-4. **Agent 4 (`app/agents/agent_4_publisher.py`)**:
+4. **Agent 3 (`app/agents/agent_3_publisher.py`)**:
    - Produces viral episode title, YouTube Shorts/TikTok/Instagram descriptions, hashtags, and hoodie merch punchline.
-5. **Agent 5 (`app/agents/agent_5_seeder.py`)**:
+5. **Agent 4 (`app/agents/agent_4_seeder.py`)**:
    - Crafts guerrilla seeding drafts for target subreddits, TikTok comments, and Discord communities.
 
 ---

@@ -26,7 +26,7 @@
                 </label>
                 <label class="field">
                     <span class="field-label">Email</span>
-                    <input class="input" type="email" name="email" value="{{ user.email }}" required>
+                    <input class="input profile-email-readonly" type="email" name="email" value="{{ user.email }}" readonly aria-readonly="true">
                 </label>
                 <div class="settings-actions">
                     <button class="btn btn-primary" type="submit">Save profile</button>
@@ -57,7 +57,7 @@
             </form>
         </article>
 
-        <article class="panel settings-panel settings-panel-wide">
+        <article class="panel settings-panel settings-panel-wide" id="vidu">
             <header class="panel-header">
                 <div>
                     <h2>Vidu API</h2>
@@ -66,7 +66,7 @@
                     </p>
                 </div>
             </header>
-            <form class="settings-form" method="post" action="/settings/vidu" autocomplete="off">
+            <form class="settings-form" id="vidu-settings-form" method="post" action="/settings/vidu" autocomplete="off">
                 <div class="settings-key-status">
                     {% if settings.has_vidu_key %}
                     <span class="status-chip status-ok">Key on file</span>
@@ -99,7 +99,7 @@
                 </div>
 
                 <div class="settings-actions">
-                    <button class="btn btn-primary" type="submit">Save Vidu settings</button>
+                    <button class="btn btn-primary settings-save-btn" id="vidu-save-btn" type="submit" disabled>Save Vidu settings</button>
                 </div>
             </form>
         </article>
@@ -108,7 +108,7 @@
             <header class="panel-header">
                 <h2>OpenAI API Credentials</h2>
             </header>
-            <form class="settings-form" method="post" action="/settings/openai" autocomplete="off">
+            <form class="settings-form" id="openai-settings-form" method="post" action="/settings/openai" autocomplete="off">
                 <div class="settings-key-status" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
                     <div style="display: flex; align-items: center; gap: 0.65rem;">
                         {% if settings.has_openai_key %}
@@ -129,7 +129,7 @@
                 </label>
 
                 <div class="settings-actions">
-                    <button class="btn btn-primary" type="submit">Save OpenAI key</button>
+                    <button class="btn btn-primary settings-save-btn" id="openai-save-btn" type="submit" disabled>Save OpenAI key</button>
                 </div>
             </form>
         </article>
@@ -566,13 +566,95 @@ document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closePublishDisconnectModal();
 });
 
+var SETTINGS_SCROLL_KEY = 'crashout.settings.scroll';
+
+function rememberSettingsScroll() {
+    try {
+        sessionStorage.setItem(SETTINGS_SCROLL_KEY, JSON.stringify({
+            y: window.scrollY || window.pageYOffset || 0,
+            at: Date.now(),
+        }));
+    } catch (e) {}
+}
+
+function takeSettingsScroll() {
+    try {
+        var raw = sessionStorage.getItem(SETTINGS_SCROLL_KEY);
+        sessionStorage.removeItem(SETTINGS_SCROLL_KEY);
+        if (!raw) return null;
+        var saved = JSON.parse(raw);
+        if (!saved || Date.now() - Number(saved.at || 0) > 60000) return null;
+        return Math.max(0, Number(saved.y) || 0);
+    } catch (e) {
+        return null;
+    }
+}
+
+// Keep the scroll position when a Settings form is saved and the page reloads.
+document.querySelectorAll('.settings-page form').forEach(function (form) {
+    form.addEventListener('submit', rememberSettingsScroll);
+    var nativeSubmit = form.submit;
+    form.submit = function () {
+        rememberSettingsScroll();
+        return nativeSubmit.call(form);
+    };
+});
+
+(function () {
+    var openaiForm = document.getElementById('openai-settings-form');
+    var openaiButton = document.getElementById('openai-save-btn');
+    var openaiKey = openaiForm ? openaiForm.querySelector('[name="openai_api_key"]') : null;
+    if (openaiForm && openaiButton && openaiKey) {
+        var updateOpenAIButton = function () {
+            openaiButton.disabled = openaiKey.value.trim() === '';
+        };
+        openaiKey.addEventListener('input', updateOpenAIButton);
+        openaiKey.addEventListener('change', updateOpenAIButton);
+        updateOpenAIButton();
+    }
+
+    var viduForm = document.getElementById('vidu-settings-form');
+    var viduButton = document.getElementById('vidu-save-btn');
+    var viduKey = viduForm ? viduForm.querySelector('[name="vidu_api_key"]') : null;
+    if (viduForm && viduButton && viduKey) {
+        var viduFields = Array.prototype.slice.call(
+            viduForm.querySelectorAll('[name="vidu_email"], [name="vidu_resolution"], [name="vidu_model"], [name="vidu_reference_model"]')
+        );
+        var initialValues = {};
+        viduFields.forEach(function (field) {
+            initialValues[field.name] = field.value;
+        });
+        var updateViduButton = function () {
+            var keyEntered = viduKey.value.trim() !== '';
+            var settingsChanged = viduFields.some(function (field) {
+                return field.value !== initialValues[field.name];
+            });
+            viduButton.disabled = !(keyEntered || settingsChanged);
+        };
+        viduKey.addEventListener('input', updateViduButton);
+        viduKey.addEventListener('change', updateViduButton);
+        viduFields.forEach(function (field) {
+            field.addEventListener('input', updateViduButton);
+            field.addEventListener('change', updateViduButton);
+        });
+        updateViduButton();
+    }
+})();
+
 (function () {
     var params = new URLSearchParams(window.location.search || '');
     var focus = (params.get('focus') || '').toLowerCase();
     var hash = (window.location.hash || '').toLowerCase();
     var wantPublishing = focus === 'publishing' || hash === '#publishing' || {{ 'true' if (settings_focus|default('')) == 'publishing' else 'false' }};
     var wantNotifications = hash === '#notifications';
-    if (wantPublishing) {
+    var savedScroll = takeSettingsScroll();
+    if (savedScroll !== null) {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        var restoreScroll = function () { window.scrollTo(0, savedScroll); };
+        restoreScroll();
+        window.addEventListener('load', restoreScroll);
+        requestAnimationFrame(restoreScroll);
+    } else if (wantPublishing) {
         scrollSettingsToPublishing();
         if (window.history && window.history.replaceState) {
             window.history.replaceState(null, '', '/settings#publishing');

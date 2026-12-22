@@ -613,10 +613,10 @@ def studio_dashboard_snapshot(user_id: Optional[int] = None) -> Dict[str, Any]:
             "agent_0_waiting_approval": waiting_gw1,
             "agent_1_scripts_ready": len([e for e in episodes if e.script]),
             "agent_1_in_review": scripting_gw2,
-            "agent_3_rendering": rendering_gw3,
-            "agent_3_clips_rendered": sum(len(e.scene_videos or []) for e in episodes),
-            "agent_4_in_publishing": publishing_gw4,
-            "agent_5_seeding_ready": by_prod.get("published", 0),
+            "agent_2_rendering": rendering_gw3,
+            "agent_2_clips_rendered": sum(len(e.scene_videos or []) for e in episodes),
+            "agent_3_in_publishing": publishing_gw4,
+            "agent_4_seeding_ready": by_prod.get("published", 0),
         },
     }
 

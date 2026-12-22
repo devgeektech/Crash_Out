@@ -4,7 +4,7 @@ Temporal Orchestration & Workflow Setup for Crash Out Multi-Agent Pipelines.
 Provides:
 - Temporal Client initialization (with fallback to in-memory/direct execution)
 - Workflows for Crash Out Episode Production (Gate 1 -> Gate 5)
-- Activities for Agent 0, Agent 1, Vidu rendering, FFmpeg merge, Agent 4, Agent 5
+- Activities for Agent 0, Agent 1, Vidu rendering, FFmpeg merge, Agent 3, Agent 4
 - Worker process runner
 """
 from __future__ import annotations
@@ -201,11 +201,11 @@ try:
 
     @activity.defn
     async def run_publisher_activity(episode_id: str) -> Dict[str, Any]:
-        """Activity: Agent 4 generates publishing copy & merch mockups."""
+        """Activity: Agent 3 generates publishing copy & merch mockups."""
         from app.state import state_manager
-        from app.agents.agent_4_publisher import publisher_agent
+        from app.agents.agent_3_publisher import publisher_agent
 
-        logger.info("[Temporal Activity] Executing Agent 4 Publisher for %s...", episode_id)
+        logger.info("[Temporal Activity] Executing Agent 3 Publisher for %s...", episode_id)
         ep = state_manager.get_episode(episode_id)
         if ep:
             hook = getattr(ep, "cultural_hook", None)
@@ -221,11 +221,11 @@ try:
 
     @activity.defn
     async def run_seeder_activity(episode_id: str) -> Dict[str, Any]:
-        """Activity: Agent 5 creates guerrilla seeding drafts."""
+        """Activity: Agent 4 creates guerrilla seeding drafts."""
         from app.state import state_manager
-        from app.agents.agent_5_seeder import seeder_agent
+        from app.agents.agent_4_seeder import seeder_agent
 
-        logger.info("[Temporal Activity] Executing Agent 5 Seeder for %s...", episode_id)
+        logger.info("[Temporal Activity] Executing Agent 4 Seeder for %s...", episode_id)
         ep = state_manager.get_episode(episode_id)
         if ep:
             campaign = seeder_agent.generate_seeding_campaign(

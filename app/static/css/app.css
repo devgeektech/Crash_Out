@@ -786,7 +786,7 @@ a {
     padding: var(--page-pad-y) var(--page-pad-x) 1.25rem;
 }
 
-/* Studio: pull the A0–A5 stepper closer to the topbar; use full main width */
+/* Studio: pull the A0–A4 stepper closer to the topbar; use full main width */
 .app-content-body-studio {
     padding-top: var(--page-pad-y);
     padding-left: var(--page-pad-x);
@@ -2569,7 +2569,7 @@ a {
     word-break: break-word;
 }
 
-/* Agent 4 — Publishing & Merchandising */
+/* Agent 3 — Publishing & Merchandising */
 .stage-publish .publish-step {
     margin-top: 1.6rem;
     padding-top: 1.35rem;
@@ -4450,6 +4450,45 @@ body.publish-run-open {
     margin-bottom: 0.75rem;
 }
 
+.episode-record-page .page-head {
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+
+.episode-record-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.episode-record-title-row h1 {
+    margin: 0;
+}
+
+.episode-record-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1.05rem;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.episode-record-back:hover,
+.episode-record-back:focus-visible {
+    border-color: #ff9fce;
+    color: var(--brand);
+    outline: none;
+}
+
 .page-head h1 {
     margin: 0 0 0.2rem;
     font-size: 1.55rem;
@@ -5475,6 +5514,25 @@ textarea {
     border-color: #ff9fce;
 }
 
+.settings-save-btn:disabled,
+.settings-save-btn:disabled:hover {
+    background: #d1d5db;
+    border-color: #d1d5db;
+    color: #6b7280;
+    opacity: 1;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+.input.profile-email-readonly,
+.input.profile-email-readonly:focus {
+    background: #f6f1f5;
+    color: var(--muted, #6b5b68);
+    cursor: default;
+    outline: none;
+    border-color: var(--border);
+}
+
 .auth-form .input {
     padding: 0.75rem 0.95rem;
     font-size: 0.96rem;
@@ -5553,6 +5611,13 @@ textarea {
 
 .sidebar-logout {
     margin-top: 0.15rem;
+}
+
+.app-topbar-logout:hover,
+.app-topbar-logout:focus-visible {
+    background: #991b1b !important;
+    border-color: #991b1b !important;
+    color: #ffffff !important;
 }
 
 .settings-grid {
@@ -8313,8 +8378,8 @@ a.research-social-pill:hover {
 .agent-chip-agent_1 { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
 .agent-chip-agent_2,
 .agent-chip-agent_2_3 { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-.agent-chip-agent_4 { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.agent-chip-agent_5 { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.agent-chip-agent_3 { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.agent-chip-agent_4 { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 
 html, body {
     max-width: 100%;

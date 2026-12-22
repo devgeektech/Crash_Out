@@ -3,10 +3,11 @@
 {% block content %}
 <section class="page-shell episode-record-page">
     <div class="page-head">
-        <div>
-            <p class="muted"><a href="/episodes">← Episode Management</a></p>
+        <div class="episode-record-title-row">
+            <a class="episode-record-back" href="/episodes" aria-label="Back to Episode Management" title="Back to Episode Management">
+                <span aria-hidden="true">←</span>
+            </a>
             <h1>{{ ep.title }}</h1>
-            <p class="muted">Published record</p>
         </div>
         <div class="page-head-actions">
             {% if master_video is defined and master_video.has_video and master_video.playable_url %}
@@ -18,13 +19,8 @@
     <section class="panel stage-card" style="margin-bottom: 1.5rem;">
         <div class="panel-header">
             <div>
-                <h2 class="panel-title" style="font-size: 1.25rem; font-weight: 700; color: var(--text);">Script Review</h2>
+                <h2 class="panel-title" style="font-size: 1.25rem; font-weight: 700; color: var(--text);">{{ ep.title }}</h2>
                 <p class="panel-desc muted" style="margin: 0.15rem 0 0;">Review the 4-clip episodic script and character prompts before inspecting the rendered video clips.</p>
-            </div>
-            <div class="panel-actions">
-                {% if ep.merch_punchline %}
-                <span class="badge badge-warn" title="Merch punchline trigger">👕 {{ ep.merch_punchline }}</span>
-                {% endif %}
             </div>
         </div>
 

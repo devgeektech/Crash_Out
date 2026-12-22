@@ -29,8 +29,8 @@ from app.state import state_manager, Episode
 from app.agents.agent_m_orchestrator import orchestrator
 from app.agents.agent_0_trend_ingest import trend_ingest_agent
 from app.agents.agent_1_scriptwriter import scriptwriter_agent
-from app.agents.agent_4_publisher import publisher_agent
-from app.agents.agent_5_seeder import seeder_agent
+from app.agents.agent_3_publisher import publisher_agent
+from app.agents.agent_4_seeder import seeder_agent
 from app.engines.factory import engine_display_name, get_video_engine, video_engine_mode
 from app.engines.vidu_engine import ViduEngine
 from app.studio.generation import (
@@ -1037,7 +1037,7 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
         )
 
     orchestrator.approve_gateway(ep.id, 3, payload)
-    orchestrator.log(ep.id, "Agent 4 preparing social metadata and merch mockup...")
+    orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
     deploy_result = publisher_agent.prepare_deployment(
         episode_id=ep.id,
         episode_title=ep.title,
@@ -1246,7 +1246,7 @@ def approve_gateway_4(payload: Dict[str, Any] = Body(...)):
         )
 
     orchestrator.approve_gateway(ep.id, 4, payload)
-    orchestrator.log(ep.id, "Agent 5 drafting community seeding responses...")
+    orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
     seeding_campaign = seeder_agent.generate_seeding_campaign(
         episode_title=ep.title,
         merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
