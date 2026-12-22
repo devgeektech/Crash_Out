@@ -191,7 +191,7 @@ app = FastAPI(
 )
 
 from app.auth.security import session_secret  # noqa: E402
-from app.auth.middleware import AuthMiddleware  # noqa: E402
+from app.auth.middleware import AuthMiddleware, NoStoreHtmlMiddleware  # noqa: E402
 from app.infra.logging import RequestLoggingMiddleware  # noqa: E402
 
 # Order matters: last added runs first. Request logger -> Auth -> Session.
@@ -205,6 +205,8 @@ app.add_middleware(
     https_only=False,
     max_age=60 * 60 * 24 * 14,
 )
+# Outermost, so every page response, including auth redirects, is marked no-store.
+app.add_middleware(NoStoreHtmlMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

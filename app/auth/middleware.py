@@ -114,6 +114,48 @@ def _wants_html(scope: Scope) -> bool:
     return "text/html" in accept or accept == "*/*" or not accept
 
 
+class NoStoreHtmlMiddleware:
+    """Keep signed-in pages out of the browser cache so Back after sign out cannot restore them."""
+
+    _SKIP_PREFIXES = ("/static/", "/characters/", "/assets/", "/outputs/")
+    _CACHE_HEADERS = (
+        (b"cache-control", b"no-store, no-cache, must-revalidate, private, max-age=0"),
+        (b"pragma", b"no-cache"),
+        (b"expires", b"0"),
+    )
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or (scope.get("path") or "").startswith(self._SKIP_PREFIXES):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_no_store(message):
+            if message["type"] == "http.response.start":
+                current = list(message.get("headers", []))
+                content_type = next(
+                    (value.decode("latin-1").lower() for key, value in current if key.lower() == b"content-type"),
+                    "",
+                )
+                status = int(message.get("status") or 0)
+                is_page = "text/html" in content_type or 300 <= status < 400
+                if not is_page:
+                    await send(message)
+                    return
+                headers = [
+                    (key, value)
+                    for key, value in message.get("headers", [])
+                    if key.lower() not in {b"cache-control", b"pragma", b"expires"}
+                ]
+                headers.extend(self._CACHE_HEADERS)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_no_store)
+
+
 class AuthMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
