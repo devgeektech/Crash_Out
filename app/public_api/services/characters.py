@@ -18,7 +18,7 @@ from app.public_api.services import episodes as catalog
 def _library() -> Dict[str, Dict[str, Any]]:
     from app.studio.characters import list_characters
 
-    return {c["id"]: c for c in list_characters() if c["id"] in catalog.CHARACTER_IDS}
+    return {c["id"]: c for c in list_characters()}
 
 
 def _item(request: Request, profile: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -44,7 +44,7 @@ def list_items(request: Request) -> List[Dict[str, Any]]:
     return [
         _item(request, profile, library[profile["id"]])
         for profile in repository.list_character_profiles()
-        if profile["id"] in library
+        if profile["is_visible"] and profile["id"] in library
     ]
 
 
@@ -86,12 +86,12 @@ def _merch(request: Request, featured: List[catalog.Published]) -> List[Dict[str
 def detail(request: Request, character_id: str) -> Optional[Dict[str, Any]]:
     profile = repository.find_character_profile(character_id)
     entry = _library().get(character_id)
-    if not profile or not entry:
+    if not profile or not profile["is_visible"] or not entry:
         return None
     featured = [
         (record, ep)
         for record, ep in catalog.sync_records()
-        if character_id in catalog.character_ids_of(ep)
+        if character_id in catalog.featured_ids(record, ep)
     ]
     names = catalog.character_names()
     return {

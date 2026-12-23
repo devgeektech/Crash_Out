@@ -154,6 +154,10 @@
                 <button class="btn btn-primary" type="submit">Save character</button>
             </div>
         </form>
+
+        {% if web_profile %}
+        {% include "partials/character_website.html" %}
+        {% endif %}
     </div>
     </div>
 </section>

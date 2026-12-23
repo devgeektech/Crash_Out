@@ -8,13 +8,14 @@ import logging
 import os
 import re
 import time
+from datetime import timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 logger = logging.getLogger("app.ui")
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.agents.agent_0_trend_ingest import trend_ingest_agent
@@ -200,6 +201,7 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     return count
 
 
+from app.studio.naming import episode_date, episode_title_only, strip_stamps
 from app.studio.naming import pitch_name_only as _pitch_name_only
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
@@ -208,6 +210,12 @@ templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
 templates.env.globals["pitch_name_only"] = _pitch_name_only
+templates.env.filters["episode_title"] = episode_title_only
+templates.env.filters["episode_date"] = episode_date
+templates.env.filters["strip_stamps"] = strip_stamps
+# The Newsletter page is built but held back for a later release. Signups are still collected.
+NEWSLETTER_PAGE_ENABLED = False
+templates.env.globals["newsletter_page_enabled"] = lambda: NEWSLETTER_PAGE_ENABLED
 
 from app.agents.agent_m_orchestrator import renumber_legacy_agent_text as _renumber_legacy_agent_text
 
@@ -2239,6 +2247,7 @@ def ui_credits_page(request: Request, days: int = 30):
             {
                 "id": ep.id,
                 "title": ep.title or ep.id,
+                "created_at": ep.created_at,
                 "episode_number": ep.episode_number,
                 "status": getattr(ep, "production_status", None) or getattr(ep, "status", None) or "draft",
                 "by_scene": c_info.get("by_scene") or {},
@@ -2582,6 +2591,167 @@ def ui_delete_suggestion(
         _suggestions_view(q, category, status, page),
         "Suggestion deleted" if deleted else "That suggestion was already deleted",
         "ok" if deleted else "info",
+    )
+
+
+_NEWSLETTER_PAGE_SIZE = 15
+
+
+def _require_newsletter_page() -> None:
+    if not NEWSLETTER_PAGE_ENABLED:
+        raise HTTPException(status_code=404)
+
+
+_NEWSLETTER_GATE = [Depends(_require_newsletter_page)]
+
+
+def _newsletter_view(q: str, page: int) -> Dict[str, Any]:
+    """Template values shared by the Newsletter page and its HTMX list."""
+    from zoneinfo import ZoneInfo
+
+    from app.public_api import repository
+
+    total = repository.count_subscribers(q)
+    total_pages = max(1, (total + _NEWSLETTER_PAGE_SIZE - 1) // _NEWSLETTER_PAGE_SIZE)
+    page = min(max(1, page), total_pages)
+    rows = repository.list_subscribers(
+        search=q, limit=_NEWSLETTER_PAGE_SIZE, offset=(page - 1) * _NEWSLETTER_PAGE_SIZE
+    )
+    eastern = ZoneInfo("America/New_York")
+    for row in rows:
+        row["created_at"] = row["created_at"].astimezone(eastern)
+    return {
+        "subscribers": rows,
+        "search": q.strip(),
+        "total_items": total,
+        "total_pages": total_pages,
+        "current_page": page,
+    }
+
+
+@router.get("/newsletter", response_class=HTMLResponse, dependencies=_NEWSLETTER_GATE)
+def ui_newsletter_page(request: Request, q: str = "", page: int = 1):
+    """Email signups from the public website."""
+    if not get_current_user(request):
+        return RedirectResponse(url="/login?next=/newsletter", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "newsletter.html",
+        _shell_context(request, "newsletter", **_newsletter_view(q, page)),
+    )
+
+
+@router.get("/newsletter/export.csv", dependencies=_NEWSLETTER_GATE)
+def ui_newsletter_export(request: Request):
+    import csv
+    import io
+
+    from app.public_api import repository
+
+    if not get_current_user(request):
+        return RedirectResponse(url="/login?next=/newsletter", status_code=303)
+
+    def _cell(value: str) -> str:
+        # Visitors type these, so stop a spreadsheet from running one as a formula.
+        return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["email", "source", "signed_up_utc"])
+    for row in repository.list_subscribers():
+        signed_up = row["created_at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        writer.writerow([_cell(row["email"]), _cell(row["source"]), signed_up])
+    return Response(
+        content=out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="newsletter_subscribers.csv"'},
+    )
+
+
+@router.post("/newsletter/{subscriber_id}/delete", response_class=HTMLResponse, dependencies=_NEWSLETTER_GATE)
+def ui_newsletter_delete(request: Request, subscriber_id: int, q: str = "", page: int = 1):
+    """HTMX: remove one signup and return the refreshed list."""
+    from app.public_api import repository
+
+    if not get_current_user(request):
+        return HTMLResponse("", status_code=401)
+    deleted = repository.delete_subscriber(subscriber_id)
+    return templates.TemplateResponse(
+        request,
+        "partials/newsletter_list.html",
+        {
+            "request": request,
+            **_newsletter_view(q, page),
+            "oob_toast": True,
+            "toast": "Subscriber removed" if deleted else "That subscriber was already removed",
+            "toast_kind": "ok" if deleted else "info",
+        },
+    )
+
+
+def _own_episode(request: Request, episode_id: str) -> Episode:
+    user = get_current_user(request)
+    ep = state_manager.episodes.get(episode_id)
+    if not user or not ep or ep.user_id not in (None, user.id):
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return ep
+
+
+@router.post("/episodes/{episode_id}/website", response_class=HTMLResponse)
+def ui_episode_website_save(
+    request: Request,
+    episode_id: str,
+    title: str = Form(""),
+    slug: str = Form(""),
+    synopsis: str = Form(""),
+    description: str = Form(""),
+    category: str = Form(""),
+    character_ids: List[str] = Form([]),
+):
+    from app.public_api.services import admin as website_admin
+
+    ep = _own_episode(request, episode_id)
+    note, kind = "Website details saved", "ok"
+    try:
+        website_admin.save_episode_details(
+            ep,
+            title=title,
+            slug=slug,
+            synopsis=synopsis,
+            description=description,
+            category=category,
+            character_ids=character_ids,
+        )
+    except ValueError as exc:
+        note, kind = str(exc), "error"
+    query = urlencode({"toast": note, "toast_kind": kind})
+    return RedirectResponse(url=f"/episodes/{episode_id}?{query}#website", status_code=303)
+
+
+@router.post("/episodes/{episode_id}/website-visibility", response_class=HTMLResponse)
+def ui_episode_website_visibility(request: Request, episode_id: str, visible: int = 0):
+    """HTMX: show or hide one episode on the website."""
+    from app.public_api.services import admin as website_admin
+
+    ep = _own_episode(request, episode_id)
+    saved = website_admin.set_episode_visible(episode_id, bool(visible))
+    if not saved:
+        toast, kind = "This episode has no finished video yet", "info"
+    elif visible:
+        toast, kind = "Episode is now shown on the website", "ok"
+    else:
+        toast, kind = "Episode is now hidden from the website", "ok"
+    return templates.TemplateResponse(
+        request,
+        "partials/episode_visibility.html",
+        {
+            "request": request,
+            "ep": ep,
+            "web_record": website_admin.episode_records().get(episode_id),
+            "oob_toast": True,
+            "toast": toast,
+            "toast_kind": kind,
+        },
     )
 
 
@@ -4405,6 +4575,12 @@ def ui_delete_catalog_video(request: Request, catalog_id: str):
     )
 
 
+def _sync_website_title(ep: Episode) -> None:
+    from app.public_api.services.admin import sync_title
+
+    sync_title(ep)
+
+
 @router.post("/ui/queue/{item_id}/rename", response_class=HTMLResponse)
 @router.post("/ui/catalog/{item_id}/rename", response_class=HTMLResponse)
 def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)):
@@ -4426,6 +4602,7 @@ def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)
 
     if ep:
         state_manager.rename_episode(ep.id, new_title)
+        _sync_website_title(ep)
 
     # 2. Also update in catalog if custom catalog item exists
     from app.core.catalog import _load_custom_catalog, _save_custom_catalog
@@ -4433,7 +4610,7 @@ def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)
     changed = False
     for it in items:
         if it.get("id") == item_id or (ep and it.get("id") == ep.catalog_id):
-            it["title"] = new_title
+            it["title"] = ep.title if ep else new_title
             changed = True
             break
     if changed:
@@ -6100,6 +6277,13 @@ def ui_episodes_page(request: Request):
     user = get_current_user(request)
     user_id = user.id if user else None
     _ensure_episode(user_id=user_id)
+    try:
+        from app.public_api.services import admin as website_admin
+
+        web_records = website_admin.episode_records()
+    except Exception:
+        logger.exception("Website details are unavailable")
+        web_records = None
     return templates.TemplateResponse(
         request,
         "episodes.html",
@@ -6108,13 +6292,16 @@ def ui_episodes_page(request: Request):
             "episodes",
             episodes=list_final_episodes_sorted(user_id=user_id),
             active_id=state_manager.active_episode_id,
+            web_records=web_records,
         ),
     )
 
 
 @router.get("/episodes/{episode_id}", response_class=HTMLResponse)
-def ui_episode_record(request: Request, episode_id: str):
-    """Read-only record view (video archive) — does not open Studio."""
+def ui_episode_record(
+    request: Request, episode_id: str, toast: Optional[str] = None, toast_kind: str = "info"
+):
+    """Record view (video archive and website details) — does not open Studio."""
     from app.studio.generation import is_final_episode
 
     user = get_current_user(request)
@@ -6149,6 +6336,13 @@ def ui_episode_record(request: Request, episode_id: str):
             status_code=303,
         )
 
+    try:
+        from app.public_api.services import admin as website_admin
+
+        web_form = website_admin.episode_form(ep)
+    except Exception:
+        logger.exception("Website details are unavailable")
+        web_form = None
     return templates.TemplateResponse(
         request,
         "episode_record.html",
@@ -6158,6 +6352,9 @@ def ui_episode_record(request: Request, episode_id: str):
             ep=ep,
             scene_cards=_build_scene_cards(ep),
             master_video=_resolve_master_video(ep) or {"has_video": False, "playable_url": None, "merged": False},
+            web_form=web_form,
+            toast=toast,
+            toast_kind=toast_kind or "info",
         ),
     )
 
@@ -6208,6 +6405,7 @@ def ui_episodes_rename(request: Request, episode_id: str, title: str = Form(...)
     ep = state_manager.rename_episode(episode_id, title)
     if not ep:
         raise HTTPException(status_code=404, detail="Episode not found")
+    _sync_website_title(ep)
     # Studio renames stay in Studio; published records return to the library view.
     if is_final_episode(ep):
         return RedirectResponse(url=f"/episodes/{episode_id}", status_code=303)
@@ -6354,6 +6552,17 @@ def ui_characters_page(
     toast_kind: str = "info",
 ):
     cid = (char_id or "gary").lower()
+    active = get_character(cid)
+    user = get_current_user(request)
+    try:
+        from app.public_api.services import admin as website_admin
+
+        website = website_admin.character_page(
+            active["id"], list_final_episodes_sorted(user_id=user.id if user else None)
+        )
+    except Exception:
+        logger.exception("Website details are unavailable")
+        website = {"web_profile": None}
     return templates.TemplateResponse(
         request,
         "characters.html",
@@ -6361,13 +6570,38 @@ def ui_characters_page(
             request,
             "characters",
             characters=list_characters(),
-            active=get_character(cid),
+            active=active,
             library_characters=list_characters(),
             height_ref=height_ref_status(),
             toast=toast,
             toast_kind=toast_kind or "info",
+            **website,
         ),
     )
+
+
+@router.post("/ui/characters/{char_id}/website", response_class=HTMLResponse)
+async def ui_characters_website(request: Request, char_id: str):
+    """Save the text of a character's page on the public website."""
+    from app.public_api.services import admin as website_admin
+
+    cid = (char_id or "").lower()
+    if not get_current_user(request) or not any(c["id"] == cid for c in list_characters()):
+        raise HTTPException(status_code=404, detail="Character not found")
+    form = await request.form()
+    dynamics = [
+        {"title": title, "accent": accent, "body": body}
+        for title, accent, body in zip(
+            form.getlist("dynamic_title"), form.getlist("dynamic_accent"), form.getlist("dynamic_body")
+        )
+    ]
+    note, kind = "Website profile saved", "ok"
+    try:
+        website_admin.save_character_page(cid, dict(form), dynamics)
+    except ValueError as exc:
+        note, kind = str(exc), "error"
+    query = urlencode({"char_id": cid, "toast": note, "toast_kind": kind})
+    return RedirectResponse(url=f"/characters?{query}#website", status_code=303)
 
 
 @router.post("/ui/characters/height-ref", response_class=HTMLResponse)

@@ -8,7 +8,26 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `9fc920b` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-23 18:50 — Episode titles without the queue stamp; Date column
+- Dashboard screens show only the episode title. Studio Approved Pitches, Episode Management and Credits have a Date column; the rename pencil now sits before the title.
+- Stored titles keep the `EP_YYYY-Mon-DD (n)` stamp (date and same-day order), and a rename preserves it. Helpers are in `app/studio/naming.py`.
+- Files: `app/studio/naming.py`, `app/studio/script_job.py`, `app/state.py`, `app/ui.py`, `app/templates/`. Checked by rendering the pages in-process; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 18:45 — Website management in the dashboard
+- Episode Management has a Website column to hide or show each episode. The episode record page has "Website details": title, web address, synopsis, description, category and characters. A Studio rename now updates the website title.
+- Characters Library has "Website profile" (all character page text and "Show on website") and lists the episodes featuring the character. Newly added characters can now appear on the website, and in the banner and poster when the script casts them.
+- Newsletter page (search, delete, CSV export) is built but switched off for a later release (`NEWSLETTER_PAGE_ENABLED` in `app/ui.py`): no menu item, `/newsletter` returns 404. Website signups are still collected.
+- Decided: episodes appear automatically once in Episode Management; banners and posters stay per episode.
+- Migration `004_website_admin.sql` (applied locally). Checked in-process against the local database (28 checks) and partly in the browser. The 2 Agent M retry test failures also happen without this change. Not committed or deployed.
+- Files: `app/public_api/` (`services/admin.py` new), `app/ui.py`, `app/studio/episode_info.py`, `app/templates/`, `app/static/`, `docs/PUBLIC_API.md`.
+
+### 2026-12-23 17:40 — Public website API deployed to live (`9fc920b`)
+- Pulled `master`, added `PUBLIC_BASE_URL=https://admin.crashout.tv` to live `.env`, linked the six test images to their episodes (none regenerated), restarted. Migrations 002/003 applied. DB and `.env` backups are in `~/deploy-backups/` on the server.
+- Verified: all public endpoints, images, video, voice clips, CORS, and the suggestion form on `crashout.tv` (test rows removed).
+- Open on the website side: still in mock mode; newsletter proxy not configured; `next/image` rejects `admin.crashout.tv` URLs.
+- Open on our side: two episode titles start with "Episode N - TikTok Trends"; signed-in admin screens not clicked through on live.
 
 ### 2026-12-23 — Agent M: Refresh updates the whole board; Agent 0 button removed
 - Refresh reloaded only the lists, so the header figures and tab counts stayed stale and the click looked dead. The telemetry refresh (button and 15s poll) now updates them too; the button spins and a toast shows the time.

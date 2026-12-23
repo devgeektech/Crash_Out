@@ -185,9 +185,27 @@ def poster_url(request: Request, record: Dict[str, Any]) -> str:
 
 
 def character_names() -> Dict[str, str]:
+    """Names of the characters the website shows."""
     from app.studio.characters import list_characters
 
-    return {c["id"]: c.get("name") or c["id"].title() for c in list_characters()}
+    library = {c["id"]: c.get("name") or c["id"].title() for c in list_characters()}
+    return {
+        p["id"]: library[p["id"]]
+        for p in repository.list_character_profiles()
+        if p["is_visible"] and p["id"] in library
+    }
+
+
+def featured_ids(record: Optional[Dict[str, Any]], ep: Any) -> List[str]:
+    """The admin's choice of characters for the episode, else whoever is in the script."""
+    chosen = (record or {}).get("character_ids")
+    return list(chosen) if chosen else character_ids_of(ep)
+
+
+def lead_of(record: Dict[str, Any], ep: Any, names: Dict[str, str]) -> str:
+    featured = [c for c in featured_ids(record, ep) if c in names]
+    lead = lead_character_of(ep)
+    return lead if lead in featured or not featured else featured[0]
 
 
 def episode_item(
@@ -204,7 +222,7 @@ def episode_item(
         "published_at": iso(record["published_at"]),
         "view_count": int(record["view_count"] or 0),
         "duration_label": duration_label(record["duration_sec"]),
-        "featured_characters": [{"id": c, "name": names[c]} for c in character_ids_of(ep) if c in names],
+        "featured_characters": [{"id": c, "name": names[c]} for c in featured_ids(record, ep) if c in names],
     }
     badge = list_badge(record)
     if badge:
@@ -243,11 +261,11 @@ def episode_detail(request: Request, published: List[Published], index: int) -> 
     if following:
         item["next_episode"] = episode_link(request, following)
 
-    mine = set(character_ids_of(ep))
+    mine = set(featured_ids(record, ep))
     skip = {record["episode_id"], following["episode_id"] if following else None}
     others = [(r, e) for r, e in published if r["episode_id"] not in skip]
     others.sort(
-        key=lambda pair: (pair[0]["category"] == record["category"], len(mine & set(character_ids_of(pair[1])))),
+        key=lambda pair: (pair[0]["category"] == record["category"], len(mine & set(featured_ids(*pair)))),
         reverse=True,
     )
     item["more_like_this"] = [episode_link(request, r) for r, _e in others[:4]]

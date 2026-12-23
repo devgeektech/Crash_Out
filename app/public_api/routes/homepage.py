@@ -59,6 +59,7 @@ def homepage(request: Request) -> Dict[str, Any]:
     }
 
     latest = []
+    names = catalog.character_names()
     for record, ep in published[:_LATEST_COUNT]:
         item = {
             "id": f"ep-{record['number']:02d}",
@@ -69,7 +70,7 @@ def homepage(request: Request) -> Dict[str, Any]:
             "published_at": catalog.iso(record["published_at"]),
             "view_count": int(record["view_count"] or 0),
             "duration_label": catalog.duration_label(record["duration_sec"]),
-            "home_filter_id": f"{catalog.lead_character_of(ep)}-fails",
+            "home_filter_id": f"{catalog.lead_of(record, ep, names)}-fails",
         }
         badge = catalog.list_badge(record)
         if badge:

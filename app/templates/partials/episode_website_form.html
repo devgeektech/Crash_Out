@@ -1,0 +1,46 @@
+{% set record = web_form.record %}
+<section class="panel stage-card website-panel" id="website">
+    <div class="section-head website-panel-head">
+        <div>
+            <h3>Website details</h3>
+            <p>What visitors see on the website. Renaming here does not change the video or script.</p>
+        </div>
+        {% set web_record = record %}
+        {% include "partials/episode_visibility.html" %}
+    </div>
+
+    <form method="post" action="/episodes/{{ ep.id }}/website" class="form-grid">
+        <label>Title
+            <input class="input" name="title" value="{{ record.title }}" maxlength="255" required>
+        </label>
+        <label>Category
+            <select class="input" name="category">
+                {% for value, label in web_form.categories.items() %}
+                <option value="{{ value }}" {% if value == record.category %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="full">Web address
+            <input class="input" name="slug" value="{{ record.slug }}" maxlength="150" required>
+            <span class="muted form-hint">Changing this breaks links that were already shared.</span>
+        </label>
+        <label class="full">Short synopsis
+            <input class="input" name="synopsis" value="{{ record.synopsis }}" maxlength="160">
+        </label>
+        <label class="full">Description
+            <textarea class="input" name="description" rows="3" maxlength="360">{{ record.description }}</textarea>
+        </label>
+        <fieldset class="full check-group">
+            <legend>Characters in this episode</legend>
+            {% for c in web_form.characters %}
+            <label class="check-row">
+                <input type="checkbox" name="character_ids" value="{{ c.id }}" {% if c.id in web_form.selected %}checked{% endif %}>
+                {{ c.name }}
+            </label>
+            {% endfor %}
+        </fieldset>
+        <div class="full">
+            <button class="btn btn-primary" type="submit">Save website details</button>
+        </div>
+    </form>
+</section>

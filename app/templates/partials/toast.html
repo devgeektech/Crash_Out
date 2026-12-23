@@ -1,7 +1,7 @@
 {# Ephemeral / HTMX-OOB slot. Sticky job toasts (pitch, script) are added by ui.js as siblings. #}
 {% if toast %}
 <div id="toast" class="toast toast-{{ toast_kind|default('info') }} show" role="status" data-toast-key="ephemeral">
-    <span class="toast-message">{{ toast }}</span>
+    <span class="toast-message">{{ toast|strip_stamps }}</span>
     <button type="button" class="toast-close" aria-label="Dismiss alert" title="Dismiss">&times;</button>
 </div>
 {% else %}

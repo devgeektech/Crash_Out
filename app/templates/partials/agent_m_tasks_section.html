@@ -160,7 +160,7 @@
                         <!-- Target Column -->
                         <td style="padding: 0.65rem 0.75rem; font-weight: 400; color: var(--text);">
                             <span style="font-family: var(--font-mono, monospace); font-size: var(--fs-control); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                                {{ task.target }}
+                                {{ task.target|strip_stamps }}
                             </span>
                         </td>
 
@@ -240,7 +240,7 @@
                             {{ item.task }}
                         </div>
                         <div style="font-size: var(--fs-control); color: var(--muted); font-weight: 400;">
-                            Target: <span style="color: var(--text); font-weight: 500;">{{ item.target }}</span> · <span style="font-style: italic;">{{ item.cadence }}</span>
+                            Target: <span style="color: var(--text); font-weight: 500;">{{ item.target|strip_stamps }}</span> · <span style="font-style: italic;">{{ item.cadence }}</span>
                         </div>
                     </div>
                     {% endfor %}

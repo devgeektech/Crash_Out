@@ -6,9 +6,9 @@
     <div class="panel-header panel-header-compact agent0-header" style="align-items: center; padding-bottom: 0.65rem; margin-bottom: 0.35rem;">
         <div style="flex: 1; min-width: 0;">
             <h1 class="panel-title" style="margin: 0; word-break: break-word; overflow-wrap: break-word; line-height: 1.35;">
-                {{ ep.title }}
+                {{ ep.title|episode_title }}
             </h1>
-            <p class="panel-desc muted" style="margin: 0.15rem 0 0;">Approve one of the Top 5 pitches to unlock scripting.</p>
+            <p class="panel-desc muted" style="margin: 0.15rem 0 0;">{{ ep.title|episode_date(ep.created_at) }} · Approve one of the Top 5 pitches to unlock scripting.</p>
         </div>
         <div class="panel-actions" style="flex-shrink: 0; margin: 0; align-self: center;">
             {% if is_approved %}

@@ -48,7 +48,7 @@ def list_episodes(
         items = [(r, e) for r, e in items if r["category"] == category]
     character = (character or "").strip().lower()
     if character:
-        items = [(r, e) for r, e in items if character in catalog.character_ids_of(e)]
+        items = [(r, e) for r, e in items if character in catalog.featured_ids(r, e)]
     needle = " ".join((search or "").split()).lower()
     if needle:
         items = [

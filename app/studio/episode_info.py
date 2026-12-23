@@ -28,7 +28,9 @@ def character_ids_of(ep: Any) -> List[str]:
             for line in scene.get("dialogue") or []
             if isinstance(line, dict)
         )
-    return [c for c in CHARACTER_IDS if c in seen]
+    seen.discard("")
+    # The founding four first, then characters added later in the Characters Library.
+    return [c for c in CHARACTER_IDS if c in seen] + sorted(seen.difference(CHARACTER_IDS))
 
 
 def lead_character_of(ep: Any) -> str:

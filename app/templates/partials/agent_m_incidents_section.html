@@ -64,7 +64,7 @@
                     <td class="agent-m-strong">{{ inc.category }}</td>
                     <td>
                         <div class="agent-m-strong">{{ inc.task_name }}</div>
-                        <div class="muted agent-m-sub">{{ inc.episode_title }}</div>
+                        <div class="muted agent-m-sub">{{ inc.episode_title|strip_stamps }}</div>
                     </td>
                     <td class="agent-m-err-cell">
                         <div class="agent-m-err" title="{{ inc.error_message }}">{{ inc.error_message }}</div>

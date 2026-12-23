@@ -159,6 +159,7 @@
                 <tr>
                     <th style="font-weight: 600; color: var(--text);">Sr. No.</th>
                     <th style="font-weight: 600; color: var(--text);">Episode Title</th>
+                    <th style="font-weight: 600; color: var(--text);">Date</th>
                     <th style="font-weight: 600; color: var(--text);">Status</th>
                     <th style="font-weight: 600; color: var(--text);">Credits by Scene</th>
                     <th class="col-vidu" style="font-weight: 600; color: var(--text);">Vidu Credits</th>
@@ -171,9 +172,10 @@
                 <tr>
                     <td class="col-num" style="font-weight: 600; color: var(--text);">{{ loop.index }}</td>
                     <td class="col-title">
-                        <span class="ep-title-text">{{ row.title }}</span>
+                        <span class="ep-title-text">{{ row.title|episode_title }}</span>
                         <div class="muted mono">{{ row.id }}</div>
                     </td>
+                    <td style="white-space: nowrap;">{{ row.title|episode_date(row.created_at) or '—' }}</td>
                     <td>
                         <span class="badge">{{ row.status|title }}</span>
                     </td>
@@ -204,7 +206,7 @@
                 </tr>
                 {% else %}
                 <tr id="noRowsFallback">
-                    <td colspan="7" class="muted" style="text-align: center; padding: 1.5rem;">
+                    <td colspan="8" class="muted" style="text-align: center; padding: 1.5rem;">
                         No video generations recorded yet. Generate scene clips in <a href="/studio?stage=0">AI Production Studio</a> to see credit logs.
                     </td>
                 </tr>
