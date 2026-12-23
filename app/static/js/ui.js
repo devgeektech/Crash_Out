@@ -422,6 +422,8 @@
             title = /regenerate/i.test(question) ? "Regenerate clip?" : "Generate clip?";
             confirmLabel = /regenerate/i.test(question) ? "Regenerate" : "Generate";
         }
+        const source = evt.detail && evt.detail.elt;
+        title = (source && source.getAttribute("data-confirm-title")) || title;
         openAppConfirm({
             title,
             message: question,

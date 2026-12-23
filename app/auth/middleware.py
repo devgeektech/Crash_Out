@@ -39,13 +39,23 @@ PUBLIC_PREFIXES = (
     "/static/",
     "/characters/",
     "/assets/",
-    "/outputs/",
+    # Public website APIs (app/public_api).
+    "/api/v1/public/",
+)
+
+# Under /outputs/ only media is anonymous (platforms and the website play it).
+# Everything else there (episode.json, pipeline index, usage ledger) needs sign-in.
+PUBLIC_OUTPUT_SUFFIXES = (
+    ".mp4", ".webm", ".mov", ".mp3", ".wav", ".m4a",
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".srt", ".vtt",
 )
 
 
 def is_public_path(path: str) -> bool:
     if path in PUBLIC_EXACT:
         return True
+    if path.startswith("/outputs/"):
+        return path.lower().endswith(PUBLIC_OUTPUT_SUFFIXES)
     return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
 
 

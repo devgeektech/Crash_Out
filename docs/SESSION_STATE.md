@@ -10,6 +10,50 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 — Poster lined up with the clip videos
+- The poster is now the same size as a clip video, with the same top edge and button position; the banner fills the clip columns beside it. Buttons are full width and the image labels were removed.
+- Files: `app/static/css/app.css`, `app/templates/partials/episode_artwork_panel.html`.
+
+### 2026-12-23 — Confirm before regenerating artwork
+- Regenerate on the hero banner and poster now opens the app's confirm popup first. Cancel sends nothing.
+- The `?v=` on `app.css` and `ui.js` now changes when either file changes (before, only the stylesheet counted).
+- Files: `app/templates/partials/episode_artwork_panel.html`, `app/static/js/ui.js`, `app/ui.py`.
+
+### 2026-12-23 — Smaller poster preview
+- On Animation & Rendering the 9:16 poster is now shown at the same height as the hero banner. Image files are unchanged.
+- Files: `app/static/css/app.css`.
+
+### 2026-12-23 — Artwork follows the cast height chart
+- Banner and poster now attach the height chart from the Characters Library (when two or more cast members appear), as the video clips already do. Before, all characters came out about the same height.
+- Image file names now include a random part, so episodes with the same title cannot overwrite each other.
+- Files: `app/studio/artwork.py`, `docs/PUBLIC_API.md`.
+
+### 2026-12-23 — Website artwork card moved into the clip grid
+- The card now sits in the empty cells beside the last clip and shows only the hero banner and poster, each with Regenerate. The social cover is still saved for publishing later but is no longer shown.
+- Files: `app/templates/partials/scene_videos_grid.html`, `app/templates/partials/stages/stage_3.html`, `app/templates/partials/episode_artwork_panel.html`, `app/ui.py`, `app/static/css/app.css`, `docs/PUBLIC_API.md`.
+
+### 2026-12-23 — 9:16 poster and social cover (not published yet)
+- Poster is now 9:16 (1152×2048), with the cast in one row in the middle so heads survive Instagram's square crop.
+- New social cover: the poster plus the episode title drawn by code (Anton font), 1080×1920 JPEG, stored in S3, shown with Download under "Website artwork".
+- Publishing is unchanged; no platform receives the cover yet. `cover_path(ep)` and `cover_url(ep)` are ready for that step (notes in `docs/PUBLIC_API.md`).
+- Files: `app/studio/artwork.py`, `app/studio/artwork_cover.py`, `app/static/fonts/`, `app/ui.py`, `app/templates/partials/episode_artwork_panel.html`, `app/templates/partials/stages/stage_3.html`, `app/static/css/app.css`, `docs/PUBLIC_API.md`.
+
+### 2026-12-23 — Episode hero banner and poster, reviewed with the video
+- Queuing video clips now also creates the episode's hero banner (2048×848, layout of the reference banner) and poster, set in the script's `location` / `set_lock` with its characters and poses.
+- New "Website artwork" section on Animation & Rendering shows both, with Regenerate per image. Stored in S3 and table `episode_artwork` (in migration 003); the website uses these.
+- Better model: `gpt-image-2.6-sunburst`, high (about 7 cents per image), with one full-size reference per character. Fixes the double pupils seen with `gpt-image-2.5-flare` low.
+- Website episodes are now exactly those in Episode Management.
+- Files: `app/studio/artwork.py`, `app/studio/artwork_store.py`, `app/studio/episode_info.py`, `app/studio/worker.py`, `app/ui.py`, `app/templates/partials/episode_artwork_panel.html`, `app/templates/partials/stages/stage_3.html`, `app/static/css/app.css`, `app/static/assets/brand/hero_banner_reference.webp`, `app/public_api/`, `migrations/003_public_website.sql`.
+
+### 2026-12-23 — Public APIs for the Next.js website
+- Added `/api/v1/public/` homepage, episodes (list and detail), characters (list and detail), newsletter signup and artwork files. The suggestions form keeps `POST /api/public/suggestions`. Developer notes in `docs/PUBLIC_API.md`.
+- New package `app/public_api/` (routes, services, repository, schemas) replaces `app/public_api.py`.
+- Migration `003_public_website.sql`: `website_episodes`, `website_characters`, `newsletter_subscribers`.
+- A background job writes website copy with OpenAI. A database lock stops two server processes paying for the same work.
+- Security: `/outputs/` without sign-in now serves media files only. JSON files there (pipeline index, episode data, usage ledger) were downloadable by anyone; the live server still has this until deployment.
+- Not available yet: per-episode view counts, store links and merch (`WEBSITE_SHOP_URL` empty).
+- Files: `app/public_api/`, `migrations/003_public_website.sql`, `app/auth/middleware.py`, `app/main.py`, `.env.example`, `docs/PUBLIC_API.md`.
+
 ### 2026-12-23 — Loading placeholders match each page's layout
 - Replaced the single generic placeholder with one per page (and per studio stage), built from each page's own containers, with real headings, tabs and column names. Trend Research's own loading state uses the same cards.
 - Files: `app/templates/partials/page_skeletons.html`, `app/templates/partials/skeleton_macros.html`, `app/templates/base.html`, `app/templates/partials/stages/stage_0_research.html`, `app/static/js/ui.js`, `app/static/css/app.css`.

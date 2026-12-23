@@ -138,6 +138,13 @@ async def _lifespan(_app: FastAPI):
         start_video_offload()
     except Exception:
         pass
+    try:
+        # Website rows, copy and artwork for newly finished episodes.
+        from app.public_api.services.sync import start_website_sync
+
+        start_website_sync()
+    except Exception:
+        pass
 
     # Warm Trend Research board off the request path so cold /studio paints fast.
     try:
@@ -158,6 +165,12 @@ async def _lifespan(_app: FastAPI):
             from app.infra.storage import stop_video_offload
 
             stop_video_offload()
+        except Exception:
+            pass
+        try:
+            from app.public_api.services.sync import stop_website_sync
+
+            stop_website_sync()
         except Exception:
             pass
         shutdown_agent0_scheduler()

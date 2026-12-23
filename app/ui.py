@@ -92,7 +92,9 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 def _static_cache_bust() -> str:
     try:
-        return str(int(os.path.getmtime(STATIC_CSS_PATH)))
+        # Newest of the stylesheet and script, so a change to either reaches the browser.
+        js_path = os.path.join(os.path.dirname(__file__), "static", "js", "ui.js")
+        return str(int(max(os.path.getmtime(STATIC_CSS_PATH), os.path.getmtime(js_path))))
     except OSError:
         return "1"
 
@@ -5455,6 +5457,53 @@ def ui_video_master_panel(request: Request):
             }
         )
     return response
+
+
+def _artwork_panel(request: Request, ep: Episode, notice: str = "") -> HTMLResponse:
+    from app.studio import artwork, artwork_store
+
+    row = artwork_store.get(ep.id) or {}
+    items = []
+    for kind, label in (("hero", "Hero banner"), ("poster", "Poster")):
+        name = row.get(f"{kind}_file")
+        items.append({"kind": kind, "label": label, "url": f"/api/v1/public/media/{name}" if name else ""})
+    busy = bool(row.get("busy"))
+    return templates.TemplateResponse(
+        request,
+        "partials/episode_artwork_panel.html",
+        {
+            "items": items,
+            "busy": busy,
+            "has_images": all(item["url"] for item in items),
+            "has_script": bool((ep.script or {}).get("scenes")) and artwork.enabled(),
+            "error_message": row.get("error") if row.get("status") == "failed" else "",
+            "notice": notice,
+        },
+    )
+
+
+@router.get("/ui/video/artwork-panel", response_class=HTMLResponse)
+def ui_video_artwork_panel(request: Request):
+    """Website hero banner and poster for review; polled while they are made."""
+    user = get_current_user(request)
+    ep = _ensure_episode(user_id=user.id if user else None)
+    return _artwork_panel(request, ep)
+
+
+@router.post("/ui/video/artwork/{kind}", response_class=HTMLResponse)
+def ui_video_artwork_regenerate(request: Request, kind: str):
+    """Make (or remake) the hero banner or poster."""
+    from app.studio import artwork
+
+    if kind not in artwork.KINDS:
+        raise HTTPException(status_code=404, detail="Unknown artwork")
+    user = get_current_user(request)
+    ep = _ensure_episode(user_id=user.id if user else None)
+    notice = ""
+    if not artwork.generate(ep, [kind], force=True):
+        if not artwork.api_key_for(ep):
+            notice = "Add an OpenAI key in Settings to create images."
+    return _artwork_panel(request, ep, notice)
 
 
 @router.get("/ui/video/scene-grid", response_class=HTMLResponse)

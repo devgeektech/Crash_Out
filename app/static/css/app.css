@@ -9086,3 +9086,68 @@ html, body {
     display: flex;
     gap: 0.5rem;
 }
+
+/* Website artwork review: a card in the clip grid (Animation & Rendering) */
+.artwork-slot { display: flex; min-width: 0; }
+/* --span: how many clip columns the card covers. */
+.artwork-slot-2 { grid-column: span 2; --span: 2; }
+.artwork-slot-3 { grid-column: span 3; --span: 3; }
+.artwork-slot-4 { grid-column: 1 / -1; --span: 4; }
+/* Same padding, gaps and heading height as a clip card, so the poster lines up with the clip videos. */
+.artwork-panel {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem;
+    background: var(--surface-2);
+}
+.artwork-panel .section-head { margin: 0; min-height: 2.6rem; }
+.artwork-panel .section-head h3 { font-size: var(--fs-card); line-height: 1.25; }
+.artwork-panel .section-head p { margin: 0; line-height: 1.2; }
+.artwork-grid {
+    /* From one clip video to the next: the grid gap plus both cards' padding and border. */
+    --video-gap: calc(0.65rem + 1.4rem + 2px);
+    display: grid;
+    /* The poster is exactly one clip video wide; the banner fills the columns before it. */
+    grid-template-columns: minmax(0, 1fr) calc((100% - (var(--span) - 1) * var(--video-gap)) / var(--span));
+    column-gap: var(--video-gap);
+    row-gap: 0.65rem;
+    align-items: start;
+}
+.artwork-item { margin: 0; min-width: 0; }
+.artwork-item img,
+.artwork-blank {
+    display: block;
+    width: 100%;
+    border-radius: var(--radius);
+}
+.artwork-item img { height: auto; border: 1px solid var(--border); }
+.artwork-hero img, .artwork-hero .artwork-blank { aspect-ratio: 2048 / 848; }
+.artwork-poster img, .artwork-poster .artwork-blank { aspect-ratio: 9 / 16; }
+div.artwork-blank {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--border);
+    color: var(--muted);
+    font-size: var(--fs-body);
+}
+.artwork-item figcaption { margin-top: 0.55rem; }
+.artwork-item figcaption .btn { width: 100%; }
+.artwork-error {
+    margin: 0 0 0.55rem;
+    color: #b91c1c;
+    font-size: var(--fs-body);
+    overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+    .artwork-slot { grid-column: 1 / -1; --span: 2; }
+}
+@media (max-width: 720px) {
+    .artwork-grid { grid-template-columns: minmax(0, 1fr); }
+    .artwork-poster { width: 100%; max-width: 200px; }
+}

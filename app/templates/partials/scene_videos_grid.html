@@ -7,4 +7,16 @@
     {% else %}
     <div class="empty-state">Use Generate Video on the Script stage to render scenes here.</div>
     {% endif %}
+
+    {# Website artwork fills the cells left on the last row of clips. #}
+    {% set used = cards|length % 4 %}
+    <div class="artwork-slot artwork-slot-{{ 4 - used if used in (1, 2) else 4 }}">
+        <div id="episode-artwork-panel" class="artwork-panel" hx-get="/ui/video/artwork-panel" hx-trigger="load" hx-swap="outerHTML">
+            <div class="section-head"><div><h3>Website artwork</h3></div></div>
+            <div class="artwork-grid">
+                <figure class="artwork-item artwork-hero"><span class="dashboard-skeleton artwork-blank"></span></figure>
+                <figure class="artwork-item artwork-poster"><span class="dashboard-skeleton artwork-blank"></span></figure>
+            </div>
+        </div>
+    </div>
 </div>
