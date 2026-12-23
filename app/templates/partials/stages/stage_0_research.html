@@ -20,7 +20,10 @@
     <div class="research-list-card">
         <div class="research-list-head">
             <div class="research-list-head-row">
-                <h2 class="research-list-title">Today's top {{ R.viral_limit or 10 }} viral topics</h2>
+                <div class="research-list-heading">
+                    <h2 class="research-list-title">Today's top {{ R.viral_limit or 10 }} viral topics</h2>
+                    <span class="research-list-date">{{ R.day_label or 'Today' }}</span>
+                </div>
                 <form
                     class="research-search"
                     hx-get="/ui/agent0/research"
@@ -41,12 +44,6 @@
                     >
                 </form>
             </div>
-            <p class="research-list-meta muted">
-                {{ R.day_label or 'Today' }}
-                · {{ R.board_policy_label or ('Cross-social viral · ' ~ (R.min_cross_social_families or 2) ~ '+ platforms') }}
-                · {{ R.raw_item_count or 0 }} raw hits
-                {% if R.cross_social_pool is defined %}· {{ R.cross_social_pool }} cross-social{% elif R.cross_layer_pool is defined %}· {{ R.cross_layer_pool }} cross-checked{% endif %}
-            </p>
         </div>
 
         <div class="research-filters" role="tablist" aria-label="Signal filters">
@@ -312,7 +309,7 @@
             {% if active.outlet_bars %}
             <p class="research-detail-sub muted">
                 Reported by
-                <strong>{% for n in names[:4] %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</strong>{% if names|length > 4 %}, +{{ names|length - 4 }}{% endif %}
+                <strong>{{ names|join(', ') }}</strong>
                 — each bar is that stream’s story match vs this topic.
             </p>
             <div class="research-outlet-tabs" role="list" aria-label="Outlet sources">

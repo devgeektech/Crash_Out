@@ -56,25 +56,24 @@ def video_url_of(ep: Any) -> str:
     return str(ep.merged_video_url or ep.video_url or "")
 
 
-def _is_public(ep: Any) -> bool:
-    """The episodes listed in Episode Management, as long as the video exists."""
+def _has_video(ep: Any) -> bool:
     from app.infra.storage import video_exists
-    from app.studio.generation import is_final_episode
 
     url = video_url_of(ep)
-    return bool(url) and is_final_episode(ep) and video_exists(abspath_from_public(url))
+    return bool(url) and video_exists(abspath_from_public(url))
 
 
-def _shorten(text: str, limit: int) -> str:
-    """Whole sentences when they fit, otherwise whole words."""
+def _is_public(ep: Any) -> bool:
+    """The episodes listed in Episode Management, as long as the video exists."""
+    from app.studio.generation import is_final_episode
+
+    return is_final_episode(ep) and _has_video(ep)
+
+
+def _first_sentence(text: str) -> str:
+    """The opening sentence, complete. All of the text when it has only one."""
     text = " ".join(str(text or "").split())
-    if len(text) <= limit:
-        return text
-    cut = text[:limit]
-    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
-    if end >= limit // 3:
-        return cut[: end + 1]
-    return cut.rsplit(" ", 1)[0].rstrip(",;:-") + "..."
+    return re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0]
 
 
 def _guess_category(text: str) -> str:
@@ -122,8 +121,8 @@ def _new_record(ep: Any, taken_slugs: set) -> Dict[str, Any]:
         "episode_id": ep.id,
         "slug": _slugify(title, taken_slugs),
         "title": title,
-        "synopsis": _shorten(text, 140),
-        "description": _shorten(text, 320),
+        "synopsis": _first_sentence(text),
+        "description": " ".join(text.split()),
         "category": _guess_category(f"{title} {text}"),
         "duration_sec": duration,
         "published_at": _published_at(ep),
@@ -151,7 +150,34 @@ def sync_records() -> List[Published]:
                 except Exception:
                     logger.exception("Could not add episode %s to the website", ep.id)
             records = repository.list_episode_records()
+        # Rows prepared in the Studio get their publish date when the episode goes live.
+        went_live = [r for r in records if r["published_at"] is None and r["episode_id"] in episodes]
+        for record in went_live:
+            repository.update_episode_record(
+                record["episode_id"], published_at=_published_at(episodes[record["episode_id"]])
+            )
+        if went_live:
+            records = repository.list_episode_records()
     return [(r, episodes[r["episode_id"]]) for r in records if r["is_visible"] and r["episode_id"] in episodes]
+
+
+def studio_record(ep: Any) -> Optional[Dict[str, Any]]:
+    """The episode's website row, prepared early if it is still in the Studio (and has a video)."""
+    from app.studio.episode_db import sync_episode_record
+
+    if not _has_video(ep):
+        return None
+    sync_records()
+    with _sync_lock:
+        records = repository.list_episode_records()
+        found = next((r for r in records if r["episode_id"] == ep.id), None)
+        if found:
+            return found
+        sync_episode_record(ep)
+        record = _new_record(ep, {r["slug"] for r in records})
+        record["published_at"] = None
+        repository.insert_episode_record(record)
+        return next((r for r in repository.list_episode_records() if r["episode_id"] == ep.id), None)
 
 
 # ------------------------------------------------------------------ responses

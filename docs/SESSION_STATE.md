@@ -8,7 +8,52 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `9fc920b` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-23 19:21 — No more cut-off text
+- Website synopsis and description are saved and written whole (no 160/360 limit, no "..."). Before AI copy arrives, the synopsis is the pitch's first sentence. Synopsis and character quote boxes grow to fit.
+- Removed ellipses and line clamps on dashboard screens (Trend Research, notifications, suggestions, clip tabs, errors, names). Silent limits on character website text and pasted topics are gone.
+- News and Reddit excerpts keep whole sentences (`app/trends/excerpt.py`). Topics already stored stay as they are until the next Find Trends.
+- Still limited on purpose: platform posting limits (YouTube title 100), database columns (title, web address, stress label) and text sent to AI models.
+- Files: `app/public_api/services/`, `app/trends/`, `app/ui.py`, `app/engines/vidu_engine.py`, `app/studio/script_job.py`, `app/templates/`, `app/static/css/app.css`. Checked in-process; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 19:17 — Publishing & Merchandising: one card per section
+- A3 was a single card. Now four: page header with platform connections, Social platforms, Shopify merch drop, Website details. The loading skeleton is split the same way.
+- Files: `partials/stages/stage_4.html`, `partials/episode_website_form.html`, `partials/page_skeletons.html`, `app/static/css/app.css`. Markup checked by rendering; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 19:14 — Fixed: Settings page crashed (500)
+- `base.html` calls `newsletter_page_enabled()`, which was registered only in `app/ui.py`'s template environment. Settings is rendered by `app/auth/routes.py`, which has its own. Registered it there too.
+- Introduced with `65852c6`, so **live has the same fault** until this is deployed.
+- Files: `app/auth/routes.py`. Settings and the main pages return 200 in-process. Not committed or deployed.
+
+### 2026-12-23 19:11 — Trend Research: date beside the list title
+- Removed the status line under "Today's top 10 viral topics" (board policy, raw hits, cross-social count). The date now sits next to the title in small grey text; the loading skeleton matches.
+- The page intro now ends "into a Crash-Out episode" (was "scene"): `partials/stages/stage_0.html`, `partials/page_skeletons.html`.
+- Files: `partials/stages/stage_0_research.html`, `partials/skeleton_macros.html`, `app/static/css/app.css`. Not committed or deployed.
+
+### 2026-12-23 19:08 — Approved Pitches "View" shows only that episode's pitch
+- The popup no longer has previous/next arrows through other episodes on the same topic. Trend Research "View Pitch" keeps them.
+- Files: `app/ui.py`. Checked 21 local popups in-process (10 on shared topics). Not committed or deployed.
+
+### 2026-12-23 19:07 — AI Production Studio opens on the newest episode
+- Opening the Studio from the menu selects the top Approved Pitches row, not the last episode used. Links with `episode=` and the stage tabs keep the current choice.
+- Approved Pitches now stays newest-episode first. It was sorted by `updated_at`, which every full save rewrites, so a renamed episode could jump to the top for a while.
+- Files: `app/ui.py`. Checked in-process with saves stubbed; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 19:05 — A title change renames the episode everywhere
+- Saving a new title in "Website details", or renaming in the Studio or Episode Management, now updates the episode, script, pitch, unpublished social posts, catalog item and website. Before, a website save changed only the website.
+- Unchanged on purpose: merch text, posts already published, past notifications, and the web address of a live page (a page not live yet follows the new title). The `EP_` stamp is kept.
+- Files: `app/studio/rename.py` (new), `app/public_api/services/admin.py`, `app/ui.py`, `partials/episode_website_form.html`, `docs/PUBLIC_API.md`. Checked in-process with file writes and OpenAI stubbed; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 19:08 — Website details on the Publishing & Merchandising page
+- A3 shows the "Website details" form, so the text can be checked before the episode is live. It is still on the episode record too.
+- The website row is now created early (with a video, `published_at` empty, not public) and gets its date when the episode reaches Episode Management. Migration `005_website_draft_episodes.sql`.
+- Files: `app/public_api/`, `app/ui.py`, `app/templates/partials/stages/stage_4.html`, `episode_website_form.html`. Checked in-process against the local database with OpenAI stubbed; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 18:56 — Deployed `65852c6` to live; renamed two episodes
+- Pulled `master` on the server and restarted. Backup (DB, `.env`, episode JSON): `~/deploy-backups/20261223_132551/`.
+- With the service stopped, renamed "Episode 1 - TikTok Trends: ..." to "The Crash Out" (`the-crash-out`) and "Episode 2 - TikTok Trends: ..." to "Generational Meltdown" (`generational-meltdown`).
+- Verified: service active, login 200, no errors in the first minute, public episode and character APIs. Signed-in screens not clicked through.
 
 ### 2026-12-23 18:50 — Episode titles without the queue stamp; Date column
 - Dashboard screens show only the episode title. Studio Approved Pitches, Episode Management and Credits have a Date column; the rename pencil now sits before the title.

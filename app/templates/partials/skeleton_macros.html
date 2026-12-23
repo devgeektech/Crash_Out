@@ -28,10 +28,12 @@
 <div class="research-list-card">
     <div class="research-list-head">
         <div class="research-list-head-row">
-            <h2 class="research-list-title">Today's top 10 viral topics</h2>
+            <div class="research-list-heading">
+                <h2 class="research-list-title">Today's top 10 viral topics</h2>
+                <span class="research-list-date">{{ bar('8rem', '0.8rem') }}</span>
+            </div>
             <span class="dashboard-skeleton sk-search"></span>
         </div>
-        <p class="research-list-meta">{{ bar('70%', '0.8rem') }}</p>
     </div>
     <div class="research-filters">
         {% for label in ['All signals', 'Mainstream', 'Social proof', 'Manual / Suggestions'] %}

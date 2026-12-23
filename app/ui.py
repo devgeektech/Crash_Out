@@ -202,6 +202,7 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
 
 
 from app.studio.naming import episode_date, episode_title_only, strip_stamps
+from app.studio.rename import rename_everywhere
 from app.studio.naming import pitch_name_only as _pitch_name_only
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
@@ -1598,7 +1599,11 @@ def _episode_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) -> 
 
 
 def _work_history_cards(cards: list) -> list:
-    """Episodes that passed Approve Pitch (newest first). Draft Create Pitch shells stay out."""
+    """Episodes that passed Approve Pitch. Draft Create Pitch shells stay out.
+
+    Keeps the queue order (newest episode first). ``updated_at`` cannot order this
+    list: every full save rewrites it on all episodes.
+    """
     rows = [
         card
         for card in (cards or [])
@@ -1618,22 +1623,6 @@ def _work_history_cards(cards: list) -> list:
         deduped.append(card)
     rows = deduped
 
-    def _ts(card: dict) -> float:
-        ep = card.get("episode") if isinstance(card, dict) else None
-        best = 0.0
-        for raw in (
-            getattr(ep, "updated_at", None) if ep else None,
-            getattr(ep, "created_at", None) if ep else None,
-            card.get("updated_at") if isinstance(card, dict) else None,
-            card.get("created_at") if isinstance(card, dict) else None,
-        ):
-            try:
-                best = max(best, float(raw or 0))
-            except (TypeError, ValueError):
-                continue
-        return best
-
-    rows.sort(key=_ts, reverse=True)
     return rows
 
 
@@ -1779,6 +1768,17 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
     ctx["show_new_pitch"] = _show_new_pitch_for_selection(display_selected, user_id=user_id)
     ctx["pitch_episode_id"] = getattr(pitch_ep, "id", "") if pitch_ep else ""
     return ctx
+
+
+def _website_form(ep: Episode) -> Optional[Dict[str, Any]]:
+    """"Website details" on the Publishing page; the page still works if it is unavailable."""
+    try:
+        from app.public_api.services import admin as website_admin
+
+        return website_admin.studio_form(ep)
+    except Exception:
+        logger.warning("Website details are unavailable", exc_info=True)
+        return None
 
 
 def build_context(
@@ -1993,6 +1993,8 @@ def build_context(
     ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
     ctx["publish_all_published"] = _all_publish_channels_published(ep)
     ctx["publish_package_ready"] = bool(ep.social_posts) or bool(ep.merch_listing)
+    if stage == 4 and ctx["publish_package_ready"]:
+        ctx["web_form"] = _website_form(ep)
     try:
         from app.publish.credentials import publishing_credentials_status
         from app.publish.service import publish_mode
@@ -2146,6 +2148,13 @@ def _select_top_queue_item(user_id: Optional[int] = None) -> Optional[Episode]:
         return _select_queue_item(item_id)
     except HTTPException:
         return None
+
+
+def _select_newest_pitch(user_id: Optional[int] = None) -> None:
+    """Select the top row of Approved Pitches: the newest episode."""
+    rows = _work_history_cards(_studio_queue_cards(user_id=user_id))
+    if rows:
+        state_manager.set_active(rows[0]["episode"].id)
 
 
 def _remember_studio_ui(
@@ -2724,6 +2733,19 @@ def ui_episode_website_save(
         )
     except ValueError as exc:
         note, kind = str(exc), "error"
+    if request.headers.get("hx-request"):
+        # Saved from the Publishing page. A new title shows in several places, so redraw it all.
+        if kind == "error":
+            return templates.TemplateResponse(
+                request,
+                "partials/toast_oob.html",
+                {"request": request, "toast": note, "toast_kind": kind},
+                headers={"HX-Reswap": "none"},  # keep what was typed
+            )
+        state_manager.set_active(ep.id)
+        return render(
+            request, "partials/htmx_workspace.html", viewing_stage=4, toast=note, toast_kind=kind
+        )
     query = urlencode({"toast": note, "toast_kind": kind})
     return RedirectResponse(url=f"/episodes/{episode_id}?{query}#website", status_code=303)
 
@@ -3204,7 +3226,8 @@ def ui_studio(
 ):
     """HITL production studio.
 
-    Bare ``/studio`` (nav / other pages) opens Approved Pitches. Pass ``stage=``
+    Bare ``/studio`` (nav / other pages) opens Approved Pitches on the newest
+    episode. Pass ``stage=``
     to keep a pipeline tab on hard refresh. ``episode`` / ``catalog`` selects
     that item. Research links and pitches still awaiting approval go to
     ``/trend-research``.
@@ -3216,31 +3239,23 @@ def ui_studio(
         query = f"?{urlencode(keep)}" if keep else ""
         return RedirectResponse(url=f"/trend-research{query}", status_code=303)
     request.state.research_view = "history"
-    queue_select = False
     if episode:
         if not state_manager.set_active(episode):
             # Graceful fallback: if requested episode is missing/archived, select top queue item
             ep_active = state_manager.get_active_episode()
             if not ep_active:
                 _select_top_queue_item()
-        queue_select = True
     elif catalog:
         _select_queue_item(catalog)
-        queue_select = True
+    elif stage in (None, 0):
+        # Opened from the menu: start on the newest episode, not the last one used.
+        user = get_current_user(request)
+        _select_newest_pitch(user.id if user else None)
 
-    # Coming from another page / bare Studio link → Queue + top row selected if none active.
-    if stage is None:
+    if stage in (None, 0):
         stage = 0
-        if not queue_select:
-            ep_active = state_manager.get_active_episode()
-            if not ep_active:
-                _select_top_queue_item()
-            queue_select = True
-    elif stage == 0 and not queue_select:
-        ep_active = state_manager.get_active_episode()
-        if not ep_active:
+        if not state_manager.get_active_episode():
             _select_top_queue_item()
-        queue_select = True
 
     ep = state_manager.get_active_episode()
 
@@ -3711,7 +3726,7 @@ def _attach_created_pitch(
         ep.available_concepts = [concept]
         ep.selected_concept = concept
         if headline:
-            ep.title = headline[:120]
+            ep.title = headline
         if merch:
             ep.merch_punchline = merch
         set_production_status(ep, "draft")
@@ -3922,10 +3937,12 @@ def _pitch_modal_response(
     signal_id: str = "",
     ep: Optional[Episode] = None,
     user_id: Optional[int] = None,
+    this_episode_only: bool = False,
 ) -> HTMLResponse:
     sid = signal_id or str((pitch or {}).get("source_signal_id") or "")
     is_approved = bool(ep and _episode_pitch_approved(ep))
-    nav = _pitch_modal_nav(
+    # No arrows when the popup belongs to one episode, not to its topic.
+    nav = {} if this_episode_only else _pitch_modal_nav(
         signal_id=sid, ep=ep, user_id=user_id, is_approved=is_approved
     )
     return templates.TemplateResponse(
@@ -4002,7 +4019,7 @@ def ui_agent0_pitch_modal(
 
 @router.get("/ui/episodes/{episode_id}/pitch-modal", response_class=HTMLResponse)
 def ui_episode_pitch_modal(request: Request, episode_id: str):
-    """Work history Pitch column → Episode Pitch popup (same card as View Pitch)."""
+    """Approved Pitches Pitch column → popup with this episode's own pitch."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
@@ -4019,6 +4036,7 @@ def ui_episode_pitch_modal(request: Request, episode_id: str):
         signal_id=str(pitch.get("source_signal_id") or ""),
         ep=ep,
         user_id=user_id,
+        this_episode_only=True,
     )
 
 
@@ -4051,7 +4069,7 @@ def _spawn_episode_for_new_pitch(
     ep.available_concepts = [concept]
     ep.selected_concept = concept
     if episode_name:
-        ep.title = episode_name[:120]
+        ep.title = episode_name
         ep.merch_punchline = episode_name
     set_production_status(ep, "draft")
     ep.current_gateway = 1
@@ -4121,7 +4139,7 @@ def _apply_regenerated_pitch(
         ep.available_concepts = [concept]
         ep.selected_concept = concept
         if episode_name:
-            ep.title = episode_name[:120]
+            ep.title = episode_name
             ep.merch_punchline = episode_name
         set_production_status(ep, "draft")
         state_manager.save()
@@ -4139,7 +4157,7 @@ def _apply_regenerated_pitch(
     except Exception:
         pass
     if guidance:
-        note = f"{note}: {guidance[:160]}"
+        note = f"{note}: {guidance}"
     orchestrator.log(ep.id, note)
     return ep
 
@@ -4317,7 +4335,7 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         pitch.get("episode_name") or pitch.get("headline") or pitch.get("title") or ""
     ).strip()
     if episode_name:
-        ep.title = episode_name[:120]
+        ep.title = episode_name
         ep.merch_punchline = episode_name
     else:
         ep.merch_punchline = str(pitch.get("merch_punchline") or "").strip()
@@ -4575,12 +4593,6 @@ def ui_delete_catalog_video(request: Request, catalog_id: str):
     )
 
 
-def _sync_website_title(ep: Episode) -> None:
-    from app.public_api.services.admin import sync_title
-
-    sync_title(ep)
-
-
 @router.post("/ui/queue/{item_id}/rename", response_class=HTMLResponse)
 @router.post("/ui/catalog/{item_id}/rename", response_class=HTMLResponse)
 def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)):
@@ -4601,8 +4613,7 @@ def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)
         ep = next((e for e in state_manager.episodes.values() if e.catalog_id == item_id), None)
 
     if ep:
-        state_manager.rename_episode(ep.id, new_title)
-        _sync_website_title(ep)
+        rename_everywhere(ep, new_title)
 
     # 2. Also update in catalog if custom catalog item exists
     from app.core.catalog import _load_custom_catalog, _save_custom_catalog
@@ -6402,10 +6413,10 @@ def ui_episodes_duplicate(request: Request, episode_id: str):
 def ui_episodes_rename(request: Request, episode_id: str, title: str = Form(...)):
     from app.studio.generation import is_final_episode
 
-    ep = state_manager.rename_episode(episode_id, title)
+    ep = state_manager.episodes.get(episode_id)
     if not ep:
         raise HTTPException(status_code=404, detail="Episode not found")
-    _sync_website_title(ep)
+    rename_everywhere(ep, title)
     # Studio renames stay in Studio; published records return to the library view.
     if is_final_episode(ep):
         return RedirectResponse(url=f"/episodes/{episode_id}", status_code=303)

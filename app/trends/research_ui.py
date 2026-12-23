@@ -1737,7 +1737,7 @@ def _pitch_run_take_for_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     youth = str(best.get("youth_sentiment_summary") or "").strip()
     angle = str(best.get("crash_out_angle") or "").strip()
-    take = youth or (angle[:320] + ("…" if len(angle) > 320 else ""))
+    take = youth or angle
     if not take:
         return None
     # Keep the take visibly tied to the selected research title.
@@ -1749,7 +1749,7 @@ def _pitch_run_take_for_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {
         "text": take,
         "pending": False,
-        "headline": title[:120],
+        "headline": title,
         "consensus_score": consensus,
         "match_score": round(best_sim, 2),
         "source": "pitch_run",
@@ -1817,12 +1817,11 @@ def _heuristic_show_take(topic: Dict[str, Any], item: Dict[str, Any], confidence
         )
 
     conf_note = f"Story-match confidence is {int(confidence)}/100."
-    short_title = title if len(title) <= 110 else (title[:107].rstrip() + "…")
-    text = f"On “{short_title}”: {strength} {social_line} {cast_line} {conf_note}".strip()
+    text = f"On “{title}”: {strength} {social_line} {cast_line} {conf_note}".strip()
     return {
         "text": text,
         "pending": False,
-        "headline": title[:120],
+        "headline": title,
         "consensus_score": round(max(1.0, min(10.0, confidence / 10.0)), 1),
         "match_score": None,
         "source": "heuristic",
@@ -1960,10 +1959,10 @@ def _openai_enrich_topic(topic: Dict[str, Any], item: Dict[str, Any], confidence
     if len(take) < 40:
         return None
     return {
-        "text": take[:520],
-        "summary": (summary or snippet)[:320],
+        "text": take,
+        "summary": summary or snippet,
         "pending": False,
-        "headline": title[:120],
+        "headline": title,
         "consensus_score": fit,
         "match_score": None,
         "source": "openai",
@@ -2015,7 +2014,7 @@ def _ai_take_for_item(
             return live
 
     heuristic = _heuristic_show_take(topic, item, confidence)
-    heuristic["summary"] = str(item.get("snippet") or "")[:220]
+    heuristic["summary"] = str(item.get("snippet") or "")
     _AGENT_TAKE_CACHE[cache_key] = heuristic
     return heuristic
 
@@ -2091,8 +2090,8 @@ def _openai_batch_enrich_cards(cards: List[Dict[str, Any]]) -> Dict[str, Dict[st
         except (TypeError, ValueError):
             fit = 7.0
         out[rid] = {
-            "text": take[:520],
-            "summary": summary[:320],
+            "text": take,
+            "summary": summary,
             "pending": False,
             "headline": "",
             "consensus_score": round(max(1.0, min(10.0, fit)), 1),
@@ -2113,8 +2112,8 @@ def _openai_batch_enrich_cards(cards: List[Dict[str, Any]]) -> Dict[str, Dict[st
             except (TypeError, ValueError):
                 fit = 7.0
             out[sid] = {
-                "text": take[:520],
-                "summary": summary[:320],
+                "text": take,
+                "summary": summary,
                 "pending": False,
                 "headline": "",
                 "consensus_score": round(max(1.0, min(10.0, fit)), 1),
@@ -2155,7 +2154,7 @@ def _enrich_viral_cards_with_openai(
         take: Optional[Dict[str, Any]] = None
         if sid and sid in batch:
             take = dict(batch[sid])
-            take["headline"] = str(item.get("title") or "")[:120]
+            take["headline"] = str(item.get("title") or "")
             _AGENT_TAKE_CACHE[cache_key] = take
         elif cache_key in _AGENT_TAKE_CACHE:
             cached = _AGENT_TAKE_CACHE[cache_key]
@@ -2173,7 +2172,7 @@ def _enrich_viral_cards_with_openai(
 
         card["agent_take"] = (take or {}).get("text") or ""
         card["agent_take_source"] = (take or {}).get("source") or ""
-        card["ai_summary"] = str((take or {}).get("summary") or card.get("summary") or "")[:320]
+        card["ai_summary"] = str((take or {}).get("summary") or card.get("summary") or "")
         card["ai_consensus_score"] = (take or {}).get("consensus_score")
         if card.get("ai_summary"):
             card["summary"] = card["ai_summary"]
@@ -2285,8 +2284,6 @@ def build_signal_card(
             )
     tags = [o["name"] for o in outlet_links]
     snippet = re.sub(r"\s+", " ", str(rep.get("snippet") or "")).strip()
-    if len(snippet) > 140:
-        snippet = snippet[:137].rstrip() + "…"
     buckets = {_layer_bucket(L) for L in layers} or {_layer_bucket(primary_layer)}
     if "mainstream" in buckets and "social" in buckets:
         bucket = "all"
@@ -3127,7 +3124,7 @@ def create_pitches_from_signal_ids(
         meta={
             "mode": "selected_presence_topics",
             "hitl_mode": hitl_mode,
-            "hitl_guidance": notes[:500] if notes else "",
+            "hitl_guidance": notes or "",
             "raw_count": len(items),
             "topic_count": len(topics),
             "selected_count": len(selected_topics),
