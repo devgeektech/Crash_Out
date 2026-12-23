@@ -7,9 +7,9 @@
                     <th style="font-weight: 700; color: var(--brand-ink); width: 80px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">ID</th>
                     <th style="font-weight: 700; color: var(--brand-ink); letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Title</th>
                     <th style="font-weight: 700; color: var(--brand-ink); width: 130px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Date</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Pitch</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 220px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Status</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 180px; text-align: right; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Actions</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Pitch</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 220px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Status</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 180px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -97,7 +97,7 @@
                             <div class="muted mono" style="font-size: var(--fs-meta); margin-top: 0.25rem;">{{ display_id }}</div>
                         </td>
                         <td style="padding: 0.65rem 0.75rem; white-space: nowrap; vertical-align: middle;">{{ display_date or '—' }}</td>
-                        <td onclick="event.stopPropagation();" style="white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;">
+                        <td class="col-center" onclick="event.stopPropagation();" style="white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;">
                             {% set card_pitch = (card_ep.selected_concept if card_ep and card_ep.selected_concept else None) or (card_concepts[0] if card_concepts else None) %}
                             {% if card_ep and card_pitch %}
                             <button
@@ -117,11 +117,11 @@
                             <span class="history-pitch-empty muted">No pitch</span>
                             {% endif %}
                         </td>
-                        <td style="padding: 0.65rem 0.75rem; white-space: nowrap; vertical-align: middle;">
+                        <td class="col-center" style="padding: 0.65rem 0.75rem; white-space: nowrap; vertical-align: middle;">
                             <span class="badge {% if card.episode_status == 'Published' %}badge-ok{% endif %}" style="white-space: nowrap; display: inline-block;">{{ card.episode_status }}</span>
                         </td>
-                        <td style="text-align: right; white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;" onclick="event.stopPropagation();">
-                            <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; width: 100%; white-space: nowrap;">
+                        <td class="col-center" style="white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;" onclick="event.stopPropagation();">
+                            <div style="display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; white-space: nowrap;">
                                 <button
                                     class="btn btn-sm btn-primary"
                                     type="button"
