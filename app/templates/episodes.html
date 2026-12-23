@@ -34,8 +34,10 @@
                 <tr style="background: var(--brand-soft); border-bottom: 2px solid rgba(255, 45, 138, 0.25);">
                     <th style="font-weight: 700; color: var(--brand-ink); width: 80px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">ID</th>
                     <th style="font-weight: 700; color: var(--brand-ink); letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Title</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Status</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 220px; text-align: right; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Actions</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 130px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Date</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Status</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 190px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Website</th>
+                    <th class="col-center" style="font-weight: 700; color: var(--brand-ink); width: 220px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem;">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -43,12 +45,21 @@
                 <tr class="{% if ep.id == active_id %}is-active{% endif %}">
                     <td class="col-num" style="font-weight: 600; color: var(--text);">{{ ep.episode_number or loop.index }}</td>
                     <td class="col-title">
-                        <span class="ep-title-text">{{ ep.title }}</span>
+                        <span class="ep-title-text">{{ ep.title|episode_title }}</span>
                         <div class="muted mono">{{ ep.id }}</div>
                     </td>
-                    <td><span class="badge">{{ ep.production_status|default('published')|title }}</span></td>
-                    <td style="text-align: right; white-space: nowrap;">
-                        <div style="display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.4rem;">
+                    <td style="white-space: nowrap;">{{ ep.title|episode_date(ep.created_at) or '—' }}</td>
+                    <td class="col-center"><span class="badge">{{ ep.production_status|default('published')|title }}</span></td>
+                    <td class="col-center">
+                        {% if web_records is not none %}
+                        {% set web_record = web_records.get(ep.id) %}
+                        {% include "partials/episode_visibility.html" %}
+                        {% else %}
+                        <span class="muted">Unavailable</span>
+                        {% endif %}
+                    </td>
+                    <td class="col-center" style="white-space: nowrap;">
+                        <div style="display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;">
                             <button
                                 type="button"
                                 class="btn btn-sm btn-ghost"
@@ -57,13 +68,13 @@
                             >
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg> Pitch
                             </button>
-                            <a class="btn btn-sm btn-primary" href="/episodes/{{ ep.id }}">Open Record →</a>
+                            <a class="btn btn-sm btn-primary" href="/episodes/{{ ep.id }}">Open →</a>
                         </div>
                     </td>
                 </tr>
                 {% else %}
                 <tr id="noEpisodesFallback">
-                    <td colspan="4" class="muted">
+                    <td colspan="6" class="muted">
                         No finished episodes yet. Create and run shows in
                         <a href="/studio?stage=0">AI Production Studio</a> — they appear here after all gateways are approved.
                     </td>
@@ -93,7 +104,7 @@
                         <span class="badge">{{ (p.sensitivity_flag or 'SAFE')|upper }}</span>
                     </div>
                     <h3 style="margin: 0.4rem 0 0.15rem; font-size: var(--fs-card); font-weight: 700; color: var(--text);">
-                        {{ p.headline or p.title or ep.title }}
+                        {{ p.headline or p.title or ep.title|episode_title }}
                     </h3>
                 </div>
                 <button

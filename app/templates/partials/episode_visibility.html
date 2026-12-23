@@ -1,0 +1,16 @@
+<div id="web-visibility-{{ ep.id }}" class="web-visibility">
+    {% if web_record %}
+    <span class="badge {{ 'badge-ok' if web_record.is_visible else 'badge-warn' }}">{{ 'Shown' if web_record.is_visible else 'Hidden' }}</span>
+    <button type="button" class="btn btn-sm btn-ghost"
+            hx-post="/episodes/{{ ep.id }}/website-visibility?visible={{ 0 if web_record.is_visible else 1 }}"
+            hx-target="#web-visibility-{{ ep.id }}" hx-swap="outerHTML" hx-indicator="#busy" hx-disabled-elt="this"
+            {% if web_record.is_visible %}hx-confirm="Hide “{{ web_record.title }}” from the website?" data-confirm-title="Hide Episode?" data-confirm-kind="warn" data-confirm-label="Hide"{% endif %}>
+        {{ 'Hide' if web_record.is_visible else 'Show' }}
+    </button>
+    {% else %}
+    <span class="muted">No video</span>
+    {% endif %}
+</div>
+{% if oob_toast %}
+{% include "partials/toast_oob.html" %}
+{% endif %}

@@ -7,9 +7,15 @@
             <a class="episode-record-back" href="/episodes" aria-label="Back to Episode Management" title="Back to Episode Management">
                 <span aria-hidden="true">←</span>
             </a>
-            <h1>{{ ep.title }}</h1>
+            <div>
+                <h1>{{ ep.title|episode_title }}</h1>
+                <p class="muted">{{ ep.title|episode_date(ep.created_at) }}</p>
+            </div>
         </div>
         <div class="page-head-actions">
+            {% if web_form %}
+            <a class="btn btn-ghost" href="#website">Website details</a>
+            {% endif %}
             {% if master_video is defined and master_video.has_video and master_video.playable_url %}
             <a class="btn btn-primary" href="{{ master_video.playable_url }}" download>Download MP4</a>
             {% endif %}
@@ -263,5 +269,9 @@
             </div>
         </div>
     </section>
+
+    {% if web_form %}
+    {% include "partials/episode_website_form.html" %}
+    {% endif %}
 </section>
 {% endblock %}

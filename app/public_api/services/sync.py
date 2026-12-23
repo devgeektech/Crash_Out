@@ -116,7 +116,7 @@ def _write_missing_copy(record: Dict[str, Any], ep: Any) -> None:
         if duration:
             fields["duration_sec"] = duration
         repository.update_episode_record(
-            record["episode_id"], ai_copy=True, attempts=0, last_error="", **fields
+            record["episode_id"], only_without_copy=True, ai_copy=True, attempts=0, last_error="", **fields
         )
     except Exception as exc:
         logger.warning("Website copy for %s failed: %s", record["slug"], exc)

@@ -91,9 +91,9 @@
                 <div class="notif-body">
                     <div class="notif-head">
                         <span class="status-chip notif-chip notif-tone-{{ tone }}">{{ {'hitl': 'HITL GATE', 'error': 'CRITICAL ALERT', 'published': 'PUBLISHED'}.get(tone, 'SYSTEM') }}</span>
-                        <h3 class="notif-title">{{ n.title }}</h3>
+                        <h3 class="notif-title">{{ n.title|strip_stamps }}</h3>
                     </div>
-                    <p class="notif-message" title="{{ n.message }}">{{ n.message }}</p>
+                    <p class="notif-message" title="{{ n.message|strip_stamps }}">{{ n.message|strip_stamps }}</p>
                     <div class="notif-meta">
                         <span title="{{ n.created_at_str }}">{{ n.time_ago }}</span>
                         &middot; {{ 'Telegram delivered' if n.telegram_sent else 'In-app bell' }}

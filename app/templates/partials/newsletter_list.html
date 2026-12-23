@@ -1,0 +1,63 @@
+{% set _filters = 'q=' ~ (search|urlencode) %}
+<div id="newsletter-panel" class="table-card">
+    <table class="data-table suggestions-table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Email</th>
+                <th>Source</th>
+                <th>Signed Up</th>
+                <th class="suggestion-center">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for s in subscribers %}
+            <tr>
+                <td class="col-num">{{ s.id }}</td>
+                <td class="suggestion-from"><a href="mailto:{{ s.email|urlencode }}">{{ s.email }}</a></td>
+                <td>{{ s.source or '—' }}</td>
+                <td class="suggestion-date">
+                    {{ s.created_at.strftime('%b %d, %Y') }}
+                    <span class="muted">{{ s.created_at.strftime('%I:%M %p') }} ET</span>
+                </td>
+                <td>
+                    <div class="suggestion-actions">
+                        <button type="button" class="suggestion-action is-delete" title="Delete" aria-label="Delete"
+                                hx-post="/newsletter/{{ s.id }}/delete?{{ _filters }}&page={{ current_page }}"
+                                hx-target="#newsletter-panel" hx-swap="outerHTML" hx-indicator="#busy"
+                                hx-confirm="Remove {{ s.email }} from the newsletter list? This cannot be undone."
+                                data-confirm-title="Delete Subscriber?">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="5" class="muted suggestions-empty">
+                    {% if search %}No subscribers match this search.{% else %}No signups yet. Emails from the website newsletter form will appear here.{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if total_pages > 1 %}
+    <div class="suggestions-pager">
+        <span class="muted">
+            Page <strong>{{ current_page }}</strong> of <strong>{{ total_pages }}</strong> ({{ total_items }} total)
+        </span>
+        <div>
+            {% if current_page > 1 %}
+            <a class="btn btn-outline btn-sm" href="/newsletter?{{ _filters }}&page={{ current_page - 1 }}">« Previous</a>
+            {% endif %}
+            {% if current_page < total_pages %}
+            <a class="btn btn-outline btn-sm" href="/newsletter?{{ _filters }}&page={{ current_page + 1 }}">Next »</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% if oob_toast %}
+{% include "partials/toast_oob.html" %}
+{% endif %}

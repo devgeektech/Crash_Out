@@ -167,7 +167,7 @@ def _run_script_job(
         from app.agents.agent_1_scriptwriter import scriptwriter_agent
         from app.agents.agent_m_orchestrator import orchestrator
         from app.studio.generation import set_production_status
-        from app.studio.naming import apply_confirmed_pitch_title
+        from app.studio.naming import apply_confirmed_pitch_title, episode_title_only
         from app.state import state_manager
         from app.trends.store import remember_episode_topic
 
@@ -245,7 +245,7 @@ def _run_script_job(
         state_manager.save_episode(ep.id)
         state_manager.save()
 
-        toast = f"Script ready · {ep.title}"
+        toast = f"Script ready · {episode_title_only(ep.title)}"
         _update(
             key,
             job_id,

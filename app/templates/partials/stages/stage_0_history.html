@@ -6,6 +6,7 @@
                 <tr style="background: var(--brand-soft); border-bottom: 2px solid rgba(255, 45, 138, 0.25);">
                     <th style="font-weight: 700; color: var(--brand-ink); width: 80px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">ID</th>
                     <th style="font-weight: 700; color: var(--brand-ink); letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Title</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 130px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Date</th>
                     <th style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Pitch</th>
                     <th style="font-weight: 700; color: var(--brand-ink); width: 220px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Status</th>
                     <th style="font-weight: 700; color: var(--brand-ink); width: 180px; text-align: right; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Actions</th>
@@ -22,14 +23,16 @@
                         {% set open_url = '/ui/episodes/' ~ card_ep.id ~ '/studio' %}
                         {% set pitch_url = '/ui/episodes/' ~ card_ep.id ~ '/pitches' %}
                         {% set rename_url = '/ui/episodes/' ~ card_ep.id ~ '/rename' %}
-                        {% set display_title = card_ep.title %}
+                        {% set display_title = card_ep.title|episode_title %}
+                        {% set display_date = card_ep.title|episode_date(card_ep.created_at) %}
                         {% set display_id = card_ep.id %}
                     {% else %}
                         {% set select_url = '/ui/queue/' ~ card.id ~ '/select' %}
                         {% set open_url = '/ui/catalog/' ~ card.id ~ '/open' %}
                         {% set pitch_url = '/ui/catalog/' ~ card.id ~ '/pitches' %}
                         {% set rename_url = '/ui/queue/' ~ card.id ~ '/rename' %}
-                        {% set display_title = card.title %}
+                        {% set display_title = card.title|episode_title %}
+                        {% set display_date = card.title|episode_date %}
                         {% set display_id = card.id %}
                     {% endif %}
                     {% set card_concepts = card.concepts or (card_ep.available_concepts if card_ep else []) %}
@@ -59,6 +62,19 @@
                                 data-ep-rename-form
                                 style="display: flex; align-items: center; gap: 0.35rem; width: 100%; max-width: 100%;"
                             >
+                                <button
+                                    class="icon-btn icon-btn-pencil"
+                                    type="button"
+                                    title="Edit title"
+                                    aria-label="Edit {{ display_title }}"
+                                    data-ep-rename
+                                    onclick="event.preventDefault(); event.stopPropagation(); startTitleEdit(this.closest('[data-ep-rename-form]').querySelector('.ep-title-text'));"
+                                    style="flex-shrink: 0; cursor: pointer; padding: 4px;"
+                                >
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                    </svg>
+                                </button>
                                 <span
                                     class="ep-title-text"
                                     style="font-weight: 600; font-size: var(--fs-body); color: var(--text); flex: 1; word-break: break-word; overflow-wrap: break-word; line-height: 1.45; cursor: pointer;"
@@ -77,22 +93,10 @@
                                     onclick="event.stopPropagation();"
                                     onblur="cancelTitleEdit(this)"
                                 >
-                                <button
-                                    class="icon-btn icon-btn-pencil"
-                                    type="button"
-                                    title="Edit title"
-                                    aria-label="Edit {{ display_title }}"
-                                    data-ep-rename
-                                    onclick="event.preventDefault(); event.stopPropagation(); startTitleEdit(this.closest('[data-ep-rename-form]').querySelector('.ep-title-text'));"
-                                    style="flex-shrink: 0; cursor: pointer; padding: 4px;"
-                                >
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
-                                    </svg>
-                                </button>
                             </form>
                             <div class="muted mono" style="font-size: var(--fs-meta); margin-top: 0.25rem;">{{ display_id }}</div>
                         </td>
+                        <td style="padding: 0.65rem 0.75rem; white-space: nowrap; vertical-align: middle;">{{ display_date or '—' }}</td>
                         <td onclick="event.stopPropagation();" style="white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;">
                             {% set card_pitch = (card_ep.selected_concept if card_ep and card_ep.selected_concept else None) or (card_concepts[0] if card_concepts else None) %}
                             {% if card_ep and card_pitch %}
@@ -151,7 +155,7 @@
                     {% endfor %}
                 {% else %}
                     <tr id="noQueueFallback">
-                        <td colspan="5" class="muted" style="text-align: center; padding: 1.5rem;">
+                        <td colspan="6" class="muted" style="text-align: center; padding: 1.5rem;">
                             No approved pitches yet. Create a pitch on Trend Research and approve it.
                         </td>
                     </tr>

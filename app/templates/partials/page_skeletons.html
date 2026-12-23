@@ -101,7 +101,7 @@
                         </div>
                         <div class="agent0-hero-actions"><span class="dashboard-skeleton sk-search"></span></div>
                     </div>
-                    <div class="table-card">{{ table([('ID', '80px'), ('Title', 'auto'), ('Pitch', '140px'), ('Status', '220px'), ('Actions', '180px')], 8) }}</div>
+                    <div class="table-card">{{ table([('ID', '80px'), ('Title', 'auto'), ('Date', '130px'), ('Pitch', '140px'), ('Status', '220px'), ('Actions', '180px')], 8) }}</div>
                 </section>
             </div>
         </main>
@@ -206,7 +206,7 @@
 <template id="skeleton-episodes">
     <section class="page-shell">
         {% call page_head('Episode Management') %}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
-        <div class="table-card">{{ table([('ID', '90px'), ('Title', 'auto'), ('Status', '180px'), ('Actions', '230px')], 6) }}</div>
+        <div class="table-card">{{ table([('ID', '90px'), ('Title', 'auto'), ('Date', '130px'), ('Status', '140px'), ('Website', '190px'), ('Actions', '220px')], 6) }}</div>
     </section>
 </template>
 
@@ -244,6 +244,13 @@
     <section class="page-shell suggestions-page">
         {% call page_head('Suggestions', '20rem') %}{{ button('11rem') }}{{ button('9rem') }}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
         <div class="table-card">{{ table([('ID', '60px'), ('From', '190px'), ('Category', '130px'), ('What made them crash out', 'auto'), ('Submitted Date', '160px'), ('Status', '110px'), ('Actions', '140px')], 6) }}</div>
+    </section>
+</template>
+
+<template id="skeleton-newsletter">
+    <section class="page-shell suggestions-page">
+        {% call page_head('Newsletter', '16rem') %}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{{ button('8rem') }}{% endcall %}
+        <div class="table-card">{{ table([('ID', '60px'), ('Email', 'auto'), ('Source', '220px'), ('Signed Up', '160px'), ('Actions', '100px')], 6) }}</div>
     </section>
 </template>
 
@@ -287,7 +294,7 @@
         </div>
         <div class="table-card">
             <div class="sk-head sk-pad"><span class="sk-col"><h2>Episode breakdown</h2>{{ bar('22rem') }}</span><span class="dashboard-skeleton sk-search"></span></div>
-            {{ table([('Sr. No.', '70px'), ('Episode Title', 'auto'), ('Status', '100px'), ('Credits by Scene', '320px'), ('Vidu Credits', '110px'), ('OpenAI Tokens', '110px'), ('Actions', '150px')], 5) }}
+            {{ table([('Sr. No.', '70px'), ('Episode Title', 'auto'), ('Date', '130px'), ('Status', '100px'), ('Credits by Scene', '320px'), ('Vidu Credits', '110px'), ('OpenAI Tokens', '110px'), ('Actions', '150px')], 5) }}
         </div>
     </section>
 </template>

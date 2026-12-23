@@ -9,14 +9,31 @@ import psycopg2
 from app.db import database_url, get_conn, init_db
 
 _EPISODE_UPDATE_COLUMNS = {
+    "title",
+    "slug",
     "synopsis",
     "description",
     "category",
+    "character_ids",
+    "is_visible",
     "duration_sec",
     "ai_copy",
     "attempts",
     "last_error",
 }
+_CHARACTER_COLUMNS = (
+    "tagline",
+    "role_line",
+    "signature_quote",
+    "bio",
+    "stress_level",
+    "stress_label",
+    "stress_caption",
+    "stress_accent",
+    "voice_line_quote",
+    "family_dynamics",
+    "is_visible",
+)
 
 
 @contextmanager
@@ -76,7 +93,10 @@ def insert_episode_record(record: Dict[str, Any]) -> None:
         )
 
 
-def update_episode_record(episode_id: str, *, mark_attempt: bool = False, **fields: Any) -> None:
+def update_episode_record(
+    episode_id: str, *, mark_attempt: bool = False, only_without_copy: bool = False, **fields: Any
+) -> None:
+    """``only_without_copy`` leaves a row alone once its copy is written or edited by hand."""
     unknown = set(fields) - _EPISODE_UPDATE_COLUMNS
     if unknown:
         raise ValueError(f"Unknown website episode columns: {sorted(unknown)}")
@@ -84,11 +104,28 @@ def update_episode_record(episode_id: str, *, mark_attempt: bool = False, **fiel
     sets.append("updated_at = NOW()")
     if mark_attempt:
         sets.append("last_attempt_at = NOW()")
+    where = "episode_id = ?" + (" AND ai_copy = FALSE" if only_without_copy else "")
     init_db()
     with get_conn() as conn:
         conn.execute(
-            f"UPDATE website_episodes SET {', '.join(sets)} WHERE episode_id = ?",
+            f"UPDATE website_episodes SET {', '.join(sets)} WHERE {where}",
             (*fields.values(), episode_id),
+        )
+
+
+def save_character_profile(character_id: str, fields: Dict[str, Any]) -> None:
+    """Create or update a character's website page. New ones go to the end of the list."""
+    columns = [c for c in _CHARACTER_COLUMNS if c in fields]
+    init_db()
+    with get_conn() as conn:
+        conn.execute(
+            f"""
+            INSERT INTO website_characters (id, sort_order, {", ".join(columns)})
+            VALUES (?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM website_characters),
+                    {", ".join("?" * len(columns))})
+            ON CONFLICT (id) DO UPDATE SET {", ".join(f"{c} = EXCLUDED.{c}" for c in columns)}
+            """,
+            (character_id, *(fields[c] for c in columns)),
         )
 
 
@@ -110,6 +147,47 @@ def add_subscriber(email: str, source: str) -> bool:
             RETURNING id
             """,
             (email.lower(), source),
+        ).fetchone()
+    return row is not None
+
+
+def list_subscribers(*, search: str = "", limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
+    """Newsletter signups, newest first."""
+    where, params = _subscriber_filter(search)
+    page = ""
+    if limit is not None:
+        page = "LIMIT ? OFFSET ?"
+        params += (limit, offset)
+    init_db()
+    with get_conn() as conn:
+        return conn.execute(
+            f"SELECT id, email, source, created_at FROM newsletter_subscribers {where} "
+            f"ORDER BY created_at DESC, id DESC {page}",
+            params,
+        ).fetchall()
+
+
+def count_subscribers(search: str = "") -> int:
+    where, params = _subscriber_filter(search)
+    init_db()
+    with get_conn() as conn:
+        return int(conn.execute(f"SELECT COUNT(*) AS n FROM newsletter_subscribers {where}", params).fetchone()["n"])
+
+
+def _subscriber_filter(search: str) -> tuple:
+    search = (search or "").strip()
+    if not search:
+        return "", ()
+    # Escape LIKE wildcards so the search text is matched literally.
+    literal = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return "WHERE (email ILIKE ? OR source ILIKE ?)", (f"%{literal}%",) * 2
+
+
+def delete_subscriber(subscriber_id: int) -> bool:
+    init_db()
+    with get_conn() as conn:
+        row = conn.execute(
+            "DELETE FROM newsletter_subscribers WHERE id = ? RETURNING id", (int(subscriber_id),)
         ).fetchone()
     return row is not None
 

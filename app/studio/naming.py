@@ -132,6 +132,57 @@ def display_studio_title(ep: Any) -> str:
     return str(getattr(ep, "title", None) or make_studio_episode_name(serial_number=ep_num))
 
 
+_UNTITLED = "Untitled episode"
+_DAY_PREFIX_RE = re.compile(r"^EP_(\d{4})-([A-Za-z]{3})-(\d{2})")
+_LEGACY_DATE_RE = re.compile(r"^(?:EP-\d+-|Episode_)(\d{4})(\d{2})(\d{2})")
+# A queue stamp anywhere in a sentence, but not inside a file or folder name.
+_STAMP_IN_TEXT_RE = re.compile(
+    r"(?<![\w/\\])EP_\d{4}-[A-Za-z]{3}-\d{2}(?: \(\d+\))?( - |(?![\w-]))"
+)
+
+
+def episode_title_only(title: Optional[str]) -> str:
+    """The title as the dashboard shows it, without the queue stamp."""
+    text = pitch_name_only(title)
+    return _UNTITLED if not text or is_pre_pitch_studio_name(text) else text
+
+
+def episode_date(title: Optional[str], created_at: Optional[float] = None) -> str:
+    """'Dec 23, 2026' from the queue stamp, else from the creation time."""
+    text = (title or "").strip()
+    day = None
+    stamp = _DAY_PREFIX_RE.match(text)
+    legacy = _LEGACY_DATE_RE.match(text)
+    try:
+        if stamp:
+            month = _MONTH_ABBR.index(stamp.group(2).title()) + 1
+            day = datetime(int(stamp.group(1)), month, int(stamp.group(3)))
+        elif legacy:
+            day = datetime(*(int(part) for part in legacy.groups()))
+    except ValueError:
+        day = None
+    if day is None and created_at:
+        day = datetime.fromtimestamp(float(created_at))
+    return f"{_MONTH_ABBR[day.month - 1]} {day.day:02d}, {day.year}" if day else ""
+
+
+def strip_stamps(text: Optional[str]) -> str:
+    """Remove queue stamps from a message that mentions episodes."""
+    return _STAMP_IN_TEXT_RE.sub(
+        lambda m: "" if m.group(1) else _UNTITLED, str(text or "")
+    )
+
+
+def keep_stamp(old_title: Optional[str], new_title: str) -> str:
+    """Renaming edits only the title; the stored queue stamp (date and order) stays."""
+    head = (old_title or "").split(" - ", 1)[0].strip()
+    if not _STAMP_RE.match(head) or _STAMP_RE.match(new_title.split(" - ", 1)[0].strip()):
+        return new_title
+    if new_title == _UNTITLED:
+        return str(old_title)
+    return f"{head} - {new_title}"
+
+
 def pitch_name_only(title: Optional[str]) -> str:
     """
     Strip the EP_YYYY-Mon-DD [(N)] - prefix when present.
