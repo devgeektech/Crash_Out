@@ -11,69 +11,69 @@
     {% endif %}
     style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);"
 >
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.85rem; flex-wrap: wrap; gap: 0.75rem;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.55rem;">
         <div>
             <div style="display: flex; align-items: center; gap: 0.55rem;">
                 <span style="display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: #ecfeff; border: 1px solid #a5f3fc; color: #0891b2;">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                 </span>
-                <h2 style="font-size: 1.22rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
+                <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
                     Channel Performance & Social Growth
                 </h2>
             </div>
-            <p class="muted" style="margin: 0.25rem 0 0; font-size: 0.84rem; font-weight: 400;">
+            <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body); font-weight: 400;">
                 Live audience tracking, total views, subscribers/followers, and growth deltas across distributed micro-drama channels.
             </p>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
             {% if metrics_loading %}
-            <span class="dashboard-metrics-status" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 999px;">
+            <span class="dashboard-metrics-status" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control); font-weight: 700; padding: 0.32rem 0.6rem; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 999px;">
                 <span class="dashboard-metrics-spinner" aria-hidden="true"></span>
                 Loading metrics…
             </span>
             {% elif metrics_error %}
-            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; border-radius: 999px;">
+            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control); font-weight: 700; padding: 0.32rem 0.6rem; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; border-radius: 999px;">
                 Metrics unavailable
             </span>
             {% elif social_metrics.any_live %}
-            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px;">
+            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control); font-weight: 700; padding: 0.32rem 0.6rem; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px;">
                 <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #16a34a;"></span>
                 Live Tracking
             </span>
             {% else %}
-            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 999px;">
+            <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control); font-weight: 700; padding: 0.32rem 0.6rem; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; border-radius: 999px;">
                 Connect channels for live stats
             </span>
             {% endif %}
         </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 1.15rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 0.85rem;">
         {% if metrics_loading or metrics_error %}
         {% for card in [
             {"name": "YouTube Shorts", "icon": "▶", "color": "#ef4444", "bg": "#fee2e2", "border": "#fca5a5", "audience": "Subscribers"},
             {"name": "TikTok", "icon": "🎵", "color": "#0284c7", "bg": "#e0f2fe", "border": "#7dd3fc", "audience": "Followers"},
             {"name": "Instagram Reels", "icon": "📸", "color": "#db2777", "bg": "#fce7f3", "border": "#f472b6", "audience": "Followers"}
         ] %}
-        <article class="dashboard-metric-card{% if metrics_loading %} is-loading{% endif %}" aria-busy="{{ 'true' if metrics_loading else 'false' }}" style="background: linear-gradient(170deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.25rem; box-shadow: 0 4px 14px rgba(40, 8, 28, 0.02); display: flex; flex-direction: column; justify-content: space-between; gap: 0.85rem; position: relative; overflow: hidden;">
+        <article class="dashboard-metric-card{% if metrics_loading %} is-loading{% endif %}" aria-busy="{{ 'true' if metrics_loading else 'false' }}" style="background: linear-gradient(170deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.95rem; box-shadow: 0 4px 14px rgba(40, 8, 28, 0.02); display: flex; flex-direction: column; justify-content: space-between; gap: 0.65rem; position: relative; overflow: hidden;">
             <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: {{ card.color }};"></div>
             <div>
                 <div style="display: flex; align-items: center; gap: 0.65rem;">
                     <div style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: {{ card.bg }}; border: 1px solid {{ card.border }}; font-size: 1.05rem;">{{ card.icon }}</div>
                     <div>
-                        <h3 style="font-size: 1rem; font-weight: 700; margin: 0; color: var(--text); line-height: 1.2;">{{ card.name }}</h3>
-                        <span class="muted" style="font-size: 0.75rem; font-weight: 400;">{% if metrics_loading %}Loading metrics…{% else %}Could not load metrics{% endif %}</span>
+                        <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); line-height: 1.2;">{{ card.name }}</h3>
+                        <span class="muted" style="font-size: var(--fs-control); font-weight: 400;">{% if metrics_loading %}Loading metrics…{% else %}Could not load metrics{% endif %}</span>
                     </div>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem; margin-top: 1.15rem; padding: 0.85rem 1rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem; margin-top: 0.85rem; padding: 0.65rem 0.75rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
                     {% for label in ["Total Views", "Total Likes", card.audience] %}
                     <div>
-                        <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.35rem;">{{ label }}</span>
+                        <span class="muted" style="font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.35rem;">{{ label }}</span>
                         {% if metrics_loading %}
                         <span class="dashboard-skeleton" style="width: 3.2rem; height: 1.45rem;"></span>
                         {% else %}
-                        <div style="font-size: 1.65rem; font-weight: 800; color: var(--text); line-height: 1;">—</div>
+                        <div style="font-size: var(--fs-stat); font-weight: 800; color: var(--text); line-height: 1;">—</div>
                         {% endif %}
                     </div>
                     {% endfor %}
@@ -98,7 +98,7 @@
         {% endfor %}
         {% else %}
         {% for ch in social_metrics.channels %}
-        <article style="background: linear-gradient(170deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.25rem; box-shadow: 0 4px 14px rgba(40, 8, 28, 0.02); display: flex; flex-direction: column; justify-content: space-between; gap: 0.85rem; position: relative; overflow: hidden;">
+        <article style="background: linear-gradient(170deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.95rem; box-shadow: 0 4px 14px rgba(40, 8, 28, 0.02); display: flex; flex-direction: column; justify-content: space-between; gap: 0.65rem; position: relative; overflow: hidden;">
             <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: {{ ch.brand_color }};"></div>
 
             <div>
@@ -108,14 +108,14 @@
                             {% if ch.icon_type == 'youtube' %}▶{% elif ch.icon_type == 'tiktok' %}🎵{% else %}📸{% endif %}
                         </div>
                         <div>
-                            <h3 style="font-size: 1rem; font-weight: 700; margin: 0; color: var(--text); line-height: 1.2;">
+                            <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); line-height: 1.2;">
                                 {{ ch.name }}
                             </h3>
-                            <span class="muted" style="font-size: 0.75rem; font-weight: 400;">{{ ch.sub_label }}</span>
+                            <span class="muted" style="font-size: var(--fs-control); font-weight: 400;">{{ ch.sub_label }}</span>
                         </div>
                     </div>
                     {% if ch.get('connected') and ch.get('channel_url') %}
-                    <a href="{{ ch.channel_url }}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="font-size: 0.72rem; padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;" title="Open {{ ch.name }} Channel">
+                    <a href="{{ ch.channel_url }}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="font-size: var(--fs-meta); padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;" title="Open {{ ch.name }} Channel">
                         <span>Channel</span>
                         <span>↗</span>
                     </a>
@@ -123,7 +123,7 @@
                     <a
                         href="{{ ch.connect_url or '/settings?focus=publishing#publishing' }}"
                         class="btn btn-outline btn-sm"
-                        style="font-size: 0.72rem; padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;"
+                        style="font-size: var(--fs-meta); padding: 0.2rem 0.55rem; display: inline-flex; align-items: center; gap: 0.25rem;"
                         title="Connect {{ ch.name }} in Settings"
                         {% if not ch.get('connect_direct') %}
                         data-confirm="{{ ch.name }} is not connected. Open Settings → Publishing to connect?"
@@ -136,22 +136,22 @@
                     {% endif %}
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem; margin-top: 1.15rem; padding: 0.85rem 1rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem; margin-top: 0.85rem; padding: 0.65rem 0.75rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
                     <div{% if ch.get('views_available') is sameas false %} title="TikTok view counts need the video.list permission. Reconnect TikTok after that permission is enabled for the app."{% endif %}>
-                        <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">Total Views</span>
-                        <div style="font-size: 1.65rem; font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
+                        <span class="muted" style="font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">Total Views</span>
+                        <div style="font-size: var(--fs-stat); font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
                             {{ ch.total_views_fmt }}
                         </div>
                     </div>
                     <div>
-                        <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">Total Likes</span>
-                        <div style="font-size: 1.65rem; font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
+                        <span class="muted" style="font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">Total Likes</span>
+                        <div style="font-size: var(--fs-stat); font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
                             {{ ch.get('total_likes_fmt') or '0' }}
                         </div>
                     </div>
                     <div>
-                        <span class="muted" style="font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">{{ ch.follower_label }}</span>
-                        <div style="font-size: 1.65rem; font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
+                        <span class="muted" style="font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.15rem;">{{ ch.follower_label }}</span>
+                        <div style="font-size: var(--fs-stat); font-weight: 800; color: var(--text); line-height: 1; letter-spacing: -0.02em;">
                             {{ ch.total_followers_fmt }}
                         </div>
                     </div>
@@ -161,38 +161,38 @@
             {% set m = ch.metrics['24h'] %}
             <div>
                 <div style="display: flex; flex-direction: column; gap: 0.45rem;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-body);">
                         <span class="muted" style="font-weight: 400;">Views Growth:</span>
                         <div style="display: flex; align-items: center; gap: 0.35rem;">
                             <span style="font-weight: 600; color: var(--text);">{{ m.views_delta_count }}</span>
                             {% if m.views_up %}
-                            <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
                                 ▲ {{ m.views_delta_pct }}
                             </span>
                             {% else %}
-                            <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
                                 ▼ {{ m.views_delta_pct }}
                             </span>
                             {% endif %}
                         </div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-body);">
                         <span class="muted" style="font-weight: 400;">{{ ch.follower_label }} Growth:</span>
                         <div style="display: flex; align-items: center; gap: 0.35rem;">
                             <span style="font-weight: 600; color: var(--text);">{{ m.followers_delta_count }}</span>
                             {% if m.followers_up %}
-                            <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0;">
                                 ▲ {{ m.followers_delta_pct }}
                             </span>
                             {% else %}
-                            <span style="font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;">
                                 ▼ {{ m.followers_delta_pct }}
                             </span>
                             {% endif %}
                         </div>
                     </div>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.78rem; padding-top: 0.65rem; border-top: 1px dashed var(--border); margin-top: 0.65rem;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: var(--fs-control); padding-top: 0.65rem; border-top: 1px dashed var(--border); margin-top: 0.65rem;">
                     <div>Engagement: <strong style="color: var(--text); font-weight: 600;">{{ m.engagement_rate }}</strong></div>
                     <div>{{ m.secondary_metric_label }}: <strong style="color: var(--text); font-weight: 600;">{{ m.secondary_metric_val }}</strong></div>
                 </div>

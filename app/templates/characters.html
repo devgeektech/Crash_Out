@@ -29,7 +29,7 @@
                     </svg>
                 </button>
             </div>
-            <p class="muted" style="font-size: 0.85rem; margin-bottom: 0.85rem;">Select character to edit</p>
+            <p class="muted" style="font-size: var(--fs-body); margin-bottom: 0.65rem;">Select character to edit</p>
 
             <button type="button" class="char-list-add" onclick="openAddCharacterModal()" aria-label="Add new character" style="margin-bottom: 0.85rem;">
                 <div class="char-add-icon-box">
@@ -193,7 +193,7 @@
         <div class="char-modal-head">
             <div>
                 <h2>Add New Character Persona</h2>
-                <p class="muted" style="margin: 0.25rem 0 0; font-size: 0.88rem;">Create a new animated persona to expand future episodes.</p>
+                <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">Create a new animated persona to expand future episodes.</p>
             </div>
             <button type="button" class="char-modal-close" onclick="closeAddCharacterModal()" aria-label="Close modal">&times;</button>
         </div>
@@ -230,7 +230,7 @@
                 <input class="input" name="voice_delivery" placeholder="[Officer Miller, smug bureaucrat]:">
             </label>
 
-            <div class="full" style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+            <div class="full" style="display: flex; gap: 0.55rem; justify-content: flex-end; margin-top: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.75rem;">
                 <button type="button" class="btn btn-ghost" onclick="closeAddCharacterModal()">Cancel</button>
                 <button type="submit" class="btn btn-primary">Confirm & Add Character</button>
             </div>
@@ -242,7 +242,7 @@
 <div id="delete-character-modal" class="char-modal-backdrop" onclick="handleDeleteBackdropClick(event)">
     <div class="char-modal-card" style="max-width: 440px;">
         <div class="char-modal-head" style="border-bottom: none; padding-bottom: 0.5rem;">
-            <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <div style="display: flex; align-items: center; gap: 0.55rem;">
                 <div style="width: 38px; height: 38px; border-radius: 50%; background: rgba(225, 29, 72, 0.15); display: flex; align-items: center; justify-content: center; color: #e11d48; flex-shrink: 0;">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
@@ -251,15 +251,15 @@
                     </svg>
                 </div>
                 <div>
-                    <h2 style="font-size: 1.15rem;">Delete Character</h2>
+                    <h2 style="font-size: var(--fs-section);">Delete Character</h2>
                 </div>
             </div>
             <button type="button" class="char-modal-close" onclick="closeDeleteCharacterModal()">&times;</button>
         </div>
-        <p class="muted" style="margin: 0; font-size: 0.92rem; line-height: 1.5;">
+        <p class="muted" style="margin: 0; font-size: var(--fs-body); line-height: 1.5;">
             Are you sure you want to delete <strong id="delete-char-name-label" style="color: var(--text);"></strong>? This will permanently remove the character profile, portrait, and audio reference.
         </p>
-        <form id="delete-character-form" method="post" action="" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1rem;">
+        <form id="delete-character-form" method="post" action="" style="display: flex; justify-content: flex-end; gap: 0.55rem; margin-top: 0.75rem;">
             <button type="button" class="btn btn-ghost" onclick="closeDeleteCharacterModal()">Cancel</button>
             <button type="submit" class="btn" style="background: #e11d48; color: #fff; border: none; font-weight: 700;">Delete Character</button>
         </form>

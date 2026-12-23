@@ -9,6 +9,7 @@ import os
 import re
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 logger = logging.getLogger("app.ui")
 
@@ -91,7 +92,9 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 def _static_cache_bust() -> str:
     try:
-        return str(int(os.path.getmtime(STATIC_CSS_PATH)))
+        # Newest of the stylesheet and script, so a change to either reaches the browser.
+        js_path = os.path.join(os.path.dirname(__file__), "static", "js", "ui.js")
+        return str(int(max(os.path.getmtime(STATIC_CSS_PATH), os.path.getmtime(js_path))))
     except OSError:
         return "1"
 
@@ -100,62 +103,10 @@ _SHELL_STATS_TTL_SEC = 45.0
 _shell_stats_cache: Dict[str, Any] = {
     "credits": None,
     "credits_at": 0.0,
-    "vidu_balance": None,
-    "vidu_balance_at": 0.0,
-    "vidu_refreshing": False,
+    "vidu_balance": None,  # last good Vidu reading
     "unread": {},  # user_id -> (count, built_at)
     "hitl": {},  # user_id -> (count, built_at)
 }
-
-
-# Failed / unavailable Vidu balance should retry quickly (do not sticky-cache errors for full TTL).
-_VIDU_BALANCE_ERROR_TTL_SEC = 5.0
-
-
-def _refresh_vidu_balance_background() -> None:
-    """Fetch Vidu balance off the request path so nav clicks stay snappy."""
-    if _shell_stats_cache.get("vidu_refreshing"):
-        return
-    _shell_stats_cache["vidu_refreshing"] = True
-
-    def _run() -> None:
-        try:
-            from app.engines.vidu_credits import fetch_vidu_credit_balance
-
-            payload = fetch_vidu_credit_balance(force=True, maybe_alert=True)
-            prev = _shell_stats_cache.get("vidu_balance")
-            now_ts = time.time()
-            # Keep last good available figure if a refresh returns unavailable (transient API blip).
-            if (
-                isinstance(payload, dict)
-                and not payload.get("available")
-                and isinstance(prev, dict)
-                and prev.get("available")
-                and prev.get("remaining") is not None
-            ):
-                keep = dict(prev)
-                keep["checked_at"] = now_ts
-                keep["refresh_error"] = payload.get("error") or "refresh failed"
-                _shell_stats_cache["vidu_balance"] = keep
-                # Short TTL so HTMX / next request retries soon.
-                _shell_stats_cache["vidu_balance_at"] = now_ts - max(
-                    0.0, _SHELL_STATS_TTL_SEC - _VIDU_BALANCE_ERROR_TTL_SEC
-                )
-            else:
-                _shell_stats_cache["vidu_balance"] = payload
-                _shell_stats_cache["vidu_balance_at"] = now_ts
-        except Exception:
-            # Leave loading/previous cache; next poll will retry.
-            pass
-        finally:
-            _shell_stats_cache["vidu_refreshing"] = False
-
-    try:
-        import threading
-
-        threading.Thread(target=_run, daemon=True, name="vidu-balance-refresh").start()
-    except Exception:
-        _shell_stats_cache["vidu_refreshing"] = False
 
 
 def _get_total_credits_used() -> float:
@@ -180,49 +131,20 @@ def _get_total_credits_used() -> float:
 
 
 def _get_vidu_credit_balance() -> Dict[str, Any]:
-    """Cached Vidu balance with stale-while-revalidate (never blocks nav on live API)."""
-    now = time.time()
-    cached = _shell_stats_cache.get("vidu_balance")
-    age = now - float(_shell_stats_cache.get("vidu_balance_at") or 0)
-    cached_mode = str((cached or {}).get("mode") or "")
-    cached_is_loading = cached_mode == "loading" or str((cached or {}).get("error") or "") == "loading"
-    cached_has_balance = bool(
-        cached
-        and cached.get("available")
-        and cached.get("remaining") is not None
-        and not cached_is_loading
-    )
+    """Vidu balance already read. Never calls the Vidu API."""
+    from app.engines.vidu_credits import peek_vidu_credit_balance
 
-    # Good balance within TTL.
-    if cached_has_balance and age < _SHELL_STATS_TTL_SEC:
-        return dict(cached)
-
-    # Expired good balance: serve stale and refresh off-request.
-    if cached_has_balance:
-        _refresh_vidu_balance_background()
-        return dict(cached)
-
-    # Unavailable / error payload — short sticky window, then keep refreshing via HTMX poll.
-    if cached is not None and not cached_is_loading and not cached_has_balance:
-        if age < _VIDU_BALANCE_ERROR_TTL_SEC:
-            _refresh_vidu_balance_background()
-            return dict(cached)
-        # Past short TTL: fall through to peek / loading / refresh.
-
-    # No shell cache yet — peek Vidu module cache only (no network).
-    try:
-        from app.engines.vidu_credits import peek_vidu_credit_balance
-
-        peeked = peek_vidu_credit_balance()
-        if peeked is not None and peeked.get("available") and peeked.get("remaining") is not None:
-            _shell_stats_cache["vidu_balance"] = peeked
-            _shell_stats_cache["vidu_balance_at"] = now
-            return dict(peeked)
-    except Exception:
-        pass
-
-    # Loading placeholder is NOT TTL-sticky — HTMX will re-poll the panel once balance lands.
-    placeholder = {
+    latest = peek_vidu_credit_balance()
+    if latest and latest.get("available") and latest.get("remaining") is not None:
+        _shell_stats_cache["vidu_balance"] = latest
+        return dict(latest)
+    # A failed read keeps showing the last good figure.
+    last_good = _shell_stats_cache.get("vidu_balance")
+    if last_good:
+        return dict(last_good)
+    if latest:
+        return latest
+    return {
         "ok": False,
         "available": False,
         "remaining": None,
@@ -231,15 +153,17 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
         "error": "loading",
         "mode": "loading",
     }
-    if cached is None or cached_is_loading:
-        _shell_stats_cache["vidu_balance"] = placeholder
-        _shell_stats_cache["vidu_balance_at"] = 0.0
-    elif cached is not None and not cached_has_balance:
-        # Keep last error visible briefly while a new refresh runs.
-        _shell_stats_cache["vidu_balance_at"] = 0.0
-    _refresh_vidu_balance_background()
-    out = _shell_stats_cache.get("vidu_balance") or placeholder
-    return dict(out)
+
+
+def _load_vidu_credit_balance() -> Dict[str, Any]:
+    """Read the balance from Vidu once, with no retry."""
+    try:
+        from app.engines.vidu_credits import fetch_vidu_credit_balance
+
+        fetch_vidu_credit_balance(force=True, maybe_alert=True)
+    except Exception:
+        logger.exception("Vidu credit balance load failed")
+    return _get_vidu_credit_balance()
 
 
 def _get_pending_hitl_count(user_id: Optional[int] = None) -> int:
@@ -688,8 +612,8 @@ def _sync_ready_episode_playback_state(ep: Episode, scene_cards: list[Dict[str, 
             pass
 
 STAGE_LABELS = {
-    0: "Trend Research & Approve Pitch",
-    1: "Trend Research & Approve Pitch",
+    0: "Approved Pitches",
+    1: "Approved Pitches",
     2: "Scriptwriter",
     3: "Animation & Rendering",
     4: "Publishing & Merchandising",
@@ -1516,35 +1440,27 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
 
 
 def _agent0_tab_from_request(request: Request, stage: int) -> str:
-    """Agent 0 inner tabs: research | approve | history."""
+    """Agent 0 inner view: research | approve | history (Approved Pitches)."""
     if int(stage) == 1:
         return "approve"
-    research = (request.query_params.get("research") or "").strip().lower()
-    if research in {"history", "trend-history", "28"}:
-        return "history"
-    if research in {"today", "research", "trend-research"}:
-        return "research"
-    raw = (request.query_params.get("a0") or request.query_params.get("tab") or "").strip().lower()
-    if raw in {"approve", "pitch", "approve-pitch"}:
-        return "approve"
-    if raw in {"history", "trend-history"}:
-        return "history"
-    # Hard refresh / episode deep-links: keep Work history if that was the last view.
-    from app.trends.research_ui import get_research_view
+    return "history" if _research_view_from_request(request) == "history" else "research"
 
-    if get_research_view(request.session, "today") == "history":
-        return "history"
-    return "research"
+
+def _page_path(request: Request) -> str:
+    """Path of the page the user is on (for HTMX calls, not the called URL)."""
+    current = request.headers.get("hx-current-url") if request.headers.get("hx-request") else None
+    return urlsplit(current).path if current else request.url.path
 
 
 def _research_view_from_request(request: Request) -> str:
-    from app.trends.research_ui import get_research_view, remember_research_prefs
-
-    qp = request.query_params.get("research")
-    if qp is not None:
-        remember_research_prefs(request.session, view=qp)
-        return "history" if str(qp).lower() in {"history", "trend-history", "28"} else "today"
-    return get_research_view(request.session, "today")
+    """"today" on the Trend Research page, "history" (Approved Pitches) in the studio."""
+    forced = getattr(request.state, "research_view", None)
+    if forced:
+        return forced
+    qp = (request.query_params.get("research") or "").strip().lower()
+    if qp:
+        return "history" if qp in {"history", "trend-history", "28"} else "today"
+    return "today" if _page_path(request) == "/trend-research" else "history"
 
 
 def _episode_pitch_approved(ep: Optional[Episode]) -> bool:
@@ -1775,6 +1691,7 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
         get_selected_signal_ids,
         mark_research_focus_reset,
         remember_research_prefs,
+        set_selected_signal_ids,
     )
 
     qp_filter = request.query_params.get("filter")
@@ -1801,14 +1718,18 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
         # Persist user picks across refresh; never auto-select — only ids the user toggled.
         selected = get_selected_signal_ids(request.session, user_id=user_id)
         active = get_active_signal_id(request.session)
-    # Selection UI only on All signals; keep stored picks so refresh/All tab restore them.
-    display_selected = selected if str(filter_bucket or "all").lower() == "all" else []
+    # Selection UI only on All signals and Manual / Suggestions; keep stored picks
+    # so refresh/All tab restore them.
+    pickable = str(filter_bucket or "all").lower() in {"all", "manual"}
+    display_selected = selected if pickable else []
+    pitched_ids = _signal_ids_with_pitch(user_id)
     ctx = build_research_context(
         selected_ids=display_selected,
         active_id=active,
         filter_bucket=filter_bucket,
         query=get_research_query(request.session, qp_q or ""),
         user_id=user_id,
+        pitched_ids=pitched_ids,
     )
     if reset_signal:
         top = (ctx.get("signals") or [None])[0] or ctx.get("active_signal") or {}
@@ -1818,14 +1739,28 @@ def _research_context_for_request(request: Request) -> Dict[str, Any]:
                 request.session, user_id=user_id, top_signal_id=top_id
             )
             # Rebuild once so list selection flags + Create Pitch match the new #1.
-            display_selected = [top_id] if str(filter_bucket or "all").lower() == "all" else []
+            display_selected = [top_id] if pickable else []
             ctx = build_research_context(
                 selected_ids=display_selected,
                 active_id=top_id,
                 filter_bucket=filter_bucket,
                 query=get_research_query(request.session, qp_q or ""),
                 user_id=user_id,
+                pitched_ids=pitched_ids,
             )
+    # A pick that has left the board (e.g. a cleared pasted topic) must not drive the buttons.
+    on_board = {str(c.get("id")) for c in ctx.get("all_signals") or []}
+    if display_selected and display_selected[0] not in on_board:
+        display_selected = []
+        set_selected_signal_ids(request.session, [], user_id=user_id)
+        ctx["selected_signal_id"] = ""
+    if str(filter_bucket or "").lower() == "manual":
+        # The detail card shows one of this tab's topics; act on that same one.
+        shown_id = str((ctx.get("active_signal") or {}).get("id") or "")
+        display_selected = [shown_id] if shown_id else []
+        if shown_id:
+            set_selected_signal_ids(request.session, display_selected, user_id=user_id)
+        ctx["selected_signal_id"] = shown_id
     mode = _pitch_btn_mode_for_selection(display_selected, user_id=user_id)
     ctx["pitch_btn_mode"] = mode
     ctx["has_pitch_for_selection"] = mode == "view"
@@ -2238,11 +2173,10 @@ def _studio_push_url(
         url += "&focus=vidu"
     if int(stage) == 0:
         view = str(research or "").strip().lower()
-        if view in {"history", "trend-history", "28"}:
-            url += "&research=history"
-        else:
-            url += "&research=today"
-        if ep_id:
+        if view not in {"history", "trend-history", "28"}:
+            return f"/trend-research?episode={ep_id}" if ep_id else "/trend-research"
+        # An unapproved episode in the URL would reopen on Trend Research.
+        if ep_id and _episode_pitch_approved(state_manager.episodes.get(ep_id)):
             url += f"&episode={ep_id}"
     return url
 
@@ -2331,22 +2265,27 @@ def ui_credits_page(request: Request, days: int = 30):
 
 
 @router.get("/ui/shell/credits-panel", response_class=HTMLResponse)
-def ui_shell_credits_panel(request: Request):
-    """HTMX partial: refresh sidebar Available Credits after Vidu balance loads."""
+def ui_shell_credits_panel(request: Request, page: str = ""):
+    """HTMX partial: read the Vidu balance once for the sidebar Available Credits."""
     user = get_current_user(request)
     if not user:
         return HTMLResponse("", status_code=401)
-    return templates.TemplateResponse(
+    balance = _load_vidu_credit_balance()
+    response = templates.TemplateResponse(
         request,
         "partials/sidebar_credits_panel.html",
         {
             "request": request,
             "user": user,
-            "page": "",
+            "page": "credits" if page == "credits" else "",
             "total_credits_used": _get_total_credits_used(),
-            "vidu_credit_balance": _get_vidu_credit_balance(),
+            "vidu_credit_balance": balance,
+            "credits_loaded": True,
         },
     )
+    # The Credits page Vidu card listens for this and fills in from the cache.
+    response.headers["HX-Trigger"] = "viduBalanceLoaded"
+    return response
 
 
 @router.get("/ui/credits/openai-panel", response_class=HTMLResponse)
@@ -2440,6 +2379,8 @@ async def ui_tasks_schedule_page(
     agent_id: str = "all",
     page: int = 1,
     page_size: int = 6,
+    today_page: int = 1,
+    tomorrow_page: int = 1,
 ):
     """Dedicated page for Per-Agent Task Transparency & Schedule (Agent M + Agents 0–5)."""
     user = get_current_user(request)
@@ -2452,6 +2393,8 @@ async def ui_tasks_schedule_page(
         agent_id=agent_id,
         page=page,
         page_size=page_size,
+        today_page=today_page,
+        tomorrow_page=tomorrow_page,
     )
 
     return templates.TemplateResponse(
@@ -2466,13 +2409,189 @@ async def ui_tasks_schedule_page(
     )
 
 
+def _signal_ids_with_pitch(user_id: Optional[int] = None) -> set:
+    """Topic ids that still have a pitch on an episode (any user's, or this user's)."""
+    return {
+        sid
+        for ep in state_manager.list_episodes_sorted(user_id=user_id)
+        if user_id is None or ep.user_id is None or ep.user_id == user_id
+        for sid in _signal_ids_for_episode(ep)
+    }
+
+
+def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str, Any]:
+    """Template values shared by the Suggestions page and its HTMX list."""
+    from app.infra.suggestions import (
+        STATUSES,
+        list_reviewed_pitches,
+        list_suggestions,
+        reset_to_new,
+    )
+
+    # A pitch deleted before approval puts its suggestion back to New.
+    pitched = _signal_ids_with_pitch()
+    for row in list_reviewed_pitches():
+        if row["pitch_signal_id"] not in pitched:
+            reset_to_new(row["id"])
+
+    suggestions = list_suggestions(page=page, category=category, search=q, status=status)
+    for item in suggestions["items"]:
+        item["has_pitch"] = item["pitch_signal_id"] in pitched
+
+    return {
+        "suggestions": suggestions,
+        "search": q.strip(),
+        "selected_category": category.strip(),
+        "selected_status": status if status in STATUSES else "",
+        "statuses": STATUSES,
+    }
+
+
+def _suggestions_list_response(request: Request, view: Dict[str, Any], toast: str, kind: str):
+    return templates.TemplateResponse(
+        request,
+        "partials/suggestions_list.html",
+        {"request": request, **view, "oob_toast": True, "toast": toast, "toast_kind": kind},
+    )
+
+
+@router.get("/suggestions", response_class=HTMLResponse)
+def ui_suggestions_page(
+    request: Request, q: str = "", category: str = "", status: str = "", page: int = 1
+):
+    """Submissions from the public website's suggestion form."""
+    if not get_current_user(request):
+        return RedirectResponse(url="/login?next=/suggestions", status_code=303)
+
+    return templates.TemplateResponse(
+        request,
+        "suggestions.html",
+        _shell_context(request, "suggestions", **_suggestions_view(q, category, status, page)),
+    )
+
+
+@router.post("/suggestions/{suggestion_id}/create-pitch", response_class=HTMLResponse)
+def ui_suggestion_create_pitch(
+    request: Request,
+    suggestion_id: int,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    page: int = 1,
+):
+    """HTMX: create a pitch from a suggestion (same path as a Trend Research manual topic)."""
+    from app.infra.suggestions import get_suggestion, mark_suggestion_pitched
+
+    user = get_current_user(request)
+    if not user:
+        return HTMLResponse("", status_code=401)
+
+    def _done(toast: str, kind: str):
+        return _suggestions_list_response(
+            request, _suggestions_view(q, category, status, page), toast, kind
+        )
+
+    row = get_suggestion(suggestion_id)
+    if not row or row["status"] != "New":
+        return _done("A pitch can only be created for a new suggestion", "info")
+    story = " ".join(row["message"].split())
+    if len(story) < 12:
+        return _done("This story is too short to create a pitch from", "error")
+
+    try:
+        # Only the story and category are sent on; never the visitor's name or email.
+        signal_id, _ep = _create_pitch_from_brief(
+            request,
+            f"Website visitor story ({row['category']}): {story}",
+            title=story.split(". ")[0],
+            user_id=user.id,
+            log_note=f"Created pitch from website suggestion {suggestion_id}, topic",
+            keep_existing_draft=True,
+            origin="suggestion",
+        )
+    except Exception as exc:
+        logger.exception("[suggestion-pitch] failed · %s", exc)
+        return _done(str(exc) or "Could not create a pitch from this suggestion", "error")
+
+    mark_suggestion_pitched(suggestion_id, signal_id)
+    return _done("Pitch created. Open it with the eye icon to approve.", "ok")
+
+
+@router.get("/suggestions/{suggestion_id}/pitch", response_class=HTMLResponse)
+def ui_suggestion_view_pitch(request: Request, suggestion_id: int):
+    """The suggestion's pitch popup, shown on the Suggestions page itself."""
+    from app.infra.suggestions import get_suggestion
+
+    user = get_current_user(request)
+    if not user:
+        return HTMLResponse("", status_code=401)
+
+    row = get_suggestion(suggestion_id)
+    signal_id = str((row or {}).get("pitch_signal_id") or "")
+    ep = _episode_for_pitch_signal(signal_id, user_id=user.id) if signal_id else None
+    pitch = _pitch_from_episode(ep)
+    if not pitch:
+        raise HTTPException(status_code=404, detail="No pitch for this suggestion")
+    return _pitch_modal_response(
+        request, pitch=pitch, signal_id=signal_id, ep=ep, user_id=user.id
+    )
+
+
+@router.post("/suggestions/{suggestion_id}/reject", response_class=HTMLResponse)
+def ui_reject_suggestion(
+    request: Request,
+    suggestion_id: int,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    page: int = 1,
+):
+    """HTMX: mark one suggestion Rejected and return the refreshed list."""
+    from app.infra.suggestions import reject_suggestion
+
+    if not get_current_user(request):
+        return HTMLResponse("", status_code=401)
+
+    rejected = reject_suggestion(suggestion_id)
+    return _suggestions_list_response(
+        request,
+        _suggestions_view(q, category, status, page),
+        "Suggestion rejected" if rejected else "This suggestion can no longer be rejected",
+        "ok" if rejected else "info",
+    )
+
+
+@router.post("/suggestions/{suggestion_id}/delete", response_class=HTMLResponse)
+def ui_delete_suggestion(
+    request: Request,
+    suggestion_id: int,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    page: int = 1,
+):
+    """HTMX: delete one suggestion and return the refreshed list with a toast."""
+    from app.infra.suggestions import delete_suggestion
+
+    if not get_current_user(request):
+        return HTMLResponse("", status_code=401)
+
+    deleted = delete_suggestion(suggestion_id)
+    return _suggestions_list_response(
+        request,
+        _suggestions_view(q, category, status, page),
+        "Suggestion deleted" if deleted else "That suggestion was already deleted",
+        "ok" if deleted else "info",
+    )
+
+
 @router.get("/notifications", response_class=HTMLResponse)
 async def ui_notifications_page(
     request: Request,
     category: str = "all",
     unread: int = 0,
     page: int = 1,
-    page_size: int = 12,
+    page_size: int = 6,
 ):
     """
     Dedicated notifications & mobile push alerts page displaying HITL approval gates,
@@ -2493,6 +2612,8 @@ async def ui_notifications_page(
         page=page,
         page_size=page_size,
     )
+    # The bell must agree with the list, so don't use the cached count here.
+    _shell_stats_cache["unread"].clear()
 
     return templates.TemplateResponse(
         request,
@@ -2517,12 +2638,7 @@ async def ui_notification_mark_read(
     user_id = user.id if user else None
     from app.infra.notifications import mark_notification_read
     mark_notification_read(notification_id, user_id=user_id)
-
-    if request.headers.get("HX-Request"):
-        return HTMLResponse(
-            '<span class="status-chip status-ok" style="font-size: 0.72rem; padding: 2px 7px;">Read</span>'
-        )
-    return RedirectResponse(url="/notifications", status_code=303)
+    return _back_to_notifications(request)
 
 
 @router.post("/notifications/read-all")
@@ -2534,7 +2650,14 @@ async def ui_notifications_mark_all_read(
     user_id = user.id if user else None
     from app.infra.notifications import mark_all_notifications_read
     mark_all_notifications_read(user_id=user_id)
-    return RedirectResponse(url="/notifications", status_code=303)
+    return _back_to_notifications(request)
+
+
+def _back_to_notifications(request: Request) -> RedirectResponse:
+    """Same tab and page of the list again, with a fresh unread count."""
+    _shell_stats_cache["unread"].clear()
+    query = request.url.query
+    return RedirectResponse(url="/notifications" + (f"?{query}" if query else ""), status_code=303)
 
 
 
@@ -2543,6 +2666,7 @@ async def ui_agent_m_telemetry_partial(
     request: Request,
     hitl_page: Optional[int] = None,
     incidents_page: Optional[int] = None,
+    fresh: int = 0,
 ):
     """Live partial refresh endpoint for Agent M telemetry, HITL gates, and incident board."""
     user = get_current_user(request)
@@ -2553,7 +2677,7 @@ async def ui_agent_m_telemetry_partial(
         hitl_page=hitl_page,
         incidents_page=incidents_page,
     )
-    telemetry = await orchestrator.get_temporal_telemetry()
+    telemetry = await orchestrator.get_temporal_telemetry(force=bool(fresh))
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
@@ -2568,6 +2692,8 @@ async def ui_agent_m_telemetry_partial(
             "request": request,
             "user": user,
             "overview": overview,
+            # Also refresh the header figures and tab counts above the sections.
+            "oob": True,
         },
     )
 
@@ -2644,6 +2770,8 @@ async def ui_agent_m_tasks_partial(
     agent_id: str = "all",
     page: int = 1,
     page_size: int = 6,
+    today_page: int = 1,
+    tomorrow_page: int = 1,
 ):
     """Paginated partial for Per-Agent Task Transparency & Schedule."""
     user = get_current_user(request)
@@ -2653,6 +2781,8 @@ async def ui_agent_m_tasks_partial(
         agent_id=agent_id,
         page=page,
         page_size=page_size,
+        today_page=today_page,
+        tomorrow_page=tomorrow_page,
     )
 
     return templates.TemplateResponse(
@@ -2823,31 +2953,6 @@ async def ui_agent_m_approve_gateway(
     return resp
 
 
-@router.post("/agent-m/trigger-agent0")
-async def ui_agent_m_trigger_agent0(request: Request):
-    """Trigger Agent 0 daily trend ingestion on demand (background — never blocks nav)."""
-    import threading
-
-    user = get_current_user(request)
-    actor = user.email if user else "Admin"
-
-    def _run() -> None:
-        try:
-            from app.agents.agent_0_trend_ingest import trend_ingest_agent
-            from app.db import log_system_incident
-            trend_ingest_agent.fetch_daily_pitches(force_refresh=True)
-            log_system_incident(
-                "AGENT_0_MANUAL_TRIGGER",
-                actor=actor,
-                details={"action": "Manual trend ingestion run"},
-            )
-        except Exception as exc:
-            logger.warning("Manual Agent 0 trigger notice: %s", exc)
-
-    threading.Thread(target=_run, name="agent0-manual-ingest", daemon=True).start()
-    return RedirectResponse(url="/agent-m", status_code=303)
-
-
 @router.post("/agent-m/test-incident", response_class=HTMLResponse)
 async def ui_agent_m_test_incident(
     request: Request,
@@ -2907,6 +3012,18 @@ async def ui_agent_m_test_incident(
     return resp
 
 
+@router.get("/trend-research", response_class=HTMLResponse)
+def ui_trend_research(request: Request, episode: Optional[str] = None):
+    """Today's research board (Agent 0), with its own sidebar entry."""
+    request.state.research_view = "today"
+    if not (episode and state_manager.set_active(episode)) and not state_manager.get_active_episode():
+        _select_top_queue_item()
+    ep = state_manager.get_active_episode()
+    if ep:
+        _remember_studio_ui(ep, 0)
+    return render(request, "studio.html", viewing_stage=0, page="research")
+
+
 @router.get("/studio", response_class=HTMLResponse)
 def ui_studio(
     request: Request,
@@ -2917,11 +3034,18 @@ def ui_studio(
 ):
     """HITL production studio.
 
-    Bare ``/studio`` (nav / other pages) always opens Queue with the top video
-    selected. Pass ``stage=`` to keep a pipeline tab on hard refresh.
-    ``episode`` / ``catalog`` selects that queue item (still Queue unless
-    ``stage`` is also provided).
+    Bare ``/studio`` (nav / other pages) opens Approved Pitches. Pass ``stage=``
+    to keep a pipeline tab on hard refresh. ``episode`` / ``catalog`` selects
+    that item. Research links and pitches still awaiting approval go to
+    ``/trend-research``.
     """
+    linked = state_manager.episodes.get(episode) if episode else None
+    old_research_link = (request.query_params.get("research") or "").lower() == "today"
+    if old_research_link or (stage in (None, 0) and linked and not _episode_pitch_approved(linked)):
+        keep = {k: v for k, v in request.query_params.items() if k in {"episode", "filter", "reset_signal"}}
+        query = f"?{urlencode(keep)}" if keep else ""
+        return RedirectResponse(url=f"/trend-research{query}", status_code=303)
+    request.state.research_view = "history"
     queue_select = False
     if episode:
         if not state_manager.set_active(episode):
@@ -2952,11 +3076,8 @@ def ui_studio(
 
     # Waiting Pitch Approving used to open the pitch-card page. Send that status to Trend Research.
     if stage == 1 and ep and _format_queue_status(ep) == "Waiting Pitch Approving":
-        from app.trends.research_ui import remember_research_prefs
-
-        remember_research_prefs(request.session, view="today")
         return RedirectResponse(
-            url=f"/studio?stage=0&research=today&episode={ep.id}",
+            url=f"/trend-research?episode={ep.id}",
             status_code=303,
         )
 
@@ -3159,7 +3280,9 @@ def _render_research_panel(request: Request, *, toast: Optional[str] = None, toa
             "character_count": 0,
             "mainstream_count": 0,
             "social_count": 0,
+            "pasted_count": 0,
             "deferred": True,
+            "poll": True,
             "day_label": "Loading…",
             "board_policy_label": "Preparing today's viral topics",
         }
@@ -3214,7 +3337,7 @@ def ui_agent0_open_signal(request: Request, signal_id: str):
     set_active_signal(request.session, signal_id)
     user_id = current_user_id(request)
     filter_bucket = str(get_research_filter(request.session, "all") or "all").lower()
-    if filter_bucket == "all":
+    if filter_bucket in {"all", "manual"}:
         set_selected_signal_ids(request.session, [signal_id], user_id=user_id)
     return _render_research_panel(request)
 
@@ -3236,7 +3359,7 @@ def ui_agent0_toggle_signal(request: Request, signal_id: str):
     user_id = current_user_id(request)
     filter_bucket = str(get_research_filter(request.session, "all") or "all").lower()
     before = set(get_selected_signal_ids(request.session, user_id=user_id))
-    if filter_bucket != "all":
+    if filter_bucket not in {"all", "manual"}:
         after = list(before)
         toast = "Switch to All signals to select a topic"
         kind = "error"
@@ -3350,6 +3473,19 @@ def ui_agent0_create_pitches(request: Request):
     return response
 
 
+def _is_pasted_signal(signal_id: str) -> bool:
+    """True for a topic made from a Manual topic brief or a website suggestion."""
+    from app.infra.suggestions import is_suggestion_signal
+    from app.trends.research_ui import group_items_by_presence
+    from app.trends.store import load_manual_briefs
+
+    sid = str(signal_id or "").strip()
+    if not sid:
+        return False
+    topics = group_items_by_presence(load_manual_briefs())
+    return any(str(t.get("id")) == sid for t in topics) or is_suggestion_signal(sid)
+
+
 def _attach_created_pitch(
     request: Request,
     *,
@@ -3358,6 +3494,7 @@ def _attach_created_pitch(
     user_id: Optional[int],
     run: Dict[str, Any],
     log_note: str,
+    keep_existing_draft: bool = False,
 ):
     """Store a newly generated pitch on a draft episode, same path for trend and manual topics."""
     from app.studio.naming import make_studio_episode_name
@@ -3393,6 +3530,13 @@ def _attach_created_pitch(
         and int(ep.current_gateway or 1) <= 1
         and not ep.script
     )
+    if reuse_shell and ep.selected_concept and not is_empty_concept(ep.selected_concept):
+        # Never overwrite a pending pitch made from a Manual topic or website
+        # suggestion, and never let a suggestion pitch overwrite another one.
+        if keep_existing_draft or _is_pasted_signal(
+            str(ep.selected_concept.get("source_signal_id") or "")
+        ):
+            reuse_shell = False
     if reuse_shell:
         ep.available_concepts = [concept]
         ep.selected_concept = concept
@@ -3431,15 +3575,19 @@ def _attach_created_pitch(
     return ep, concept
 
 
-@router.post("/ui/agent0/manual-pitch", response_class=HTMLResponse)
-def ui_agent0_manual_pitch(
+def _create_pitch_from_brief(
     request: Request,
-    brief: str = Form(""),
-    title: str = Form(""),
+    text: str,
+    *,
+    title: str = "",
+    user_id: Optional[int],
+    log_note: str,
+    keep_existing_draft: bool = False,
+    origin: str = "manual",
 ):
-    """Create a pitch from a summary or brief pasted on Trend Research."""
-    from app.auth.middleware import current_user_id
+    """Turn a pasted brief into a pitch on a draft episode. Returns (signal_id, episode)."""
     from app.trends.research_ui import (
+        _research_feed_items,
         clear_raw_feed_cache,
         create_pitches_from_signal_ids,
         group_items_by_presence,
@@ -3448,7 +3596,47 @@ def ui_agent0_manual_pitch(
         signal_id_for,
     )
     from app.trends.store import load_raw_items, save_manual_brief
-    from app.trends.research_ui import _research_feed_items
+
+    item = save_manual_brief(text, title=title, user_id=user_id, origin=origin)
+    clear_raw_feed_cache()
+    member_id = signal_id_for(item)
+    bundle = load_raw_items()
+    topics = group_items_by_presence(_research_feed_items(bundle.get("items") or []))
+    signal_id = ""
+    for topic in topics:
+        if any(signal_id_for(member) == member_id for member in topic.get("members") or []):
+            signal_id = str(topic.get("id") or "")
+            break
+    if not signal_id:
+        raise ValueError("Could not add the brief to today's research topics.")
+    set_selected_signal_ids(request.session, [signal_id], user_id=user_id)
+    set_active_signal(request.session, signal_id)
+    result = create_pitches_from_signal_ids([signal_id])
+
+    concepts = result.get("concepts") or []
+    if not concepts:
+        raise ValueError("Pitch generation returned no card for this brief.")
+
+    ep, _concept = _attach_created_pitch(
+        request,
+        concept=dict(concepts[0]),
+        signal_id=signal_id,
+        user_id=user_id,
+        run=result.get("run") or {},
+        log_note=f"{log_note} {signal_id}.",
+        keep_existing_draft=keep_existing_draft,
+    )
+    return signal_id, ep
+
+
+@router.post("/ui/agent0/manual-pitch", response_class=HTMLResponse)
+def ui_agent0_manual_pitch(
+    request: Request,
+    brief: str = Form(""),
+    title: str = Form(""),
+):
+    """Create a pitch from a summary or brief pasted on Trend Research."""
+    from app.auth.middleware import current_user_id
 
     user_id = current_user_id(request)
     text = (brief or "").strip()
@@ -3466,37 +3654,17 @@ def ui_agent0_manual_pitch(
         return _error("The brief is too long. Keep it under 8,000 characters.")
 
     try:
-        item = save_manual_brief(text, title=title, user_id=user_id)
-        clear_raw_feed_cache()
-        member_id = signal_id_for(item)
-        bundle = load_raw_items()
-        topics = group_items_by_presence(_research_feed_items(bundle.get("items") or []))
-        signal_id = ""
-        for topic in topics:
-            if any(signal_id_for(member) == member_id for member in topic.get("members") or []):
-                signal_id = str(topic.get("id") or "")
-                break
-        if not signal_id:
-            return _error("Could not add the brief to today's research topics.")
-        set_selected_signal_ids(request.session, [signal_id], user_id=user_id)
-        set_active_signal(request.session, signal_id)
-        result = create_pitches_from_signal_ids([signal_id])
+        signal_id, ep = _create_pitch_from_brief(
+            request,
+            text,
+            title=title,
+            user_id=user_id,
+            log_note="Created pitch from manual topic brief",
+        )
     except Exception as exc:
         logger.exception("[manual-pitch] failed · %s", exc)
         return _error(str(exc) or "Could not create a pitch from this brief.")
 
-    concepts = result.get("concepts") or []
-    if not concepts:
-        return _error("Pitch generation returned no card for this brief.")
-
-    ep, _concept = _attach_created_pitch(
-        request,
-        concept=dict(concepts[0]),
-        signal_id=signal_id,
-        user_id=user_id,
-        run=result.get("run") or {},
-        log_note=f"Created pitch from manual topic brief {signal_id}.",
-    )
     response = HTMLResponse(content="")
     response.headers["HX-Trigger"] = json.dumps(
         {
@@ -3557,6 +3725,26 @@ def _pitch_modal_nav(
     return nav
 
 
+def _on_suggestions_page(request: Request) -> bool:
+    """True when the request was made from the Suggestions page."""
+    current = request.headers.get("hx-current-url") or request.headers.get("referer") or ""
+    return urlsplit(current).path == "/suggestions"
+
+
+def _suggestions_after_action(request: Request, toast: str, kind: str):
+    """Refreshed list for an action taken in the popup, keeping the page's filters."""
+    query = parse_qs(urlsplit(request.headers.get("hx-current-url") or "").query)
+    first = {key: values[0] for key, values in query.items()}
+    page = first.get("page", "")
+    view = _suggestions_view(
+        first.get("q", ""),
+        first.get("category", ""),
+        first.get("status", ""),
+        int(page) if page.isdigit() else 1,
+    )
+    return _suggestions_list_response(request, view, toast, kind)
+
+
 def _pitch_modal_response(
     request: Request,
     *,
@@ -3581,6 +3769,11 @@ def _pitch_modal_response(
             "is_approved": is_approved,
             "ep": ep,
             "pitch_nav": nav,
+            # Off the studio there is no workspace to swap, so buttons differ.
+            "on_suggestions": _on_suggestions_page(request),
+            "studio_url": (
+                f"/studio?stage={_stage_for_selected_episode(ep)}&episode={ep.id}" if ep else ""
+            ),
         },
     )
 
@@ -3886,7 +4079,7 @@ def ui_agent0_regenerate_pitch(
     )
     approved_siblings = _approved_episodes_for_pitch_signal(sid, user_id=user_id)
     toast = (
-        "New pitch ready — previous episode kept in Work History"
+        "New pitch ready — previous episode kept in Approved Pitches"
         if hitl_mode == "fresh"
         and not _episode_pitch_approved(ep)
         and bool(approved_siblings)
@@ -3940,7 +4133,10 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         state_manager.set_active(ep.id)
     if not pitch and ep and (ep.available_concepts or []):
         pitch = dict((ep.available_concepts or [None])[0] or {})
+    on_suggestions = _on_suggestions_page(request)
     if not pitch or is_empty_concept(pitch):
+        if on_suggestions:
+            return _suggestions_after_action(request, "No pitch to approve for this suggestion.", "error")
         return _render_agent0_workspace(request, stage=0, error="No pitch to approve for this selection.")
 
     ep.available_concepts = [pitch]
@@ -3974,10 +4170,12 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         )
     except Exception as exc:
         logger.exception("Approve pitch → script job start failed: %s", exc)
+        if on_suggestions:
+            return _suggestions_after_action(request, str(exc), "error")
         return _render_agent0_workspace(request, stage=0, error=str(exc))
 
-    # Work History lists this episode; script continues in background.
-    remember_research_prefs(request.session, view="history")
+    # Approved Pitches lists this episode; script continues in background.
+    request.state.research_view = "history"
     _remember_studio_ui(ep, 0, persist=False)
     state_manager.save()
     if job.get("queued"):
@@ -3987,12 +4185,15 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         )
     else:
         msg = job.get("message") or f"Agent 1 writing script for {episode_name or ep.title}"
-    response = _render_agent0_workspace(
-        request,
-        stage=0,
-        toast=msg,
-        toast_kind="info",
-    )
+    if on_suggestions:
+        response = _suggestions_after_action(request, "Pitch approved. Agent 1 is writing the script.", "ok")
+    else:
+        response = _render_agent0_workspace(
+            request,
+            stage=0,
+            toast=msg,
+            toast_kind="info",
+        )
     response.headers["HX-Trigger"] = json.dumps(
         {
             "scriptGenerationStarted": {
@@ -4252,12 +4453,9 @@ def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)
 @router.post("/ui/catalog/{item_id}/select", response_class=HTMLResponse)
 def ui_select_queue_video(request: Request, item_id: str):
     """Row click: select only — stay on Studio queue, do not open/load stages."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     _select_queue_item(item_id, user_id=user_id)
-    remember_research_prefs(request.session, view="history")
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -4268,15 +4466,12 @@ def ui_select_queue_video(request: Request, item_id: str):
 @router.post("/ui/episodes/{episode_id}/select", response_class=HTMLResponse)
 def ui_select_episode(request: Request, episode_id: str):
     """Select an existing episode in the Studio queue (no pipeline load)."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
     if not ep or (user_id is not None and ep.user_id != user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
-    remember_research_prefs(request.session, view="history")
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -4287,15 +4482,13 @@ def ui_select_episode(request: Request, episode_id: str):
 @router.post("/ui/episodes/{episode_id}/research", response_class=HTMLResponse)
 def ui_open_episode_research(request: Request, episode_id: str):
     """Work history Open → activate THIS episode and open its Trend Research page."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
     if not ep or (user_id is not None and ep.user_id != user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     _remember_studio_ui(ep, 0)
     response = render(
         request,
@@ -4304,22 +4497,20 @@ def ui_open_episode_research(request: Request, episode_id: str):
         toast=f"Trend Research · {ep.title}",
         toast_kind="ok",
     )
-    response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+    response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     return response
 
 
 @router.post("/ui/catalog/{catalog_id}/research", response_class=HTMLResponse)
 def ui_open_catalog_research(request: Request, catalog_id: str):
     """Work history Open for catalog-only rows → Trend Research for that item."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     item = get_catalog_item(catalog_id)
     if not item:
         raise HTTPException(status_code=404, detail="Video not found in catalog")
     ep = _activate_catalog_item(item, user_id=user_id)
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     _remember_studio_ui(ep, 0)
     response = render(
         request,
@@ -4328,15 +4519,13 @@ def ui_open_catalog_research(request: Request, catalog_id: str):
         toast=f"Trend Research · {ep.title}",
         toast_kind="ok",
     )
-    response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+    response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     return response
 
 
 @router.post("/ui/episodes/{episode_id}/studio", response_class=HTMLResponse)
 def ui_open_episode_in_studio(request: Request, episode_id: str):
     """Work history Open → resume at the episode's current status stage."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
@@ -4345,7 +4534,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
     state_manager.set_active(episode_id)
     stage = _stage_for_selected_episode(ep)
     if stage <= 1:
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
     _remember_studio_ui(ep, stage)
     status_label = _format_queue_status(ep)
     gate_label = {
@@ -4364,7 +4553,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
         toast_kind="ok",
     )
     if stage == 0:
-        response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+        response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     else:
         response.headers["HX-Push-Url"] = f"/studio?stage={stage}&episode={ep.id}"
     return response
@@ -4374,8 +4563,6 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
 @router.post("/ui/catalog/{catalog_id}/gate1", response_class=HTMLResponse)
 def ui_open_catalog_video(request: Request, catalog_id: str):
     """Work history Open for catalog rows → current status stage."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     item = get_catalog_item(catalog_id)
@@ -4384,7 +4571,7 @@ def ui_open_catalog_video(request: Request, catalog_id: str):
     ep = _activate_catalog_item(item, user_id=user_id)
     stage = _stage_for_selected_episode(ep)
     if stage <= 1:
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
     _remember_studio_ui(ep, stage)
     status_label = _format_queue_status(ep)
     gate_label = {
@@ -4403,7 +4590,7 @@ def ui_open_catalog_video(request: Request, catalog_id: str):
         toast_kind="ok",
     )
     if stage == 0:
-        response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+        response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     else:
         response.headers["HX-Push-Url"] = f"/studio?stage={stage}&episode={ep.id}"
     return response
@@ -4462,9 +4649,7 @@ def ui_stage(
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     if stage_num == 1 and _format_queue_status(ep) == "Waiting Pitch Approving":
-        from app.trends.research_ui import remember_research_prefs
-
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
         stage_num = 0
     if scene is None and stage_num == 2 and getattr(ep, "studio_ui_scene", None):
         scene = int(ep.studio_ui_scene)
@@ -4766,9 +4951,9 @@ def ui_mock_scheduler_run(request: Request):
     Pitch cards are created later from selected Trend Research topics.
     """
     from app.trends.scheduler import run_daily_agent0_job
-    from app.trends.research_ui import clear_raw_feed_cache, remember_research_prefs
+    from app.trends.research_ui import clear_raw_feed_cache
 
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     try:
         result = run_daily_agent0_job()
         clear_raw_feed_cache()
@@ -4784,7 +4969,7 @@ def ui_mock_scheduler_run(request: Request):
             toast=toast,
             toast_kind="ok",
         )
-        response.headers["HX-Push-Url"] = "/studio?stage=0&research=today"
+        response.headers["HX-Push-Url"] = "/trend-research"
         return response
     except Exception as exc:
         logger.exception("Mock scheduler raw ingest failed: %s", exc)
@@ -5176,6 +5361,11 @@ def ui_approve_gateway_2(request: Request):
     else:
         toast = "No scenes to render"
 
+    from app.studio import artwork_store
+
+    if (artwork_store.get(ep.id) or {}).get("busy"):
+        toast += " · creating the banner and poster"
+
     _remember_studio_ui(ep, 3, persist=False)
     state_manager.save()
     return render(
@@ -5254,6 +5444,63 @@ def ui_video_master_panel(request: Request):
             }
         )
     return response
+
+
+def _artwork_panel(request: Request, ep: Episode, notice: str = "") -> HTMLResponse:
+    from app.studio import artwork, artwork_store
+
+    row = artwork_store.get(ep.id) or {}
+    items = []
+    for kind, label in (("hero", "Hero banner"), ("poster", "Poster")):
+        name = row.get(f"{kind}_file")
+        items.append({"kind": kind, "label": label, "url": f"/api/v1/public/media/{name}" if name else ""})
+    busy = bool(row.get("busy"))
+    return templates.TemplateResponse(
+        request,
+        "partials/episode_artwork_panel.html",
+        {
+            "episode_id": ep.id,
+            "items": items,
+            "busy": busy,
+            "has_images": all(item["url"] for item in items),
+            "has_script": bool((ep.script or {}).get("scenes")) and artwork.enabled(),
+            "error_message": row.get("error") if row.get("status") == "failed" else "",
+            "notice": notice,
+        },
+    )
+
+
+def _artwork_episode(request: Request, episode_id: str) -> Episode:
+    """The episode a panel belongs to (record page), else the Studio's active one."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    if not episode_id:
+        return _ensure_episode(user_id=user_id)
+    ep = state_manager.episodes.get(episode_id)
+    if not ep or (user_id is not None and ep.user_id != user_id):
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return ep
+
+
+@router.get("/ui/video/artwork-panel", response_class=HTMLResponse)
+def ui_video_artwork_panel(request: Request, episode_id: str = ""):
+    """Website hero banner and poster for review; polled while they are made."""
+    return _artwork_panel(request, _artwork_episode(request, episode_id))
+
+
+@router.post("/ui/video/artwork/{kind}", response_class=HTMLResponse)
+def ui_video_artwork_regenerate(request: Request, kind: str, episode_id: str = ""):
+    """Make (or remake) the hero banner or poster."""
+    from app.studio import artwork
+
+    if kind not in artwork.KINDS:
+        raise HTTPException(status_code=404, detail="Unknown artwork")
+    ep = _artwork_episode(request, episode_id)
+    notice = ""
+    if not artwork.generate(ep, [kind], force=True):
+        if not artwork.api_key_for(ep):
+            notice = "Add an OpenAI key in Settings to create images."
+    return _artwork_panel(request, ep, notice)
 
 
 @router.get("/ui/video/scene-grid", response_class=HTMLResponse)
@@ -5929,7 +6176,7 @@ def ui_episodes_create(request: Request, title: str = Form("New Episode")):
     ep.available_concepts = trend_ingest_agent.fetch_trending_concepts()
     state_manager.save()
     orchestrator.log(ep.id, f"Created episode #{ep.episode_number}: {ep.title}")
-    return RedirectResponse(url="/studio?stage=0", status_code=303)
+    return RedirectResponse(url="/trend-research", status_code=303)
 
 
 @router.post("/ui/episodes/{episode_id}/open", response_class=HTMLResponse)

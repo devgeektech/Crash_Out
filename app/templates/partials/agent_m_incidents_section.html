@@ -131,11 +131,13 @@
 
             {% if overview.incidents_pagination.total_pages > 1 %}
             {% for p in overview.incidents_pagination.pages_list %}
+            {% if p is none %}<span class="pager-gap">&hellip;</span>{% else %}
             <button
                 hx-get="/ui/agent-m/incidents?page={{ p }}&hitl_page={{ overview.hitl_pagination.page }}"
                 hx-target="#system-log-board"
                 hx-swap="outerHTML"
                 class="btn agent-m-btn-sm {% if p == overview.incidents_pagination.page %}is-page-active{% else %}btn-outline{% endif %}">{{ p }}</button>
+            {% endif %}
             {% endfor %}
             {% endif %}
 

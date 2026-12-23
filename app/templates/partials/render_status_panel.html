@@ -6,7 +6,7 @@
 <section
     id="render-status-panel"
     class="panel gen-queue-panel"
-    style="margin-top: 1rem;"
+    style="margin-top: 0.75rem;"
     {% if active_jobs %}
     hx-get="/ui/video/render-status"
     hx-trigger="every 2s"
@@ -14,10 +14,10 @@
     hx-swap="outerHTML"
     {% endif %}
 >
-    <div class="side-head" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+    <div class="side-head" style="display:flex; justify-content:space-between; align-items:center; gap:0.55rem; flex-wrap:wrap;">
         <div>
             <h3 style="margin:0;">Generation log</h3>
-            <p class="muted" style="margin:0.2rem 0 0; font-size:0.8rem; font-weight:400;">
+            <p class="muted" style="margin:0.2rem 0 0; font-size:var(--fs-body); font-weight:400;">
                 Live status for queued / processing / failed clips
             </p>
         </div>
@@ -31,7 +31,7 @@
     </div>
 
     {% if jobs %}
-    <table class="data-table compact" style="margin-top:0.75rem;">
+    <table class="data-table compact" style="margin-top:0.55rem;">
         <thead>
             <tr>
                 <th>Scene</th>
@@ -75,16 +75,16 @@
         </tbody>
     </table>
     {% else %}
-    <p class="muted" style="margin-top:0.75rem; font-weight:400;">No generation jobs yet. Use Generate Video or Generate scene.</p>
+    <p class="muted" style="margin-top:0.55rem; font-weight:400;">No generation jobs yet. Use Generate Video/Poster or Generate scene.</p>
     {% endif %}
 
-    <div style="margin-top:1rem;">
+    <div style="margin-top:0.75rem;">
         <div class="side-head" style="margin-bottom:0.45rem;">
-            <h3 style="margin:0; font-size:0.95rem;">Process log</h3>
+            <h3 style="margin:0; font-size:var(--fs-card);">Process log</h3>
         </div>
         {% if log_slice %}
         <div
-            style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface-2); padding:0.65rem 0.75rem; font-family:var(--mono, ui-monospace, monospace); font-size:0.75rem; line-height:1.45; font-weight:400;"
+            style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface-2); padding:0.65rem 0.55rem; font-family:var(--mono, ui-monospace, monospace); font-size:var(--fs-control); line-height:1.45; font-weight:400;"
         >
             {% for line in log_slice|reverse %}
             <div style="color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere;">{{ line | renumber_legacy_agent_text }}</div>

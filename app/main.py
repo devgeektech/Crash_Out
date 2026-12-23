@@ -18,12 +18,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.core.catalog import get_hoa_q4_prompt_episode
 from app.config import (
     config,
     CHARACTERS,
     update_vidu_credentials,
-    EPISODE_HOA_VIOLATION,
 )
 from app.state import state_manager, Episode
 from app.agents.agent_m_orchestrator import orchestrator
@@ -140,6 +138,13 @@ async def _lifespan(_app: FastAPI):
         start_video_offload()
     except Exception:
         pass
+    try:
+        # Website rows, copy and artwork for newly finished episodes.
+        from app.public_api.services.sync import start_website_sync
+
+        start_website_sync()
+    except Exception:
+        pass
 
     # Warm Trend Research board off the request path so cold /studio paints fast.
     try:
@@ -162,6 +167,12 @@ async def _lifespan(_app: FastAPI):
             stop_video_offload()
         except Exception:
             pass
+        try:
+            from app.public_api.services.sync import stop_website_sync
+
+            stop_website_sync()
+        except Exception:
+            pass
         shutdown_agent0_scheduler()
         if not temporal_boot.done():
             temporal_boot.cancel()
@@ -176,12 +187,14 @@ async def _lifespan(_app: FastAPI):
             pass
 
 
+_NO_SCRIPT_MESSAGE = "This episode has no script yet. Generate the script before rendering video."
+
+
 def _script_scenes_for_episode(ep) -> list:
+    """Scenes from this episode's own script. There is no demo fallback."""
     if ep.script and ep.script.get("scenes"):
         return ep.script["scenes"]
-    if getattr(ep, "script_key", "") == "hoa_q4_prompts":
-        return get_hoa_q4_prompt_episode()["scenes"]
-    return EPISODE_HOA_VIOLATION["scenes"]
+    raise HTTPException(status_code=409, detail=_NO_SCRIPT_MESSAGE)
 
 
 app = FastAPI(
@@ -221,10 +234,12 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 from app.auth.routes import router as auth_router  # noqa: E402
 from app.ui import router as ui_router  # noqa: E402
 from app.publish.oauth_routes import router as publish_oauth_router  # noqa: E402
+from app.public_api import router as public_api_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(ui_router)
 app.include_router(publish_oauth_router)
+app.include_router(public_api_router)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/characters", StaticFiles(directory=CHARACTERS_DIR), name="characters")
@@ -602,8 +617,8 @@ def _generate_scene_worker(
 
 
 def render_all_episode_scenes(ep: Episode) -> List[Dict[str, Any]]:
-    _require_engine_ready()
     scenes = _script_scenes_for_episode(ep)
+    _require_engine_ready()
     folder = ensure_episode_output_folder(ep)
     mode = video_engine_mode()
     set_production_status(ep, "generating")
@@ -721,6 +736,8 @@ def merge_episode_scenes(ep: Episode) -> Dict[str, Any]:
         state_manager.save_episode(ep.id)
 
     if not ep.scene_videos:
+        if not (ep.script or {}).get("scenes"):
+            return {"success": False, "error": _NO_SCRIPT_MESSAGE}
         render_all_episode_scenes(ep)
 
     folder = ensure_episode_output_folder(ep)
@@ -902,6 +919,8 @@ def approve_gateway_2(payload: Dict[str, Any] = Body(...)):
     if not ep:
         raise HTTPException(status_code=404, detail="No active episode")
 
+    # Refuse before approving, so a script-less episode is left as it was.
+    _script_scenes_for_episode(ep)
     orchestrator.approve_gateway(ep.id, 2, payload)
     ep.status = "SCRIPT_APPROVED"
     ep.current_gateway = 3

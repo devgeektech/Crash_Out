@@ -16,7 +16,12 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tupl
 
 from app.trends.cluster import cosine, embed_texts, jaccard
 from app.trends.schema import normalize_pitch_run, pitches_to_concepts, today_run_date
-from app.trends.store import load_latest_pitch_run, load_raw_items, save_pitch_run
+from app.trends.store import (
+    cleared_brief_urls,
+    load_latest_pitch_run,
+    load_raw_items,
+    save_pitch_run,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -2174,6 +2179,28 @@ def _enrich_viral_cards_with_openai(
             card["summary"] = card["ai_summary"]
 
 
+def _pasted_label(topic: Dict[str, Any]) -> str:
+    """Tag for a pasted topic ("Manual brief" or "Suggestion"), "" for scraped ones."""
+    rep = topic.get("representative") or {}
+    if not rep.get("manual"):
+        return ""
+    return "Suggestion" if rep.get("origin") == "suggestion" else "Manual brief"
+
+
+def _relabel_pasted(card: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """Show the pasted-topic label wherever an outlet name would appear."""
+    if not label:
+        return card
+    for key in ("outlet_bars", "outlet_links", "mainstream_outlet_links", "mainstream_overlap"):
+        if card.get(key):
+            card[key] = [{**row, "name": label} for row in card[key]]
+    for key in ("tags", "outlets", "mainstream_outlet_names"):
+        if card.get(key):
+            card[key] = [label]
+    card["outlet"] = label
+    return card
+
+
 def build_signal_card(
     topic: Dict[str, Any],
     *,
@@ -2284,7 +2311,11 @@ def build_signal_card(
     )
     # Rank by unified joint score; presence_rank is a tiny tie-break only.
     rank_score = float(score) + float(topic.get("presence_rank") or 0) * 0.001
-    return {
+    # Pasted topics have their own tab instead of Mainstream / Social proof.
+    pasted_label = _pasted_label(topic)
+    if pasted_label:
+        bucket, buckets = "manual", {"manual"}
+    card = {
         "id": sid,
         "index": index + 1,
         "index_label": f"{index + 1:02d}",
@@ -2331,7 +2362,9 @@ def build_signal_card(
         "outlet_count": int(overlap_meta.get("outlet_count") or 0),
         "mainstream_outlet_names": list(overlap_meta.get("outlet_names") or []),
         "match_breakdown": str(overlap_meta.get("match_breakdown") or ""),
+        "pasted_label": pasted_label,
     }
+    return _relabel_pasted(card, pasted_label)
 
 
 def build_signal_detail(card: Dict[str, Any], pool_cards: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
@@ -2399,7 +2432,7 @@ def build_signal_detail(card: Dict[str, Any], pool_cards: Sequence[Dict[str, Any
             "ai_consensus_score",
         }
     }
-    return {
+    detail = {
         **base,
         "score": display_score,
         "score_label": f"{display_score}/100",
@@ -2431,6 +2464,7 @@ def build_signal_detail(card: Dict[str, Any], pool_cards: Sequence[Dict[str, Any
         "social_signal_count": int(social.get("signal_count") or 0),
         "has_social_proof": bool(social.get("has_social")),
     }
+    return _relabel_pasted(detail, str(card.get("pasted_label") or ""))
 
 
 def build_research_context(
@@ -2441,6 +2475,7 @@ def build_research_context(
     query: str = "",
     run_date: Optional[str] = None,
     user_id: Optional[int] = None,
+    pitched_ids: Optional[set] = None,
 ) -> Dict[str, Any]:
     selected = list(selected_ids or [])[:MAX_SELECTED_SIGNALS]
     selected_signal_id = selected[0] if selected else ""
@@ -2459,6 +2494,11 @@ def build_research_context(
     # US-only gate even on stale in-memory boards (e.g. India Gen Z culture hits).
     viral_cards = [c for c in viral_cards if _card_is_us_relevant(c)]
     cards = [c for c in cards if _card_is_us_relevant(c)]
+    # Find Trends and the daily run clear pasted topics from the board.
+    cleared = cleared_brief_urls()
+    if cleared:
+        viral_cards = [c for c in viral_cards if str(c.get("url") or "") not in cleared]
+        cards = [c for c in cards if str(c.get("url") or "") not in cleared]
     if len(viral_cards) < MAX_VIRAL_LIST:
         have = {str(c.get("id")) for c in viral_cards}
         extras = sorted(
@@ -2515,15 +2555,24 @@ def build_research_context(
     # OpenAI summary / Agent M take run on pitch handoff, not on this page.
 
     bucket = (filter_bucket or "all").lower()
-    if bucket not in {"all", "mainstream", "social"}:
+    if bucket not in {"all", "mainstream", "social", "manual"}:
         bucket = "all"
     q = (query or "").strip().lower()
+    # Manual / Suggestions lists only pasted topics that already have a pitch.
+    pasted_ids = {
+        str(c.get("id"))
+        for c in viral_cards
+        if "manual" in (c.get("buckets") or [])
+        and (pitched_ids is None or str(c.get("id")) in pitched_ids)
+    }
     filtered = []
     for card in viral_cards:
         card_buckets = set(card.get("buckets") or [card.get("bucket")])
         if bucket == "mainstream" and "mainstream" not in card_buckets:
             continue
         if bucket == "social" and "social" not in card_buckets:
+            continue
+        if bucket == "manual" and str(card.get("id")) not in pasted_ids:
             continue
         hay = " ".join(
             [
@@ -2546,7 +2595,11 @@ def build_research_context(
     # Allow opening a selected/active id still present in the full ranked set.
     full_map = {c["id"]: c for c in cards}
     active = None
-    if active_id and active_id in id_map:
+    if bucket == "manual":
+        # This tab can create/view pitches, so the detail must be one of its rows.
+        shown_ids = {c["id"]: c for c in filtered}
+        active = shown_ids.get(selected_signal_id) or shown_ids.get(active_id) or (filtered[0] if filtered else None)
+    elif active_id and active_id in id_map:
         active = id_map[active_id]
     elif active_id and active_id in full_map and active_id in selected_set:
         active = full_map[active_id]
@@ -2572,6 +2625,7 @@ def build_research_context(
 
     mainstream_n = sum(1 for c in viral_cards if "mainstream" in (c.get("buckets") or []))
     social_n = sum(1 for c in viral_cards if "social" in (c.get("buckets") or []))
+    pasted_n = len(pasted_ids)
     raw_count = len(items)
     above_floor = int(board.get("above_floor_count") or 0)
     filled_from_floor = int(board.get("board_filled_from_floor") or 0)
@@ -2605,6 +2659,7 @@ def build_research_context(
         "filtered_count": len(filtered),
         "mainstream_count": mainstream_n,
         "social_count": social_n,
+        "pasted_count": pasted_n,
         "character_count": 0,
         "filter_bucket": bucket,
         "filter_labels": FILTER_LABELS,
@@ -2831,7 +2886,7 @@ def remember_research_prefs(
     if filter_bucket is not None:
         bucket = str(filter_bucket or "all").lower()
         session[SESSION_FILTER_KEY] = (
-            bucket if bucket in {"all", "mainstream", "social"} else "all"
+            bucket if bucket in {"all", "mainstream", "social", "manual"} else "all"
         )
     if query is not None:
         session[SESSION_QUERY_KEY] = str(query or "")[:120]
@@ -2850,7 +2905,7 @@ def get_research_filter(session: Any, fallback: str = "all") -> str:
         raw = str(session.get(SESSION_FILTER_KEY) or fallback).lower()
     except Exception:
         raw = fallback
-    return raw if raw in {"all", "mainstream", "social"} else "all"
+    return raw if raw in {"all", "mainstream", "social", "manual"} else "all"
 
 
 def get_research_query(session: Any, fallback: str = "") -> str:

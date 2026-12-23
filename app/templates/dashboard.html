@@ -15,51 +15,51 @@
 
     <!-- Agent Workflow & Task Monitoring Section (Integrating the 4 Pipeline Cards with elevated UI) -->
     <div class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; flex-wrap: wrap; gap: 0.65rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.65rem;">
             <div>
                 <div style="display: flex; align-items: center; gap: 0.55rem;">
                     <span style="position: relative; display: flex; height: 10px; width: 10px;">
                         <span style="position: absolute; display: inline-flex; height: 100%; width: 100%; border-radius: 50%; background-color: #10b981; opacity: 0.75; animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></span>
                         <span style="position: relative; display: inline-flex; border-radius: 50%; height: 10px; width: 10px; background-color: #10b981;"></span>
                     </span>
-                    <h2 style="font-size: 1.18rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
+                    <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
                         Agent Workflow & Task Monitoring
                     </h2>
                 </div>
-                <p class="muted" style="font-size: 0.84rem; margin: 0.25rem 0 0;">
+                <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0;">
                     Live tracking of autonomous agent pipelines and items awaiting human intervention.
                 </p>
             </div>
             <div style="display: flex; align-items: center; gap: 0.6rem;">
-                <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px;">
+                <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control); font-weight: 700; padding: 0.32rem 0.6rem; background: #e7f2ec; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px;">
                     <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #16a34a;"></span>
                     Pipeline Active
                 </span>
-                <span class="badge" style="font-size: 0.76rem; font-weight: 700; padding: 0.32rem 0.8rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);">
+                <span class="badge" style="font-size: var(--fs-meta); font-weight: 700; padding: 0.32rem 0.6rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);">
                     {{ dashboard.studio_count }} in Studio
                 </span>
             </div>
         </div>
 
         <!-- 4 Unified Pipeline Stage Cards -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.55rem;">
             <!-- 1. IN STUDIO · A0 Trend Research -->
-            <article style="background: linear-gradient(155deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.15rem 1.25rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
+            <article style="background: linear-gradient(155deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
                 <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: linear-gradient(90deg, #ff2d8a, #ff007f);"></div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <div style="display: flex; align-items: center; gap: 0.45rem;">
-                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: var(--brand-soft); color: var(--brand); font-weight: 800; font-size: 0.72rem;">A0</span>
-                            <span style="font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">In Studio</span>
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: var(--brand-soft); color: var(--brand); font-weight: 800; font-size: var(--fs-meta);">A0</span>
+                            <span style="font-weight: 700; font-size: var(--fs-control); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">In Studio</span>
                         </div>
                         <div style="width: 32px; height: 32px; border-radius: 8px; background: #fdf2f8; border: 1px solid #fbcfe8; display: flex; align-items: center; justify-content: center; color: var(--brand);">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18"/><path d="m10 8 6 4-6 4V8z"/></svg>
                         </div>
                     </div>
-                    <div class="dash-kpi-value" style="font-size: 2.2rem; font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
+                    <div class="dash-kpi-value" style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
                         {{ dashboard.studio_count }}
                     </div>
-                    <div class="muted" style="font-size: 0.8rem;">
+                    <div class="muted" style="font-size: var(--fs-body);">
                         {{ dashboard.studio_count }} in queue
                     </div>
                 </div>
@@ -67,38 +67,38 @@
                 <div>
                     <div style="margin-bottom: 0.45rem;">
                         {% if dashboard.agent_stats.agent_0_waiting_approval %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 700; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 700; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> {{ dashboard.agent_stats.agent_0_waiting_approval }} waiting approval
                         </span>
                         {% else %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <span>✓</span> All pitches confirmed
                         </span>
                         {% endif %}
                     </div>
-                    <div class="muted" style="font-size: 0.74rem; border-top: 1px dashed var(--border); padding-top: 0.45rem;">
+                    <div class="muted" style="font-size: var(--fs-meta); border-top: 1px dashed var(--border); padding-top: 0.45rem;">
                         {{ dashboard.agent_stats.agent_0_ideas_total|default(40) }} ideas · Layer A/B/C Ingestion
                     </div>
                 </div>
             </article>
 
             <!-- 2. SCRIPTING · A1 Scriptwriter -->
-            <article style="background: linear-gradient(155deg, #ffffff 0%, #fffbf8 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.15rem 1.25rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
+            <article style="background: linear-gradient(155deg, #ffffff 0%, #fffbf8 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
                 <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: linear-gradient(90deg, #ff8a00, #ff007f);"></div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <div style="display: flex; align-items: center; gap: 0.45rem;">
-                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: #fff7ed; color: #c2410c; font-weight: 800; font-size: 0.72rem;">A1</span>
-                            <span style="font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Scripting</span>
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: #fff7ed; color: #c2410c; font-weight: 800; font-size: var(--fs-meta);">A1</span>
+                            <span style="font-weight: 700; font-size: var(--fs-control); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Scripting</span>
                         </div>
                         <div style="width: 32px; height: 32px; border-radius: 8px; background: #fff1f2; border: 1px solid #fecdd3; display: flex; align-items: center; justify-content: center; color: #be123c;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                         </div>
                     </div>
-                    <div class="dash-kpi-value" style="font-size: 2.2rem; font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
+                    <div class="dash-kpi-value" style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
                         {{ dashboard.scripting_count }}
                     </div>
-                    <div class="muted" style="font-size: 0.8rem;">
+                    <div class="muted" style="font-size: var(--fs-body);">
                         {{ dashboard.scripting_count }} in draft & review
                     </div>
                 </div>
@@ -106,38 +106,38 @@
                 <div>
                     <div style="margin-bottom: 0.45rem;">
                         {% if dashboard.agent_stats.agent_1_in_review %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 700; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 700; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> {{ dashboard.agent_stats.agent_1_in_review }} in script review
                         </span>
                         {% else %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <span>✓</span> Scripts completed
                         </span>
                         {% endif %}
                     </div>
-                    <div class="muted" style="font-size: 0.74rem; border-top: 1px dashed var(--border); padding-top: 0.45rem;">
+                    <div class="muted" style="font-size: var(--fs-meta); border-top: 1px dashed var(--border); padding-top: 0.45rem;">
                         ~10s clips & Vidu voice-ref prompts
                     </div>
                 </div>
             </article>
 
             <!-- 3. GENERATING · A2 Animation & Video -->
-            <article style="background: linear-gradient(155deg, #ffffff 0%, #faf8ff 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.15rem 1.25rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
+            <article style="background: linear-gradient(155deg, #ffffff 0%, #faf8ff 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
                 <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: linear-gradient(90deg, #8b5cf6, #3b82f6);"></div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <div style="display: flex; align-items: center; gap: 0.45rem;">
-                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: #f5f3ff; color: #7c3aed; font-weight: 800; font-size: 0.72rem;">A2</span>
-                            <span style="font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Generating</span>
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: #f5f3ff; color: #7c3aed; font-weight: 800; font-size: var(--fs-meta);">A2</span>
+                            <span style="font-weight: 700; font-size: var(--fs-control); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Generating</span>
                         </div>
                         <div style="width: 32px; height: 32px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: center; justify-content: center; color: #c2410c;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                         </div>
                     </div>
-                    <div class="dash-kpi-value" style="font-size: 2.2rem; font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
+                    <div class="dash-kpi-value" style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
                         {{ dashboard.generating_count }}
                     </div>
-                    <div class="muted" style="font-size: 0.8rem;">
+                    <div class="muted" style="font-size: var(--fs-body);">
                         {{ dashboard.generating_count }} in video generation
                     </div>
                 </div>
@@ -145,49 +145,49 @@
                 <div>
                     <div style="margin-bottom: 0.45rem;">
                         {% if dashboard.generating_count > 0 or dashboard.jobs_waiting > 0 %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 700; color: #c2410c; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 700; color: #c2410c; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Vidu Q4 rendering active
                         </span>
                         {% else %}
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 600; color: #166534; background: #e7f2ec; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             <span>✓</span> Video renders ready
                         </span>
                         {% endif %}
                     </div>
-                    <div class="muted" style="font-size: 0.74rem; border-top: 1px dashed var(--border); padding-top: 0.45rem;">
+                    <div class="muted" style="font-size: var(--fs-meta); border-top: 1px dashed var(--border); padding-top: 0.45rem;">
                         9:16 vertical renders & master concat
                     </div>
                 </div>
             </article>
 
             <!-- 4. PUBLISHED · A3/A4 Syndication & Promotion -->
-            <article style="background: linear-gradient(155deg, #ffffff 0%, #f6fdf9 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 1.15rem 1.25rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
+            <article style="background: linear-gradient(155deg, #ffffff 0%, #f6fdf9 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; gap: 0.65rem;">
                 <div style="position: absolute; top: 0; left: 0; right: 0; height: 3.5px; background: linear-gradient(90deg, #10b981, #06b6d4);"></div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <div style="display: flex; align-items: center; gap: 0.45rem;">
-                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 22px; border-radius: 5px; background: #ecfdf5; color: #047857; font-weight: 800; font-size: 0.68rem;">A3/A4</span>
-                            <span style="font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Published</span>
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 22px; border-radius: 5px; background: #ecfdf5; color: #047857; font-weight: 800; font-size: var(--fs-meta);">A3/A4</span>
+                            <span style="font-weight: 700; font-size: var(--fs-control); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);">Published</span>
                         </div>
                         <div style="width: 32px; height: 32px; border-radius: 8px; background: #ecfdf5; border: 1px solid #a7f3d0; display: flex; align-items: center; justify-content: center; color: #047857;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
                         </div>
                     </div>
-                    <div class="dash-kpi-value" style="font-size: 2.2rem; font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
+                    <div class="dash-kpi-value" style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand-hot); margin: 0.3rem 0 0.1rem; letter-spacing: -0.03em; line-height: 1;">
                         {{ dashboard.published_count }}
                     </div>
-                    <div class="muted" style="font-size: 0.8rem;">
+                    <div class="muted" style="font-size: var(--fs-body);">
                         {{ dashboard.published_count }} episodes published
                     </div>
                 </div>
 
                 <div>
                     <div style="margin-bottom: 0.45rem;">
-                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-control); font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 0.2rem 0.55rem;">
                             Shorts · TikTok · IG Reels
                         </span>
                     </div>
-                    <div class="muted" style="font-size: 0.74rem; border-top: 1px dashed var(--border); padding-top: 0.45rem;">
+                    <div class="muted" style="font-size: var(--fs-meta); border-top: 1px dashed var(--border); padding-top: 0.45rem;">
                         Cleared all 5 studio gateways
                     </div>
                 </div>
@@ -196,7 +196,7 @@
     </div>
 
     <!-- Dual Section Layout: Channel Analytics & Merchandising Store -->
-    <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+    <div style="display: flex; flex-direction: column; gap: 0.65rem;">
         
         <!-- 1. Per-Channel Social Engagement & Live Metrics (loaded after the page) -->
         {% with metrics_loading=True %}
@@ -205,27 +205,27 @@
 
         <!-- Merchandising & Store Integration -->
         <section class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.95rem; flex-wrap: wrap; gap: 0.55rem;">
                 <div>
                     <div style="display: flex; align-items: center; gap: 0.55rem;">
                         <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: #fff1f2; border: 1px solid #fecdd3; font-size: 0.95rem;">👕</span>
-                        <h2 style="font-size: 1.18rem; font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
+                        <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">
                             Merchandising & Store Integration
                         </h2>
                     </div>
-                    <p class="muted" style="margin: 0.25rem 0 0; font-size: 0.84rem;">
+                    <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">
                         Store connection, apparel catalog items, and hoodie merch sales tracking per episode punchline.
                     </p>
                 </div>
-                <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; text-transform: uppercase; font-size: 0.72rem; padding: 0.32rem 0.8rem; letter-spacing: 0.06em; background: #fff7ed; color: #c2410c; border: 1.5px solid #fdba74; border-radius: 999px;">
+                <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; text-transform: uppercase; font-size: var(--fs-meta); padding: 0.32rem 0.6rem; letter-spacing: 0.06em; background: #fff7ed; color: #c2410c; border: 1.5px solid #fdba74; border-radius: 999px;">
                     <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ea580c;"></span>
                     Coming Soon
                 </span>
             </div>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.15rem;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem;">
                 <!-- Store Connection -->
-                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 1.25rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
+                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 0.95rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div style="display: flex; align-items: center; gap: 0.55rem;">
@@ -233,25 +233,25 @@
                                     🏪
                                 </div>
                                 <div>
-                                    <div style="font-weight: 700; font-size: 0.95rem; color: var(--text); line-height: 1.2;">Store Connection</div>
-                                    <div class="muted" style="font-size: 0.74rem;">E-Commerce Engine</div>
+                                    <div style="font-weight: 700; font-size: var(--fs-card); color: var(--text); line-height: 1.2;">Store Connection</div>
+                                    <div class="muted" style="font-size: var(--fs-meta);">E-Commerce Engine</div>
                                 </div>
                             </div>
-                            <span style="font-size: 0.7rem; font-weight: 700; background: #fff7ed; color: #c2410c; padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid #fed7aa;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; background: #fff7ed; color: #c2410c; padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid #fed7aa;">
                                 Setup Required
                             </span>
                         </div>
-                        <div style="margin: 1.2rem 0 0.4rem; font-size: 1.35rem; font-weight: 800; color: var(--text); letter-spacing: -0.02em;">
+                        <div style="margin: 0.9rem 0 0.4rem; font-size: var(--fs-section); font-weight: 800; color: var(--text); letter-spacing: -0.02em;">
                             Print-on-Demand
                         </div>
                     </div>
-                    <div class="muted" style="font-size: 0.82rem; padding-top: 0.75rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
+                    <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
                         Shopify & Stripe webhooks · In development
                     </div>
                 </div>
 
                 <!-- Merch Items -->
-                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 1.25rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
+                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 0.95rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div style="display: flex; align-items: center; gap: 0.55rem;">
@@ -259,26 +259,26 @@
                                     🧥
                                 </div>
                                 <div>
-                                    <div style="font-weight: 700; font-size: 0.95rem; color: var(--text); line-height: 1.2;">Merch Items</div>
-                                    <div class="muted" style="font-size: 0.74rem;">Episode Punchline Apparel</div>
+                                    <div style="font-weight: 700; font-size: var(--fs-card); color: var(--text); line-height: 1.2;">Merch Items</div>
+                                    <div class="muted" style="font-size: var(--fs-meta);">Episode Punchline Apparel</div>
                                 </div>
                             </div>
-                            <span style="font-size: 0.7rem; font-weight: 700; background: var(--surface-2); color: var(--muted); padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid var(--border);">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; background: var(--surface-2); color: var(--muted); padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid var(--border);">
                                 Catalog
                             </span>
                         </div>
-                        <div style="margin: 1.2rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
-                            <span style="font-size: 2rem; font-weight: 800; color: var(--brand); letter-spacing: -0.03em; line-height: 1;">—</span>
-                            <span class="muted" style="font-size: 0.82rem; font-weight: 500;">active items</span>
+                        <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
+                            <span style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand); letter-spacing: -0.03em; line-height: 1;">—</span>
+                            <span class="muted" style="font-size: var(--fs-body); font-weight: 500;">active items</span>
                         </div>
                     </div>
-                    <div class="muted" style="font-size: 0.82rem; padding-top: 0.75rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
+                    <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
                         Automated hoodie punchlines from Agent 3
                     </div>
                 </div>
 
                 <!-- Total Merch Sales -->
-                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 1.25rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
+                <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 0.95rem; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div style="display: flex; align-items: center; gap: 0.55rem;">
@@ -286,20 +286,20 @@
                                     💰
                                 </div>
                                 <div>
-                                    <div style="font-weight: 700; font-size: 0.95rem; color: var(--text); line-height: 1.2;">Total Merch Sales</div>
-                                    <div class="muted" style="font-size: 0.74rem;">Gross Revenue</div>
+                                    <div style="font-weight: 700; font-size: var(--fs-card); color: var(--text); line-height: 1.2;">Total Merch Sales</div>
+                                    <div class="muted" style="font-size: var(--fs-meta);">Gross Revenue</div>
                                 </div>
                             </div>
-                            <span style="font-size: 0.7rem; font-weight: 700; background: #ecfdf5; color: #047857; padding: 0.18rem 0.55rem; border-radius: 999px;">
+                            <span style="font-size: var(--fs-meta); font-weight: 700; background: #ecfdf5; color: #047857; padding: 0.18rem 0.55rem; border-radius: 999px;">
                                 Live
                             </span>
                         </div>
-                        <div style="margin: 1.2rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
-                            <span style="font-size: 2rem; font-weight: 800; color: #10b981; letter-spacing: -0.03em; line-height: 1;">$0.00</span>
-                            <span class="muted" style="font-size: 0.82rem; font-weight: 500;">USD</span>
+                        <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
+                            <span style="font-size: var(--fs-stat); font-weight: 800; color: #10b981; letter-spacing: -0.03em; line-height: 1;">$0.00</span>
+                            <span class="muted" style="font-size: var(--fs-body); font-weight: 500;">USD</span>
                         </div>
                     </div>
-                    <div class="muted" style="font-size: 0.82rem; padding-top: 0.75rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
+                    <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
                         Sales conversion tracked per episode
                     </div>
                 </div>

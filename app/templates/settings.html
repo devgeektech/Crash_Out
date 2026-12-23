@@ -109,7 +109,7 @@
                 <h2>OpenAI API Credentials</h2>
             </header>
             <form class="settings-form" id="openai-settings-form" method="post" action="/settings/openai" autocomplete="off">
-                <div class="settings-key-status" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+                <div class="settings-key-status" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.55rem;">
                     <div style="display: flex; align-items: center; gap: 0.65rem;">
                         {% if settings.has_openai_key %}
                         <span class="status-chip status-ok">Key on file</span>
@@ -158,7 +158,7 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">
                         {% if yt.get('account_email') %}Account: {{ yt.account_email }}{% else %}OAuth upload scope for Shorts.{% endif %}
                     </p>
                     <div class="settings-publish-actions">
@@ -171,7 +171,7 @@
                         {% elif yt.get('client_configured') %}
                         <a class="btn btn-sm btn-connect" href="/oauth/youtube/start?next=/settings#publishing">Connect</a>
                         {% else %}
-                        <span class="muted" style="font-size: 0.78rem;">Add YouTube client credentials in .env first.</span>
+                        <span class="muted" style="font-size: var(--fs-control);">Add YouTube client credentials in .env first.</span>
                         {% endif %}
                     </div>
                 </div>
@@ -185,7 +185,7 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">
                         Keep “Post content to TikTok” enabled on consent for Direct Post.
                     </p>
                     <div class="settings-publish-actions">
@@ -201,7 +201,7 @@
                         {% elif tt.get('client_configured') %}
                         <a class="btn btn-sm btn-connect" href="/oauth/tiktok/start?next=/settings#publishing">Connect</a>
                         {% else %}
-                        <span class="muted" style="font-size: 0.78rem;">Add TikTok client key/secret in .env first.</span>
+                        <span class="muted" style="font-size: var(--fs-control);">Add TikTok client key/secret in .env first.</span>
                         {% endif %}
                     </div>
                 </div>
@@ -215,7 +215,7 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">
+                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">
                         {% if ig.get('connected') and ig.get('account_username') %}
                         Active: @{{ ig.account_username }}
                         {% elif ig.get('db_backed') %}
@@ -230,7 +230,7 @@
                     <div style="margin: 0.55rem 0; display: flex; flex-direction: column; gap: 0.35rem;">
                         {% for acct in ig_accounts %}
                         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, #fbf7fa);">
-                            <div style="font-size: 0.78rem; font-weight: 400;">
+                            <div style="font-size: var(--fs-control); font-weight: 400;">
                                 <strong>@{{ acct.username or acct.account_label or 'instagram' }}</strong>
                                 {% if acct.is_active and acct.connected %}<span class="publish-status-pill is-connected" style="margin-left: 0.25rem;">Active</span>{% endif %}
                             </div>
@@ -250,7 +250,7 @@
                     {% endif %}
 
                     <details style="margin: 0.45rem 0 0.65rem;">
-                        <summary style="cursor: pointer; font-size: 0.78rem; font-weight: 600;">Add / update credentials</summary>
+                        <summary style="cursor: pointer; font-size: var(--fs-control); font-weight: 600;">Add / update credentials</summary>
                         <form method="post" action="/settings/publish/accounts/instagram" style="margin-top: 0.65rem; display: grid; gap: 0.45rem;">
                             <label class="field" style="margin: 0;">
                                 <span class="field-label">Label (optional)</span>
@@ -317,7 +317,7 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: 0.8rem; font-weight: 400;">Stub connect for Gate 4 status — live Shopify OAuth comes later.</p>
+                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">Stub connect for Gate 4 status — live Shopify OAuth comes later.</p>
                     <div class="settings-publish-actions">
                         {% if shop.get('connected') or shop.get('oauth_complete') %}
                         <button
@@ -376,16 +376,16 @@
                         </span>
                         {% endfor %}
                     {% else %}
-                    <span class="muted" style="font-size: 0.85rem;">None saved</span>
+                    <span class="muted" style="font-size: var(--fs-body);">None saved</span>
                     {% endif %}
                 </div>
 
-                <div style="padding: 1rem; border-radius: var(--radius-sm, 8px); background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0); display: flex; flex-direction: column; gap: 0.75rem;">
-                    <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer;">
+                <div style="padding: 0.75rem; border-radius: var(--radius-sm, 8px); background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0); display: flex; flex-direction: column; gap: 0.55rem;">
+                    <label style="display: flex; align-items: center; gap: 0.55rem; cursor: pointer;">
                         <input type="checkbox" name="telegram_enabled" value="1" {% if settings.telegram_enabled %}checked{% endif %} style="width: 1.15rem; height: 1.15rem; accent-color: var(--brand, #ff2d8a); cursor: pointer;">
                         <div>
-                            <strong style="font-size: 0.92rem; color: var(--text, #1a1220);">Enable Telegram Mobile Push Notifications</strong>
-                            <p class="muted" style="font-size: 0.8rem; margin: 0.15rem 0 0;">Receive immediate push alerts on iOS/Android via your Telegram bot.</p>
+                            <strong style="font-size: var(--fs-body); color: var(--text, #1a1220);">Enable Telegram Mobile Push Notifications</strong>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.15rem 0 0;">Receive immediate push alerts on iOS/Android via your Telegram bot.</p>
                         </div>
                     </label>
                 </div>
@@ -405,34 +405,34 @@
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
-                    <span class="field-label" style="font-weight: 700; font-size: 0.85rem; color: var(--text, #1a1220);">Automatic Alert Preferences</span>
+                    <span class="field-label" style="font-weight: 700; font-size: var(--fs-control); color: var(--text, #1a1220);">Automatic Alert Preferences</span>
                     
-                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
+                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.55rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
                         <input type="checkbox" name="notify_hitl" value="1" {% if settings.notify_hitl %}checked{% endif %} style="margin-top: 0.2rem; accent-color: var(--brand, #ff2d8a);">
                         <div>
-                            <span style="font-weight: 600; font-size: 0.86rem; color: var(--text, #1a1220);">✋ HITL Approval Gates</span>
-                            <p class="muted" style="font-size: 0.78rem; margin: 0.15rem 0 0;">Triggered when a Pitch Card batch, Script/Audio, or Final Video is waiting for manual approval (Gates 1–5).</p>
+                            <span style="font-weight: 600; font-size: var(--fs-body); color: var(--text, #1a1220);">✋ HITL Approval Gates</span>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.15rem 0 0;">Triggered when a Pitch Card batch, Script/Audio, or Final Video is waiting for manual approval (Gates 1–5).</p>
                         </div>
                     </label>
 
-                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
+                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.55rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
                         <input type="checkbox" name="notify_errors" value="1" {% if settings.notify_errors %}checked{% endif %} style="margin-top: 0.2rem; accent-color: var(--brand, #ff2d8a);">
                         <div>
-                            <span style="font-weight: 600; font-size: 0.86rem; color: var(--text, #1a1220);">🚨 Critical Errors & SLA Incidents</span>
-                            <p class="muted" style="font-size: 0.78rem; margin: 0.15rem 0 0;">Triggered on any agent failure, API outage (Vidu, ElevenLabs, OpenAI), or task exceeding retry limits.</p>
+                            <span style="font-weight: 600; font-size: var(--fs-body); color: var(--text, #1a1220);">🚨 Critical Errors & SLA Incidents</span>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.15rem 0 0;">Triggered on any agent failure, API outage (Vidu, ElevenLabs, OpenAI), or task exceeding retry limits.</p>
                         </div>
                     </label>
 
-                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
+                    <label style="display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; padding: 0.5rem 0.55rem; border-radius: 6px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0);">
                         <input type="checkbox" name="notify_published" value="1" {% if settings.notify_published %}checked{% endif %} style="margin-top: 0.2rem; accent-color: var(--brand, #ff2d8a);">
                         <div>
-                            <span style="font-weight: 600; font-size: 0.86rem; color: var(--text, #1a1220);">Episode Published Confirmations</span>
-                            <p class="muted" style="font-size: 0.78rem; margin: 0.15rem 0 0;">Triggered with confirmation alert and live direct links once an episode goes live on YouTube Shorts, TikTok, and Instagram Reels.</p>
+                            <span style="font-weight: 600; font-size: var(--fs-body); color: var(--text, #1a1220);">Episode Published Confirmations</span>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.15rem 0 0;">Triggered with confirmation alert and live direct links once an episode goes live on YouTube Shorts, TikTok, and Instagram Reels.</p>
                         </div>
                     </label>
                 </div>
 
-                <div class="settings-actions" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem;">
+                <div class="settings-actions" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.75rem;">
                     <button class="btn btn-secondary" type="submit" formaction="/settings/notifications/detect-chat-id">Auto-Detect Chat ID from Bot</button>
                     <button class="btn btn-outline" type="submit" formaction="/settings/notifications/test">Send Test Telegram Notification</button>
                 </div>

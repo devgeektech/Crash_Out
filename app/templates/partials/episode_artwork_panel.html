@@ -1,0 +1,63 @@
+{# Website hero banner and poster for review. Polls while they are being made. #}
+<div
+    id="episode-artwork-panel"
+    class="artwork-panel"
+    hx-get="/ui/video/artwork-panel?episode_id={{ episode_id|urlencode }}"
+    hx-trigger="{{ 'every 4s' if busy else 'clipReady from:body, masterReady from:body' }}"
+    hx-swap="outerHTML"
+>
+    <div class="section-head">
+        <div>
+            <h3>Website artwork</h3>
+            <p>
+                {% if busy %}
+                Creating the images. This takes a few minutes; you can keep working.
+                {% else %}
+                Hero banner and poster for the website, made from the script's set and cast.
+                {% endif %}
+            </p>
+        </div>
+        {% if busy %}
+        <span class="badge badge-warn">Creating…</span>
+        {% elif has_images %}
+        <span class="badge badge-ok">Ready</span>
+        {% endif %}
+    </div>
+
+    {% if error_message %}
+    <p class="artwork-error" role="alert">Image creation failed: {{ error_message }}</p>
+    {% elif notice %}
+    <p class="artwork-error" role="alert">{{ notice }}</p>
+    {% endif %}
+
+    <div class="artwork-grid">
+        {% for item in items %}
+        <figure class="artwork-item artwork-{{ item.kind }}">
+            {% if item.url %}
+            <a href="{{ item.url }}" target="_blank" rel="noopener">
+                <img src="{{ item.url }}" alt="{{ item.label }}">
+            </a>
+            {% elif busy %}
+            <span class="dashboard-skeleton artwork-blank"></span>
+            {% else %}
+            <div class="artwork-blank">Not created yet</div>
+            {% endif %}
+            <figcaption>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    hx-post="/ui/video/artwork/{{ item.kind }}?episode_id={{ episode_id|urlencode }}"
+                    hx-target="#episode-artwork-panel"
+                    hx-swap="outerHTML"
+                    hx-disabled-elt="this"
+                    {% if item.url %}
+                    data-confirm-title="Regenerate {{ item.label|lower }}?"
+                    hx-confirm="Regenerate the {{ item.label|lower }}? The current image will be replaced, and this uses your OpenAI credits."
+                    {% endif %}
+                    {% if busy or not has_script %}disabled{% endif %}
+                >{{ 'Regenerate' if item.url else 'Generate' }}</button>
+            </figcaption>
+        </figure>
+        {% endfor %}
+    </div>
+</div>

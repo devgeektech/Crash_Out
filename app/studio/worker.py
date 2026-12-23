@@ -1155,6 +1155,11 @@ def enqueue_missing_scene_clips(ep) -> Dict[str, Any]:
 
     state_manager.save_episode(ep.id)
 
+    if scenes:
+        from app.studio.artwork import ensure_for_video
+
+        ensure_for_video(ep, force=True)
+
     if queued:
         from app.studio.generation import set_production_status
 
@@ -1251,5 +1256,9 @@ def enqueue_background(
         _maybe_merge_when_ready(ep)
         return job
 
+    # Hero banner and poster are reviewed next to the video (no-op once made).
+    from app.studio.artwork import ensure_for_video
+
+    ensure_for_video(ep)
     start_worker()
     return job

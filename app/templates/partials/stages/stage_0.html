@@ -4,14 +4,10 @@
         <div class="agent0-hero-copy">
             {% if is_history %}
             <div class="agent0-title-row">
-                <h1 class="panel-title">Work history</h1>
-                <div class="agent0-kicker">
-                    <span class="agent0-kicker-dot" aria-hidden="true"></span>
-                    Daily signals · Updated live
-                </div>
+                <h1 class="panel-title">Approved Pitches</h1>
             </div>
             <p class="panel-desc">
-                Every trend episode you’ve worked — open a row to continue, or jump to Approve pitch.
+                Every episode with an approved pitch — view the pitch or open it to continue production.
             </p>
             {% else %}
             <div class="agent0-title-row">
@@ -60,6 +56,15 @@
                     hx-indicator="#busy"
                     hx-disabled-elt="find button[type='submit']"
                 >
+                    <div class="manual-topic-head">
+                        <span class="manual-topic-heading">Manual topic</span>
+                        <button type="button" class="research-pitch-modal-close" title="Close" aria-label="Close" onclick="this.closest('details').open = false">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                                <path d="M18 6 6 18"></path>
+                                <path d="m6 6 12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
                     <label class="manual-topic-label" for="manual-topic-title">Topic title <span class="muted">(optional)</span></label>
                     <input
                         id="manual-topic-title"
@@ -90,30 +95,6 @@
                 </form>
             </details>
             {% endif %}
-            <div class="research-view-toggle" role="tablist" aria-label="Research view">
-                <a
-                    class="research-view-toggle-btn {% if not is_history %}is-active{% endif %}"
-                    href="/studio?stage=0&research=today"
-                    hx-get="/ui/stage/0?research=today"
-                    hx-target="#workspace"
-                    hx-swap="outerHTML"
-                    hx-push-url="/studio?stage=0&research=today"
-                    hx-indicator="#busy"
-                    role="tab"
-                    aria-selected="{{ 'false' if is_history else 'true' }}"
-                >Today’s research</a>
-                <a
-                    class="research-view-toggle-btn {% if is_history %}is-active{% endif %}"
-                    href="/studio?stage=0&research=history"
-                    hx-get="/ui/stage/0?research=history"
-                    hx-target="#workspace"
-                    hx-swap="outerHTML"
-                    hx-push-url="/studio?stage=0&research=history"
-                    hx-indicator="#busy"
-                    role="tab"
-                    aria-selected="{{ 'true' if is_history else 'false' }}"
-                >Work history</a>
-            </div>
         </div>
     </div>
 
