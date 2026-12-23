@@ -132,6 +132,17 @@
                     </span>
                     <span class="nav-label">Suggestions</span>
                 </a>
+                {% if newsletter_page_enabled() %}
+                <a class="nav-link {% if page == 'newsletter' %}active{% endif %}" href="/newsletter" title="Email signups from the website">
+                    <span class="nav-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                            <path d="m22 7-10 6L2 7"></path>
+                        </svg>
+                    </span>
+                    <span class="nav-label">Newsletter</span>
+                </a>
+                {% endif %}
                 <a class="nav-link {% if page == 'settings' %}active{% endif %}" href="/settings">
                     <span class="nav-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

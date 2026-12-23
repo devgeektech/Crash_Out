@@ -66,11 +66,12 @@
                         {% if gate.episode_number %}EP-{{ gate.episode_number }}{% else %}EP{% endif %}
                     </span>
                     <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text);">
-                        {{ gate.title }}
+                        {{ gate.title|episode_title }}
                     </h3>
+                    {% if gate.title|episode_date %}<span class="muted" style="font-size: var(--fs-meta); white-space: nowrap;">{{ gate.title|episode_date }}</span>{% endif %}
                 </div>
                 <p style="font-size: var(--fs-body); color: var(--text); margin: 0 0 0.55rem; line-height: 1.45; font-weight: 400;">
-                    {{ gate.summary }}
+                    {{ gate.summary|strip_stamps }}
                 </p>
                 <div style="display: flex; justify-content: flex-end; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
                     <a href="{{ gate.deep_link }}" class="btn btn-outline" style="font-size: var(--fs-control); padding: 0.4rem 0.9rem; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;">

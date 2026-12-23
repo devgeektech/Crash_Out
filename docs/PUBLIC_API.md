@@ -5,7 +5,9 @@ Base URL (`CRASHOUT_API_BASE_URL`): `https://admin.crashout.tv`
 
 No sign-in or API key. CORS is open. Every response is JSON. The same paths work with or without the trailing slash.
 
-> These endpoints are not on the live server yet. Until the next deployment, run Studio locally and use `http://127.0.0.1:8000`.
+> These endpoints are live on `https://admin.crashout.tv`.
+
+**Do not hardcode the four characters.** The team can add characters, hide them, and change which characters an episode features. Build character pages, filters and tabs from the API responses.
 
 ## What is implemented
 
@@ -17,7 +19,7 @@ No sign-in or API key. CORS is open. Every response is JSON. The same paths work
 | Characters list | `GET /api/v1/public/characters/` | Done |
 | Character detail | `GET /api/v1/public/characters/{id}/` | Done |
 | Newsletter signup | `POST /api/v1/public/newsletter/subscribe/` | Done |
-| Character filter | `?character=gary\|linda\|chris\|chloe` | Done |
+| Character filter | `?character={id}`, for example `gary` | Done |
 | `list_badge` `NEW` / `TRENDING` / `CLASSIC` | list, detail, homepage | Done (rules below) |
 | `featured_characters` with `id` and `name` | list and detail | Done |
 | Detail: `video_url`, `duration_label`, `featured_characters`, `more_like_this` | detail | Done |
@@ -226,11 +228,7 @@ The form's `category` choices: `Tech Burnout`, `Work Drama`, `School Stress`, `F
 
 ## For the Studio team (not needed by the website)
 
-**Which episodes appear.** Those listed in Episode Management that have a merged video. They are picked up within a minute. To hide one:
-
-```sql
-UPDATE website_episodes SET is_visible = FALSE WHERE slug = '...';
-```
+**Which episodes appear.** Those listed in Episode Management that have a merged video. They are picked up within a minute. The Website column there hides or shows each one.
 
 **Images.** The hero banner and poster are made when the episode's video is generated, and reviewed under "Website artwork" on the Animation & Rendering page, where each can be regenerated. The set comes from the script, the cast and their relative heights from the Character Library (model sheets and height chart), and the banner layout from `app/static/assets/brand/hero_banner_reference.webp`. Model: `gpt-image-2.6-sunburst` at high quality, about 7 to 8 US cents per image. Older episodes without images get them from a background job.
 
@@ -248,6 +246,6 @@ UPDATE website_episodes SET is_visible = FALSE WHERE slug = '...';
 UPDATE website_episodes SET ai_copy = FALSE, attempts = 0 WHERE slug = '...';
 ```
 
-**Editing copy.** Episode text is in `website_episodes`, character page text in `website_characters`, signups in `newsletter_subscribers`.
+**Editing copy.** Episode title, web address, synopsis, description, category and characters are under "Website details" on the episode record page; automatic text does not overwrite them. Character page text and "Show on website" are under "Website profile" in Characters Library. Newsletter signups are stored in `newsletter_subscribers`; the dashboard page for them is switched off for now.
 
 **Server settings** (`.env`): `PUBLIC_BASE_URL=https://admin.crashout.tv`, `WEBSITE_BASE_URL`, `WEBSITE_SHOP_URL`, `WEBSITE_ARTWORK_ENABLED`, `OPENAI_IMAGE_MODEL`, `OPENAI_IMAGE_QUALITY`.

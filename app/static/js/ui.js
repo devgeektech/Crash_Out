@@ -424,6 +424,8 @@
         }
         const source = evt.detail && evt.detail.elt;
         title = (source && source.getAttribute("data-confirm-title")) || title;
+        kind = (source && source.getAttribute("data-confirm-kind")) || kind;
+        confirmLabel = (source && source.getAttribute("data-confirm-label")) || confirmLabel;
         openAppConfirm({
             title,
             message: question,
@@ -1973,7 +1975,7 @@ window.dashboardMetricsLoadFailed = function (section) {
     const PAGES = {
         "/": "dashboard", "/trend-research": "research", "/studio": "studio", "/agent-m": "agent-m",
         "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
-        "/suggestions": "suggestions", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
+        "/suggestions": "suggestions", "/newsletter": "newsletter", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
     };
     const STUDIO_STAGES = { 1: "studio-script", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
     const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };

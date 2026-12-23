@@ -611,8 +611,10 @@ class StateManager:
         ep = self.episodes.get(episode_id)
         if not ep:
             return None
-        new_title = (title or "").strip() or ep.title
-        ep.title = new_title
+        from app.studio.naming import keep_stamp
+
+        new_title = (title or "").strip()
+        ep.title = keep_stamp(ep.title, new_title) if new_title else ep.title
         # Keep folder stable; only update title field for POC.
         self.save_episode(episode_id)
         return ep

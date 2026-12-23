@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Newsletter — Crash Out{% endblock %}
+
+{% block content %}
+<section class="page-shell suggestions-page">
+    <div class="page-head">
+        <div>
+            <h1>Newsletter</h1>
+            <p class="muted">Email signups from the website.</p>
+        </div>
+        <form class="page-head-actions suggestions-filters" method="get" action="/newsletter">
+            <input class="input" type="search" name="q" value="{{ search }}" placeholder="Search email or source..." aria-label="Search subscribers">
+            <button type="submit" class="btn btn-sm btn-primary">Search</button>
+            {% if search %}
+            <a class="btn btn-sm btn-ghost" href="/newsletter">Clear</a>
+            {% endif %}
+            <a class="btn btn-sm btn-ghost" href="/newsletter/export.csv" download>Download CSV</a>
+        </form>
+    </div>
+
+    {% include "partials/newsletter_list.html" %}
+</section>
+{% endblock %}
