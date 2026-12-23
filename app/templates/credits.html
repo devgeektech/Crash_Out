@@ -136,24 +136,24 @@
         <div class="credits-episodes-toolbar">
             <div>
                 <h2>Episode breakdown</h2>
-                <p class="muted">Vidu scene credits and OpenAI tokens per episode</p>
+                <p class="muted">Vidu scene credits and OpenAI tokens for episodes with video renders</p>
             </div>
-            <div class="credits-episodes-search">
+            <form class="credits-episodes-search" method="get" action="/credits"
+                  hx-get="/credits" hx-target="#credits-results" hx-select="#credits-results" hx-swap="outerHTML"
+                  hx-push-url="true" hx-trigger="submit, input delay:300ms from:#creditsTableSearch">
+                <input type="hidden" name="days" value="{{ credits_window_days|default(30) }}">
                 <input
-                    type="text"
+                    type="search"
+                    name="q"
                     id="creditsTableSearch"
                     class="input"
+                    value="{{ credits_query }}"
                     placeholder="Search episode or ID..."
-                    onkeyup="filterCreditsTable()"
                 >
-                <button
-                    type="button"
-                    class="btn btn-sm btn-ghost"
-                    onclick="filterCreditsTable()"
-                    title="Search"
-                >Search</button>
-            </div>
+                <button type="submit" class="btn btn-sm btn-ghost" title="Search">Search</button>
+            </form>
         </div>
+        <div id="credits-results">
         <table class="data-table" id="creditsDataTable">
             <thead>
                 <tr>
@@ -168,9 +168,9 @@
                 </tr>
             </thead>
             <tbody>
-                {% for row in episode_breakdown %}
+                {% for row in credits_page['items'] %}
                 <tr>
-                    <td class="col-num" style="font-weight: 600; color: var(--text);">{{ loop.index }}</td>
+                    <td class="col-num" style="font-weight: 600; color: var(--text);">{{ credits_page.start_idx + loop.index0 }}</td>
                     <td class="col-title">
                         <span class="ep-title-text">{{ row.title|episode_title }}</span>
                         <div class="muted mono">{{ row.id }}</div>
@@ -205,30 +205,45 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr id="noRowsFallback">
+                <tr>
                     <td colspan="8" class="muted" style="text-align: center; padding: 1.5rem;">
+                        {% if credits_query %}
+                        No rendered episode matches "{{ credits_query }}".
+                        {% else %}
                         No video generations recorded yet. Generate scene clips in <a href="/studio?stage=0">AI Production Studio</a> to see credit logs.
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
+        {% if credits_page.total %}
+        {% set page_url = '/credits?days=' ~ credits_window_days|default(30) ~ '&q=' ~ credits_query|urlencode ~ '&page=' %}
+        <div class="notif-pager">
+            <div class="muted">
+                Showing <strong>{{ credits_page.range_str }}</strong> of <strong>{{ credits_page.total }}</strong> episodes &middot; Page {{ credits_page.page }} of {{ credits_page.total_pages }}
+            </div>
+            {% if credits_page.total_pages > 1 %}
+            {% macro page_btn(number, label, active=false) %}
+            <a class="btn{% if active %} is-page-active{% endif %}" href="{{ page_url }}{{ number }}"
+               hx-get="{{ page_url }}{{ number }}" hx-target="#credits-results" hx-select="#credits-results"
+               hx-swap="outerHTML" hx-push-url="true">{{ label }}</a>
+            {% endmacro %}
+            <div class="notif-pager-btns">
+                {% if credits_page.has_prev %}{{ page_btn(credits_page.prev_page, '« Prev') }}{% else %}<span class="btn is-disabled">« Prev</span>{% endif %}
+                {% for p in credits_page.pages_list %}
+                {% if p is none %}<span class="pager-gap">&hellip;</span>{% else %}{{ page_btn(p, p, p == credits_page.page) }}{% endif %}
+                {% endfor %}
+                {% if credits_page.has_next %}{{ page_btn(credits_page.next_page, 'Next »') }}{% else %}<span class="btn is-disabled">Next »</span>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+        </div>
     </div>
 </section>
 
 <script>
-function filterCreditsTable() {
-    var query = (document.getElementById('creditsTableSearch').value || '').toLowerCase().trim();
-    var table = document.getElementById('creditsDataTable');
-    if (!table) return;
-    var rows = table.querySelectorAll('tbody tr');
-    rows.forEach(function(row) {
-        if (row.id === 'noRowsFallback') return;
-        var text = (row.textContent || row.innerText || '').toLowerCase();
-        row.style.display = (!query || text.indexOf(query) !== -1) ? '' : 'none';
-    });
-}
-
 // Keep browser URL in sync when HTMX swaps the OpenAI window.
 document.body.addEventListener('htmx:afterSwap', function(evt) {
     var target = evt && evt.detail && evt.detail.target;

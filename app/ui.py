@@ -118,12 +118,9 @@ def _get_total_credits_used() -> float:
         return float(cached)
     try:
         from app.state import state_manager
-        from app.studio.generation import cost_summary
+        from app.studio.generation import render_costs
 
-        total = 0.0
-        for ep in state_manager.episodes.values():
-            total += float(cost_summary(ep).get("total_credits") or 0.0)
-        total = round(total, 1)
+        total = round(sum(row[1] for row in render_costs(state_manager.episodes.values())), 1)
     except Exception:
         total = 0.0
     _shell_stats_cache["credits"] = total
@@ -221,6 +218,15 @@ templates.env.globals["newsletter_page_enabled"] = lambda: NEWSLETTER_PAGE_ENABL
 from app.agents.agent_m_orchestrator import renumber_legacy_agent_text as _renumber_legacy_agent_text
 
 templates.env.filters["renumber_legacy_agent_text"] = _renumber_legacy_agent_text
+
+# Settings renders the same base.html from its own Jinja environment, so give it every
+# helper registered here. A missing one turns /settings into a 500.
+from app.auth.routes import templates as _settings_templates
+
+for _name, _fn in templates.env.filters.items():
+    _settings_templates.env.filters.setdefault(_name, _fn)
+for _name, _fn in templates.env.globals.items():
+    _settings_templates.env.globals.setdefault(_name, _fn)
 
 router = APIRouter(tags=["ui"])
 
@@ -2228,12 +2234,13 @@ def _credits_openai_payload(*, user_id: Optional[int], window_days: int) -> Dict
 
 
 @router.get("/credits", response_class=HTMLResponse)
-def ui_credits_page(request: Request, days: int = 30):
+def ui_credits_page(request: Request, days: int = 30, page: int = 1, q: str = ""):
     """Episode-by-episode credits usage and Video Generations details."""
     from urllib.parse import quote
 
+    from app.agents.agent_m_orchestrator import paginate_items
     from app.infra.openai_usage import tokens_by_episode
-    from app.studio.generation import cost_summary
+    from app.studio.generation import render_costs
 
     window_days = _parse_credits_window(request, days)
     user = get_current_user(request)
@@ -2247,10 +2254,7 @@ def ui_credits_page(request: Request, days: int = 30):
 
     breakdown = []
     total = 0.0
-    for ep in user_eps:
-        c_info = cost_summary(ep)
-        ep_total = float(c_info.get("total_credits") or 0.0)
-        ep_openai = int(openai_by_ep.get(ep.id, 0) or 0)
+    for ep, ep_total, by_scene in render_costs(user_eps):
         total += ep_total
         breakdown.append(
             {
@@ -2259,12 +2263,20 @@ def ui_credits_page(request: Request, days: int = 30):
                 "created_at": ep.created_at,
                 "episode_number": ep.episode_number,
                 "status": getattr(ep, "production_status", None) or getattr(ep, "status", None) or "draft",
-                "by_scene": c_info.get("by_scene") or {},
+                "by_scene": by_scene,
                 "total_credits": ep_total,
-                "openai_tokens": ep_openai,
+                "openai_tokens": int(openai_by_ep.get(ep.id, 0) or 0),
             }
         )
     breakdown.sort(key=lambda r: (r["total_credits"], r.get("openai_tokens") or 0, r.get("episode_number") or 0), reverse=True)
+
+    query = q.strip()
+    matches = [
+        r
+        for r in breakdown
+        if query.lower()
+        in f"{episode_title_only(r['title'])} {episode_date(r['title'], r['created_at'])} {r['id']} {r['status']}".lower()
+    ]
 
     return templates.TemplateResponse(
         request,
@@ -2274,6 +2286,8 @@ def ui_credits_page(request: Request, days: int = 30):
             "credits",
             total_credits=round(total, 1),
             episode_breakdown=breakdown,
+            credits_page=paginate_items(matches, page=page, page_size=10),
+            credits_query=query,
             vidu_credit_balance=_get_vidu_credit_balance(),
             credits_window_days=int(window_days),
             credits_window_options=[1, 7, 30, 90],
