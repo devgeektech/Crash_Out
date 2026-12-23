@@ -10,6 +10,19 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 19:43 — Credits Usage: rendered episodes only, pagination (local, not deployed)
+- The episode breakdown lists only episodes with video renders. No episodes were deleted.
+- New `render_costs()` in `app/studio/generation.py`: cost ledger rows copied onto another episode count once, on the oldest one. Used by `/credits` and the sidebar "Used" total (live: 1584 becomes 1089, because of the Hailstorm Test Copy).
+- 10 rows per page; search is now server-side (`?q=`, `?page=`), in `app/ui.py` and `app/templates/credits.html`.
+
+### 2026-12-23 19:41 — Live Vidu authentication fix; Settings 500 (second cause)
+- Live: the Vidu key saved in user 2's Settings returned 403 and overrode the working `.env` key. Cleared the saved key with `update_vidu_settings(2, clear_api_key=True)` and restarted. The app now reads the balance (21,255 credits). The old encrypted value is in `~/deploy-backups/20261223_140003/db.sql.gz`.
+- Code (local only, **not deployed**): `/settings` still fails on live with `No filter named 'strip_stamps'`. `app/ui.py` now shares all its Jinja filters and globals with the Settings environment in `app/auth/routes.py`. Checked locally: `/settings`, `/`, `/studio`, `/notifications` return 200.
+
+### 2026-12-23 19:31 — Deployed `6fbe755` to live
+- Pulled `master` on the server and restarted. Includes all of today's work above (entries saying "not deployed" are now live), the Settings crash fix and migration 005. Backup (DB, `.env`, state JSON): `~/deploy-backups/20261223_140003/`.
+- Verified: service active, login 200, `published_at` nullable, no errors since restart, public episode (3) and character APIs. Signed-in screens not clicked through.
+
 ### 2026-12-23 19:21 — No more cut-off text
 - Website synopsis and description are saved and written whole (no 160/360 limit, no "..."). Before AI copy arrives, the synopsis is the pitch's first sentence. Synopsis and character quote boxes grow to fit.
 - Removed ellipses and line clamps on dashboard screens (Trend Research, notifications, suggestions, clip tabs, errors, names). Silent limits on character website text and pasted topics are gone.
