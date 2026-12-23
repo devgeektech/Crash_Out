@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any, Dict, List, Optional
+from app.trends.excerpt import whole_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def _trend_item(
         "source": source,
         "url": url or "",
         "score": float(score or 0),
-        "snippet": (snippet or "").strip()[:400],
+        "snippet": whole_sentences(snippet),
         "fetched_at": time.time(),
         "raw": raw or {},
     }

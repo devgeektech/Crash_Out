@@ -16,6 +16,7 @@ _EPISODE_UPDATE_COLUMNS = {
     "category",
     "character_ids",
     "is_visible",
+    "published_at",
     "duration_sec",
     "ai_copy",
     "attempts",

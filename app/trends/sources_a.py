@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from app.config import config
+from app.trends.excerpt import whole_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ def _item(
         "layer": layer,
         "url": url or "",
         "score": float(score or 0),
-        "snippet": (snippet or "").strip()[:400],
+        "snippet": whole_sentences(snippet),
         "outlet": outlet or source,
         "fetched_at": time.time(),
         "raw": raw or {},
@@ -199,7 +200,7 @@ def fetch_google_trends_us() -> List[Dict[str, Any]]:
                 source="google_trends",
                 url=row.get("link") or "",
                 score=score,
-                snippet=desc[:240],
+                snippet=desc,
                 outlet="Google Trends US",
                 raw={"approx_traffic": traffic, "age_hours": row.get("age_hours")},
             )
@@ -230,7 +231,7 @@ def fetch_mainstream_rss() -> List[Dict[str, Any]]:
                     source="mainstream_rss",
                     url=row.get("link") or "",
                     score=round(base_score, 1),
-                    snippet=(row.get("description") or "")[:400],
+                    snippet=(row.get("description") or ""),
                     outlet=label,
                     raw={"age_hours": age, "pub_date": row.get("pub_date")},
                 )
@@ -273,7 +274,7 @@ def fetch_newsapi_headlines() -> List[Dict[str, Any]]:
                         source="newsapi",
                         url=art.get("url") or "",
                         score=80.0 - i,
-                        snippet=(art.get("description") or "")[:400],
+                        snippet=(art.get("description") or ""),
                         outlet=src_name,
                         raw={"source_id": (art.get("source") or {}).get("id")},
                     )
@@ -313,7 +314,7 @@ def fetch_gnews_headlines() -> List[Dict[str, Any]]:
                 source="gnews",
                 url=art.get("url") or "",
                 score=78.0 - i,
-                snippet=(art.get("description") or "")[:400],
+                snippet=(art.get("description") or ""),
                 outlet=outlet,
             )
         )
@@ -341,7 +342,7 @@ def fetch_briefing_rss() -> List[Dict[str, Any]]:
                     source="briefing_rss",
                     url=row.get("link") or "",
                     score=round(base_score, 1),
-                    snippet=(row.get("description") or "")[:400],
+                    snippet=(row.get("description") or ""),
                     outlet=label,
                     raw={"age_hours": age, "pub_date": row.get("pub_date")},
                 )
@@ -438,7 +439,7 @@ def fetch_mainstream_bridges_from_youtube(
                     source="youtube_mainstream_bridge",
                     url=row.get("link") or "",
                     score=round(base_score, 1),
-                    snippet=(row.get("description") or "")[:400],
+                    snippet=(row.get("description") or ""),
                     outlet="Google News (YT bridge)",
                     raw={
                         "seed_youtube_title": title,

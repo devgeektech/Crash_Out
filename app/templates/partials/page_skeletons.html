@@ -77,7 +77,7 @@
                                 <h1 class="panel-title">Trend research</h1>
                                 <div class="agent0-kicker"><span class="agent0-kicker-dot"></span>Daily signals · Updated live</div>
                             </div>
-                            <p class="panel-desc panel-desc-single">Find the stories that are breaking through today, then turn the strongest signal into a Crash-Out scene.</p>
+                            <p class="panel-desc panel-desc-single">Find the stories that are breaking through today, then turn the strongest signal into a Crash-Out episode.</p>
                         </div>
                         <div class="agent0-hero-actions sk-row">{{ button('7rem') }}{{ button('7.5rem') }}</div>
                     </div>
@@ -147,13 +147,17 @@
         {{ stepper(3) }}
         <main class="main-wrapper main-wrapper-single">
             <div class="center-content">
+                <div class="stage-publish">
                 <section class="panel stage-card">
                     <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Publishing &amp; Merchandising</h2>{{ bar('30rem') }}</span>{{ button('8rem') }}</div>
                     <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('60%') }}</div>
                     <div class="sk-grid" style="--sk-min: 200px;">{% for name in ['YouTube', 'TikTok', 'Instagram', 'Shopify'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('5rem', '1.3rem') }}</span>{% endfor %}</div>
+                </section>
+                <section class="panel stage-card">
                     <h2>Social platforms</h2>
                     <div class="sk-grid" style="--sk-min: 285px;">{% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('30%') }}{{ bar('90%') }}{{ bar('30%') }}{{ bar('95%') }}{{ bar('80%') }}{{ bar('65%') }}</span>{% endfor %}</div>
                 </section>
+                </div>
             </div>
         </main>
     </div>

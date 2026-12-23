@@ -37,8 +37,8 @@ _COPY_PROMPT = (
     "(Gary the dad, Linda the mom, Chris the teenage son, Chloe the young daughter). "
     "Return JSON with exactly these keys: "
     '"category": one of tech-burnout, family-chaos, wellness-scams, economy; '
-    '"synopsis": one spoiler-free sentence, at most 120 characters; '
-    '"description": one or two sentences, at most 280 characters. '
+    '"synopsis": one complete spoiler-free sentence, about 120 characters; '
+    '"description": one or two complete sentences, about 280 characters. '
     "Never name real brands, publications, products, apps or real people."
 )
 
@@ -78,10 +78,7 @@ def write_copy(record: Dict[str, Any], ep: Any, api_key: str) -> Dict[str, str]:
         logger.debug("OpenAI usage was not recorded", exc_info=True)
 
     data = json.loads(body["choices"][0]["message"]["content"])
-    out = {
-        key: " ".join(str(data.get(key) or "").split())[:limit]
-        for key, limit in (("synopsis", 160), ("description", 360))
-    }
+    out = {key: " ".join(str(data.get(key) or "").split()) for key in ("synopsis", "description")}
     out = {key: value for key, value in out.items() if value}
     if data.get("category") in catalog.CATEGORIES:
         out["category"] = data["category"]
@@ -124,6 +121,29 @@ def _write_missing_copy(record: Dict[str, Any], ep: Any) -> None:
             record["episode_id"], mark_attempt=True, attempts=record["attempts"] + 1,
             last_error=str(exc)[:500],
         )
+
+
+_writing: set = set()
+_writing_lock = threading.Lock()
+
+
+def write_copy_soon(record: Dict[str, Any], ep: Any) -> None:
+    """Write the copy now for a row the periodic job does not cover yet (episode still in the Studio)."""
+    if record["ai_copy"] or not _may_try(record):
+        return
+    with _writing_lock:
+        if ep.id in _writing:
+            return
+        _writing.add(ep.id)
+
+    def _run() -> None:
+        try:
+            _write_missing_copy(record, ep)
+        finally:
+            with _writing_lock:
+                _writing.discard(ep.id)
+
+    threading.Thread(target=_run, daemon=True, name=f"website-copy-{ep.id}").start()
 
 
 def run_once() -> None:

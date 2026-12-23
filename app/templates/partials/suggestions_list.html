@@ -22,11 +22,7 @@
                 </td>
                 <td><span class="badge suggestion-category">{{ s.category }}</span></td>
                 <td class="suggestion-story">
-                    {% set _long = s.message|length > 220 or s.message.count('\n') > 2 %}
-                    <p class="suggestion-message{% if _long %} is-clamped{% endif %}">{{ s.message }}</p>
-                    {% if _long %}
-                    <button type="button" class="suggestion-more" onclick="var open = !this.previousElementSibling.classList.toggle('is-clamped'); this.textContent = open ? 'Show less' : 'Read more';">Read more</button>
-                    {% endif %}
+                    <p class="suggestion-message">{{ s.message }}</p>
                 </td>
                 <td class="suggestion-date">
                     {{ s.created_at.strftime('%b %d, %Y') }}

@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from app.public_api import repository
 from app.public_api.services import episodes as catalog
+from app.public_api.services import sync
 from app.studio.episode_info import public_title
 
 logger = logging.getLogger("app.public_api.admin")
@@ -65,22 +66,39 @@ def save_episode_details(
     # Matching the script means "no choice made", so later script edits still apply.
     if set(chosen) == known.intersection(catalog.character_ids_of(ep)):
         chosen = []
+    # A new title renames the episode itself, not only its website page.
+    if title != public_title(ep):
+        from app.studio.rename import rename_everywhere
+
+        rename_everywhere(ep, title)
+    # An untouched address is left out, so a rename can move it (pages not live yet).
+    address = {} if slug == records[ep.id]["slug"] else {"slug": slug}
     repository.update_episode_record(
         ep.id,
         title=title,
-        slug=slug,
-        synopsis=" ".join(synopsis.split())[:160],
-        description=" ".join(description.split())[:360],
+        **address,
+        synopsis=" ".join(synopsis.split()),
+        description=" ".join(description.split()),
         category=category,
         character_ids=json.dumps(chosen) if chosen else None,
         ai_copy=True,
     )
 
 
-def sync_title(ep: Any) -> None:
-    """Carry a Studio rename over to the website."""
+def sync_title(ep: Any, old_title: str) -> None:
+    """Carry a rename over to the website."""
     try:
-        repository.update_episode_record(ep.id, title=public_title(ep)[:255])
+        records = {r["episode_id"]: r for r in repository.list_episode_records()}
+        record = records.get(ep.id)
+        if not record:
+            return
+        fields: Dict[str, Any] = {"title": public_title(ep)[:255]}
+        # Nobody has a link to a page that is not live yet, so its automatic address can follow.
+        if record["published_at"] is None:
+            others = {r["slug"] for eid, r in records.items() if eid != ep.id}
+            if record["slug"] == catalog._slugify(old_title, others):
+                fields["slug"] = catalog._slugify(fields["title"], others)
+        repository.update_episode_record(ep.id, **fields)
     except Exception:
         logger.warning("Website title for %s was not updated", ep.id, exc_info=True)
 
@@ -109,17 +127,13 @@ def character_page(character_id: str, episodes: Sequence[Any]) -> Dict[str, Any]
 
 def save_character_page(character_id: str, fields: Dict[str, Any], dynamics: List[Dict[str, str]]) -> None:
     data: Dict[str, Any] = {
-        key: str(fields.get(key) or "").strip()[:limit]
-        for key, limit in (
-            ("tagline", 120),
-            ("role_line", 160),
-            ("signature_quote", 300),
-            ("bio", 1200),
-            ("stress_label", 60),
-            ("stress_caption", 200),
-            ("voice_line_quote", 300),
+        key: str(fields.get(key) or "").strip()
+        for key in (
+            "tagline", "role_line", "signature_quote", "bio", "stress_label", "stress_caption", "voice_line_quote",
         )
     }
+    if len(data["stress_label"]) > 60:  # the database column holds 60
+        raise ValueError("Keep the stress label to 60 characters or fewer.")
     try:
         data["stress_level"] = min(100, max(0, int(fields.get("stress_level") or 0)))
     except (TypeError, ValueError):
@@ -132,8 +146,8 @@ def save_character_page(character_id: str, fields: Dict[str, Any], dynamics: Lis
 
     rows = []
     for row in dynamics:
-        title = str(row.get("title") or "").strip()[:80]
-        body = str(row.get("body") or "").strip()[:300]
+        title = str(row.get("title") or "").strip()
+        body = str(row.get("body") or "").strip()
         if title and body:
             rows.append(
                 {"title": title, "accent": row.get("accent") if row.get("accent") in ACCENTS else "pink", "body": body}
@@ -149,8 +163,21 @@ def website_character_options() -> List[Dict[str, str]]:
 def episode_form(ep: Any) -> Optional[Dict[str, Any]]:
     """Values for the "Website details" form, or None when the episode has no video."""
     record = episode_records().get(ep.id)
+    return _form_values(ep, record) if record else None
+
+
+def studio_form(ep: Any) -> Optional[Dict[str, Any]]:
+    """The same form on the Publishing page, before the episode is live."""
+    record = catalog.studio_record(ep)
     if not record:
         return None
+    if record["published_at"] is None:
+        # The periodic job only covers live episodes, so ask for this one's text now.
+        sync.write_copy_soon(record, ep)
+    return _form_values(ep, record)
+
+
+def _form_values(ep: Any, record: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "record": record,
         "categories": catalog.CATEGORIES,

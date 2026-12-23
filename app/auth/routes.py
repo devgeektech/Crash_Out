@@ -96,6 +96,17 @@ def _get_vidu_credit_balance() -> Dict[str, Any]:
         }
 
 
+def _newsletter_page_enabled() -> bool:
+    try:
+        from app.ui import NEWSLETTER_PAGE_ENABLED
+
+        return bool(NEWSLETTER_PAGE_ENABLED)
+    except Exception:
+        return False
+
+
+# The sidebar in base.html calls these, so this renderer needs them as well as app/ui.py's.
+templates.env.globals["newsletter_page_enabled"] = _newsletter_page_enabled
 templates.env.globals["static_cache_bust"] = _static_cache_bust
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
