@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from app.config import config
+from app.trends.excerpt import whole_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ def _item(
         "layer": layer,
         "url": url or "",
         "score": float(score or 0),
-        "snippet": (snippet or "").strip()[:400],
+        "snippet": whole_sentences(snippet),
         "outlet": outlet or source,
         "fetched_at": time.time(),
         "raw": raw or {},
@@ -256,7 +257,7 @@ def _fetch_reddit_praw(subs: List[str]) -> List[Dict[str, Any]]:
                         source=f"reddit/{sub}",
                         url=f"https://www.reddit.com{getattr(post, 'permalink', '')}",
                         score=min(500.0, ups + comments * 2.0),
-                        snippet=(getattr(post, "selftext", None) or "")[:240],
+                        snippet=(getattr(post, "selftext", None) or ""),
                         outlet=f"r/{sub}",
                         raw={"ups": ups, "comments": comments},
                     )
@@ -522,7 +523,7 @@ def fetch_youtube_trending() -> List[Dict[str, Any]]:
                         source="youtube_trending",
                         url=f"https://www.youtube.com/watch?v={item.get('id')}",
                         score=round(score, 1),
-                        snippet=(snip.get("description") or "")[:240],
+                        snippet=(snip.get("description") or ""),
                         outlet=label,
                         raw={
                             "category": cat,

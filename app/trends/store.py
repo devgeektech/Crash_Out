@@ -568,13 +568,11 @@ def save_manual_brief(
     if not heading:
         first = re_split_sentence(text)
         heading = first
-    if len(heading) > 140:
-        heading = heading[:137].rstrip() + "…"
     manual_id = uuid.uuid4().hex[:12]
     item = {
         "title": heading,
-        "snippet": text[:4000],
-        "summary": text[:4000],
+        "snippet": text,
+        "summary": text,
         "layer": "A",
         "outlet": "Manual brief",
         "source": "Manual brief",

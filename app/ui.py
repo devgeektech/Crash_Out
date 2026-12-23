@@ -3726,7 +3726,7 @@ def _attach_created_pitch(
         ep.available_concepts = [concept]
         ep.selected_concept = concept
         if headline:
-            ep.title = headline[:120]
+            ep.title = headline
         if merch:
             ep.merch_punchline = merch
         set_production_status(ep, "draft")
@@ -4069,7 +4069,7 @@ def _spawn_episode_for_new_pitch(
     ep.available_concepts = [concept]
     ep.selected_concept = concept
     if episode_name:
-        ep.title = episode_name[:120]
+        ep.title = episode_name
         ep.merch_punchline = episode_name
     set_production_status(ep, "draft")
     ep.current_gateway = 1
@@ -4139,7 +4139,7 @@ def _apply_regenerated_pitch(
         ep.available_concepts = [concept]
         ep.selected_concept = concept
         if episode_name:
-            ep.title = episode_name[:120]
+            ep.title = episode_name
             ep.merch_punchline = episode_name
         set_production_status(ep, "draft")
         state_manager.save()
@@ -4157,7 +4157,7 @@ def _apply_regenerated_pitch(
     except Exception:
         pass
     if guidance:
-        note = f"{note}: {guidance[:160]}"
+        note = f"{note}: {guidance}"
     orchestrator.log(ep.id, note)
     return ep
 
@@ -4335,7 +4335,7 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
         pitch.get("episode_name") or pitch.get("headline") or pitch.get("title") or ""
     ).strip()
     if episode_name:
-        ep.title = episode_name[:120]
+        ep.title = episode_name
         ep.merch_punchline = episode_name
     else:
         ep.merch_punchline = str(pitch.get("merch_punchline") or "").strip()

@@ -1,7 +1,7 @@
 {% set record = web_form.record %}
 {% set in_studio = in_studio|default(false) %}
 {% set not_live = record.published_at is none %}
-<section class="{{ 'section-block publish-step' if in_studio else 'panel stage-card' }} website-panel" id="website">
+<section class="panel stage-card website-panel" id="website">
     <div class="section-head website-panel-head">
         <div>
             <h3>Website details</h3>
@@ -36,10 +36,10 @@
             <span class="muted form-hint">Changing this breaks links that were already shared.</span>
         </label>
         <label class="full">Short synopsis
-            <input class="input" name="synopsis" value="{{ record.synopsis }}" maxlength="160">
+            <textarea class="input" name="synopsis" rows="1">{{ record.synopsis }}</textarea>
         </label>
         <label class="full">Description
-            <textarea class="input" name="description" rows="3" maxlength="360">{{ record.description }}</textarea>
+            <textarea class="input" name="description" rows="3">{{ record.description }}</textarea>
         </label>
         <fieldset class="full check-group">
             <legend>Characters in this episode</legend>

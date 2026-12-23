@@ -77,8 +77,8 @@ def save_episode_details(
         ep.id,
         title=title,
         **address,
-        synopsis=" ".join(synopsis.split())[:160],
-        description=" ".join(description.split())[:360],
+        synopsis=" ".join(synopsis.split()),
+        description=" ".join(description.split()),
         category=category,
         character_ids=json.dumps(chosen) if chosen else None,
         ai_copy=True,
@@ -127,17 +127,13 @@ def character_page(character_id: str, episodes: Sequence[Any]) -> Dict[str, Any]
 
 def save_character_page(character_id: str, fields: Dict[str, Any], dynamics: List[Dict[str, str]]) -> None:
     data: Dict[str, Any] = {
-        key: str(fields.get(key) or "").strip()[:limit]
-        for key, limit in (
-            ("tagline", 120),
-            ("role_line", 160),
-            ("signature_quote", 300),
-            ("bio", 1200),
-            ("stress_label", 60),
-            ("stress_caption", 200),
-            ("voice_line_quote", 300),
+        key: str(fields.get(key) or "").strip()
+        for key in (
+            "tagline", "role_line", "signature_quote", "bio", "stress_label", "stress_caption", "voice_line_quote",
         )
     }
+    if len(data["stress_label"]) > 60:  # the database column holds 60
+        raise ValueError("Keep the stress label to 60 characters or fewer.")
     try:
         data["stress_level"] = min(100, max(0, int(fields.get("stress_level") or 0)))
     except (TypeError, ValueError):
@@ -150,8 +146,8 @@ def save_character_page(character_id: str, fields: Dict[str, Any], dynamics: Lis
 
     rows = []
     for row in dynamics:
-        title = str(row.get("title") or "").strip()[:80]
-        body = str(row.get("body") or "").strip()[:300]
+        title = str(row.get("title") or "").strip()
+        body = str(row.get("body") or "").strip()
         if title and body:
             rows.append(
                 {"title": title, "accent": row.get("accent") if row.get("accent") in ACCENTS else "pink", "body": body}

@@ -10,6 +10,17 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 19:21 — No more cut-off text
+- Website synopsis and description are saved and written whole (no 160/360 limit, no "..."). Before AI copy arrives, the synopsis is the pitch's first sentence. Synopsis and character quote boxes grow to fit.
+- Removed ellipses and line clamps on dashboard screens (Trend Research, notifications, suggestions, clip tabs, errors, names). Silent limits on character website text and pasted topics are gone.
+- News and Reddit excerpts keep whole sentences (`app/trends/excerpt.py`). Topics already stored stay as they are until the next Find Trends.
+- Still limited on purpose: platform posting limits (YouTube title 100), database columns (title, web address, stress label) and text sent to AI models.
+- Files: `app/public_api/services/`, `app/trends/`, `app/ui.py`, `app/engines/vidu_engine.py`, `app/studio/script_job.py`, `app/templates/`, `app/static/css/app.css`. Checked in-process; not looked at in a browser. Not committed or deployed.
+
+### 2026-12-23 19:17 — Publishing & Merchandising: one card per section
+- A3 was a single card. Now four: page header with platform connections, Social platforms, Shopify merch drop, Website details. The loading skeleton is split the same way.
+- Files: `partials/stages/stage_4.html`, `partials/episode_website_form.html`, `partials/page_skeletons.html`, `app/static/css/app.css`. Markup checked by rendering; not looked at in a browser. Not committed or deployed.
+
 ### 2026-12-23 19:14 — Fixed: Settings page crashed (500)
 - `base.html` calls `newsletter_page_enabled()`, which was registered only in `app/ui.py`'s template environment. Settings is rendered by `app/auth/routes.py`, which has its own. Registered it there too.
 - Introduced with `65852c6`, so **live has the same fault** until this is deployed.

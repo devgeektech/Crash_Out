@@ -70,16 +70,10 @@ def _is_public(ep: Any) -> bool:
     return is_final_episode(ep) and _has_video(ep)
 
 
-def _shorten(text: str, limit: int) -> str:
-    """Whole sentences when they fit, otherwise whole words."""
+def _first_sentence(text: str) -> str:
+    """The opening sentence, complete. All of the text when it has only one."""
     text = " ".join(str(text or "").split())
-    if len(text) <= limit:
-        return text
-    cut = text[:limit]
-    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
-    if end >= limit // 3:
-        return cut[: end + 1]
-    return cut.rsplit(" ", 1)[0].rstrip(",;:-") + "..."
+    return re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0]
 
 
 def _guess_category(text: str) -> str:
@@ -127,8 +121,8 @@ def _new_record(ep: Any, taken_slugs: set) -> Dict[str, Any]:
         "episode_id": ep.id,
         "slug": _slugify(title, taken_slugs),
         "title": title,
-        "synopsis": _shorten(text, 140),
-        "description": _shorten(text, 320),
+        "synopsis": _first_sentence(text),
+        "description": " ".join(text.split()),
         "category": _guess_category(f"{title} {text}"),
         "duration_sec": duration,
         "published_at": _published_at(ep),

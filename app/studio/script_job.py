@@ -73,7 +73,7 @@ def start_script_job(
                 {
                     "episode_id": eid,
                     "concept": dict(concept or {}),
-                    "episode_name": str(episode_name or "")[:120],
+                    "episode_name": str(episode_name or ""),
                     "user_id": user_id,
                 }
             )
@@ -99,7 +99,7 @@ def start_script_job(
             "message": "Generating Script…",
             "error": "",
             "episode_id": str(episode_id or ""),
-            "episode_title": str(episode_name or "")[:120],
+            "episode_title": str(episode_name or ""),
             "started_at": time.time(),
             "finished_at": 0.0,
             "user_id": user_id,

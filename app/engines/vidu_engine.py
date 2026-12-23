@@ -143,10 +143,7 @@ def format_vidu_network_error(exc: BaseException, *, where: str = "Vidu API") ->
         reason = "SSL/TLS error talking to api.vidu.com."
     else:
         reason = f"Network error talking to api.vidu.com ({exc.__class__.__name__})."
-    # Keep a compact raw snippet for support/debug (full text is in app.log).
     snippet = raw.replace("\n", " ")
-    if len(snippet) > 220:
-        snippet = snippet[:217] + "..."
     return f"{where}: {reason} Detail: {snippet}"
 
 

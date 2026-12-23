@@ -201,7 +201,7 @@ def _write_heuristic(trends: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         titles = [str(t.get("title") or "").strip() for t in bucket if t.get("title")]
         hook_trend = titles[0] if titles else "suburban status anxiety"
         theme = _theme_label(hook_trend)
-        short = _short_title(theme, max_len=42)
+        short = _clean_title(theme)
         premise_bits = "; ".join(titles[:3])
         concepts.append(
             _normalize_concept(
@@ -255,12 +255,10 @@ def _theme_label(trend: str) -> str:
     return "Suburban Status Anxiety"
 
 
-def _short_title(text: str, max_len: int = 42) -> str:
+def _clean_title(text: str) -> str:
     cleaned = re.sub(r"\s+", " ", text or "").strip()
     cleaned = re.sub(r"[\"']", "", cleaned)
-    if len(cleaned) <= max_len:
-        return cleaned or "Suburban Meltdown"
-    return cleaned[: max_len - 1].rstrip() + "…"
+    return cleaned or "Suburban Meltdown"
 
 
 def _merch_from_trend(trend: str, fallback: str) -> str:

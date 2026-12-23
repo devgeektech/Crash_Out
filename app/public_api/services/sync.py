@@ -37,8 +37,8 @@ _COPY_PROMPT = (
     "(Gary the dad, Linda the mom, Chris the teenage son, Chloe the young daughter). "
     "Return JSON with exactly these keys: "
     '"category": one of tech-burnout, family-chaos, wellness-scams, economy; '
-    '"synopsis": one spoiler-free sentence, at most 120 characters; '
-    '"description": one or two sentences, at most 280 characters. '
+    '"synopsis": one complete spoiler-free sentence, about 120 characters; '
+    '"description": one or two complete sentences, about 280 characters. '
     "Never name real brands, publications, products, apps or real people."
 )
 
@@ -78,10 +78,7 @@ def write_copy(record: Dict[str, Any], ep: Any, api_key: str) -> Dict[str, str]:
         logger.debug("OpenAI usage was not recorded", exc_info=True)
 
     data = json.loads(body["choices"][0]["message"]["content"])
-    out = {
-        key: " ".join(str(data.get(key) or "").split())[:limit]
-        for key, limit in (("synopsis", 160), ("description", 360))
-    }
+    out = {key: " ".join(str(data.get(key) or "").split()) for key in ("synopsis", "description")}
     out = {key: value for key, value in out.items() if value}
     if data.get("category") in catalog.CATEGORIES:
         out["category"] = data["category"]

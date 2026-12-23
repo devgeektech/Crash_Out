@@ -27,7 +27,8 @@
 {% set ig_connected = ig_cred.get('connected') or ig_cred.get('oauth_complete') %}
 {% set shop_connected = shop_cred.get('connected') or shop_cred.get('oauth_complete') %}
 
-<section class="panel stage-card stage-publish">
+<div class="stage-publish">
+<section class="panel stage-card">
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Publishing & Merchandising</h1>
@@ -147,10 +148,12 @@
 
     {% if not package_ready %}
     <div class="empty-state">Approve the master video in Animation &amp; Rendering to build the publish package.</div>
-    {% else %}
+    {% endif %}
+</section>
 
+    {% if package_ready %}
     {# —— Social platforms —— #}
-    <div class="section-block publish-step">
+    <section class="panel stage-card">
         <div class="section-head">
             <div>
                 <h3>Social platforms</h3>
@@ -332,10 +335,10 @@
                 </div>
             </article>
         </div>
-    </div>
+    </section>
 
     {# —— Shopify —— #}
-    <div class="section-block publish-step">
+    <section class="panel stage-card">
         <div class="section-head">
             <div>
                 <h3>Shopify merch drop</h3>
@@ -454,7 +457,7 @@
                 {% endif %}
             </div>
         </article>
-    </div>
+    </section>
 
     {% if web_form %}
     {% set in_studio = true %}
@@ -462,7 +465,7 @@
     {% endif %}
 
     {% endif %}
-</section>
+</div>
 
 {# Dummy publish overlay — single channel or final authorize #}
 <div id="publish-run-overlay" class="publish-run-overlay" hidden aria-live="polite">

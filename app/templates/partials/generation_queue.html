@@ -57,7 +57,7 @@
             {% for v in versions[-5:] %}
             <li>
                 v{{ v.version }} · {{ v.engine }}
-                · {{ (v.prompt or '')[:60] }}{% if (v.prompt or '')|length > 60 %}…{% endif %}
+                · {{ v.prompt or '' }}
                 {% if v.path %}
                 <button class="btn btn-sm btn-ghost" type="button"
                         hx-post="/ui/clips/{{ sid }}/restore/{{ v.version }}"
