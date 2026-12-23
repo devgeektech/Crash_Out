@@ -30,7 +30,17 @@ No sign-in or API key. CORS is open. Every response is JSON. The same paths work
 - **`video_url` is an MP4, not HLS (`.m3u8`).** Use it directly in `<video src>`. It redirects to a temporary storage link, so keep the `video_url` itself and never store the redirected link.
 - **`view_count` is `0` for now.** Views per episode are not collected yet.
 - **Optional fields are left out, not sent as `null`:** `list_badge`, `shop_label`, `shop_href`, `related_merch`, `next_episode`, `voice_clip_url`, `shop_url`. `next` and `previous` in the list are `null` when there is no such page.
-- **`home_filter_id`** is `{character who speaks most}-fails`, for example `linda-fails`. Please confirm this is what the homepage filter expects.
+- **`home_filter_id`** is `{character who speaks most}-fails`: `gary-fails`, `linda-fails`, `chris-fails` or `chloe-fails` (confirmed with the website). The homepage has only the latest 6 episodes, so a filter can be empty.
+
+## Image paths to allow (`next/image`)
+
+All on `admin.crashout.tv`:
+
+| Path | Used for |
+| --- | --- |
+| `/api/v1/public/media/**` | Posters and hero banners |
+| `/characters/**` | Character portraits (the URL has a `?v=` query, so do not restrict `search`) |
+| `/static/assets/brand/**` | Stand-in image while an episode has no poster or banner yet |
 
 ## Homepage
 
@@ -207,6 +217,8 @@ Limit per 10 minutes: 5 per email address and 30 per calling IP. If your server 
 ```json
 { "name": "John", "email": "john@example.com", "category": "Family Chaos", "message": "...", "hp_field": "" }
 ```
+
+The form's `category` choices: `Tech Burnout`, `Work Drama`, `School Stress`, `Family Chaos`, `Dating & Relationships`, `Roommate Wars`, `Neighbor & HOA Beef`, `Money Problems`, `Customer Service`, `Everything Else`.
 
 `201 {"success": true, "message": "...", "id": 12}`. Errors: `422` (with `errors` per field), `429`, `503`. Keep `hp_field` as a hidden, empty input; it catches bots.
 

@@ -188,3 +188,10 @@
     </div>
 
 </div>
+
+{% if oob %}
+{% from "partials/agent_m_header.html" import status_pill, kpi_grid, jump_bar %}
+{{ status_pill(overview, True) }}
+{{ kpi_grid(overview, True) }}
+{{ jump_bar(overview, True) }}
+{% endif %}

@@ -164,7 +164,7 @@
         <div class="panel agent-m-hero">
             <div class="agent-m-hero-top">
                 <div class="agent-m-hero-copy sk-col"><h1 style="color: #fff;">Agent M — Master Supervisor &amp; Orchestration Board</h1>{{ bar('90%') }}{{ bar('60%') }}</div>
-                <div class="agent-m-hero-actions sk-row">{{ button('8rem') }}{{ button('6rem') }}{{ button('9rem') }}</div>
+                <div class="agent-m-hero-actions sk-row">{{ button('8rem') }}{{ button('6rem') }}</div>
             </div>
             <div class="agent-m-kpi-grid">{% for i in range(4) %}<div class="sk-col">{{ bar('60%', '0.6rem') }}{{ bar('45%', '1.3rem') }}{{ bar('70%', '0.6rem') }}</div>{% endfor %}</div>
         </div>
@@ -214,7 +214,6 @@
     <section class="page-shell">
         <div class="page-head"><span class="sk-row">{{ circle('2rem') }}{{ bar('26rem', '1.5rem') }}</span>{{ button('9rem') }}</div>
         <section class="panel stage-card sk-col">
-            {{ bar('28rem', '1.3rem') }}{{ bar('36rem') }}
             <div class="sk-grid sk-grid-5">{% for i in range(5) %}<span class="sk-box sk-center">{{ bar('3rem') }}{{ bar('6rem', '0.6rem') }}</span>{% endfor %}</div>
             <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('92%') }}{{ bar('78%') }}</div>
             {% for i in range(3) %}<div class="sk-box"><div class="sk-row">{{ circle('2.4rem') }}<span class="sk-col sk-grow">{{ bar('10rem') }}{{ bar('60%') }}</span></div></div>{% endfor %}

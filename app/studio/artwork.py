@@ -311,10 +311,13 @@ def generate(ep: Any, kinds: Optional[Sequence[str]] = None, *, force: bool = Fa
     return True
 
 
-def ensure_for_video(ep: Any) -> None:
-    """Called when clips are queued. Never lets artwork break video generation."""
+def ensure_for_video(ep: Any, *, force: bool = False) -> None:
+    """
+    Called when clips are queued. Never lets artwork break video generation.
+    ``force`` (a person clicked) retries at once after an earlier failure.
+    """
     try:
-        generate(ep)
+        generate(ep, force=force)
     except Exception:
         logger.warning("Could not start artwork for %s", getattr(ep, "id", "?"), exc_info=True)
 

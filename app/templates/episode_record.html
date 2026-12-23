@@ -17,15 +17,8 @@
     </div>
 
     <section class="panel stage-card" style="margin-bottom: 1.1rem;">
-        <div class="panel-header">
-            <div>
-                <h2 class="panel-title" style="font-size: var(--fs-title); font-weight: 700; color: var(--text);">{{ ep.title }}</h2>
-                <p class="panel-desc muted" style="margin: 0.15rem 0 0;">Review the 4-clip episodic script and character prompts before inspecting the rendered video clips.</p>
-            </div>
-        </div>
-
         {% if ep.script and ep.script.scenes %}
-        <div id="record-script-tabs-wrapper" style="margin-top: 0.75rem;">
+        <div id="record-script-tabs-wrapper">
             <!-- Clip Navigation Tabs -->
             <div class="scene-tabs" role="tablist" aria-label="Script scenes">
                 {% for sc in ep.script.scenes %}
@@ -130,7 +123,7 @@
                 <details class="vidu-prompt-accordion" style="margin-bottom: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);" {% if not sc.dialogue %}open{% endif %}>
                     <summary style="padding: 0.65rem 0.7rem; font-size: var(--fs-control); font-weight: 600; cursor: pointer; color: var(--text); display: flex; align-items: center; justify-content: space-between; background: var(--surface-2); border-radius: var(--radius-sm);">
                         <span>Vidu Q4 Video Prompt &amp; Reference Tags</span>
-                        <span class="muted" style="font-size: var(--fs-control); font-weight: 400;">(Raw prompt)</span>
+                        <span class="vidu-prompt-chevron" aria-hidden="true"></span>
                     </summary>
                     <div style="padding: 0.65rem;">
                         <textarea
@@ -166,7 +159,7 @@
         }
         </script>
         {% else %}
-        <div class="empty-state" style="margin-top: 0.75rem;">No script lines available for this episode record.</div>
+        <div class="empty-state">No script lines available for this episode record.</div>
         {% endif %}
     </section>
 
@@ -213,6 +206,9 @@
                 {% else %}
                 <div class="empty-state">No scene clips stored for this record.</div>
                 {% endif %}
+                {% set cards = scene_cards|default([]) %}
+                {% set artwork_episode_id = ep.id %}
+                {% include "partials/artwork_slot.html" %}
             </div>
         </div>
 

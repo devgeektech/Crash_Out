@@ -10,6 +10,35 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 — Agent M: Refresh updates the whole board; Agent 0 button removed
+- Refresh reloaded only the lists, so the header figures and tab counts stayed stale and the click looked dead. The telemetry refresh (button and 15s poll) now updates them too; the button spins and a toast shows the time.
+- Removed "Run Agent 0 Ingest" and its now-unused route `/agent-m/trigger-agent0`. Trend Research and the daily schedule still run the ingest.
+- Files: `app/templates/agent_m.html`, `partials/agent_m_header.html` (new), `partials/agent_m_telemetry.html`, `partials/page_skeletons.html`, `app/ui.py`, `app/static/css/app.css`.
+
+### 2026-12-23 — Notifications: counts update on Mark Read, no pink rows
+- Mark Read and Mark All as Read now refresh the list, the "Unread" chip and the bell without a page reload, keeping the current tab and page. Before, only the button changed.
+- The bell no longer shows a cached (up to 45s old) count after marking read or on this page.
+- Unread rows lost the pink background and side bar, and all "Open" buttons share one outline style.
+- Files: `app/templates/notifications.html`, `app/templates/base.html`, `app/ui.py`, `app/static/css/app.css`.
+
+### 2026-12-23 — Episode record page: cleaner header, prompt arrow, artwork review
+- Removed the repeated title and description above the clip tabs; the back-button title row now has the same space (12px) on all sides.
+- The Vidu Q4 prompt row shows an open/close arrow instead of "(Raw prompt)".
+- The hero banner and poster, with Regenerate, sit beside Clip 5 as on Animation & Rendering. The artwork endpoints take `episode_id` so they act on the episode shown, not the Studio's active one.
+- Files: `app/templates/episode_record.html`, `partials/artwork_slot.html` (new), `partials/episode_artwork_panel.html`, `partials/scene_videos_grid.html`, `partials/page_skeletons.html`, `app/static/css/app.css`, `app/ui.py`.
+
+### 2026-12-23 — Scriptwriter button is now Generate Video/Poster
+- One click queues the clips and creates any missing hero banner and poster (already wired; the label now says so). The same label is used in the hints that point to the button.
+- A click now retries images at once after an earlier failure, instead of skipping them for an hour (or for good after three tries). Existing images are not remade; the toast says when images are being created.
+- Files: `app/templates/partials/stages/stage_2.html`, `stage_3.html`, `partials/scene_videos_grid.html`, `partials/render_status_panel.html`, `app/studio/artwork.py`, `app/studio/worker.py`, `app/ui.py`.
+
+### 2026-12-23 — Test artwork placed on the live server (before the code push)
+- Hero banner and poster for the 3 live Episode Management episodes, made locally from live's scripts and copied to live `outputs/website/artwork/` (also in S3). No live code, database or service change. All 6 URLs under `https://admin.crashout.tv/outputs/website/artwork/` return 200.
+- They are **not linked** to the episodes yet: live has no `episode_artwork` table until the deploy. To reuse them, insert these rows after the migration and **before** restarting the service, or the website sync generates new ones.
+  - `ep_1794920700`: hero `episode-2-tiktok-trends-generational-meltdown-hero-1798024822-15abcc.webp`, poster `episode-2-tiktok-trends-generational-meltdown-poster-1798024828-f95de8.webp`, source_hash `0516e19e40fa0744b25165547de7e0228a4fa7ce1333e9f6356e0859995ced43`
+  - `ep_1794988800`: hero `episode-1-tiktok-trends-november-2026-the-crash-out-hero-1798024947-0ae65d.webp`, poster `episode-1-tiktok-trends-november-2026-the-crash-out-poster-1798024882-ee1c21.webp`, source_hash `cb67b5ba9baf60bb15bc99304159236647903351b6da9a2b1c5606da3d3c48a0`
+  - `ep_1797941591`: hero `the-hailstorm-exception-hero-1798024878-77233a.webp`, poster `the-hailstorm-exception-poster-1798024881-47db22.webp`, source_hash `f68d8dc2826b309524eb7f58b499723403b4a20a6d7617b4ded02756e04a6890`
+
 ### 2026-12-23 — Poster lined up with the clip videos
 - The poster is now the same size as a clip video, with the same top edge and button position; the banner fills the clip columns beside it. Buttons are full width and the image labels were removed.
 - Files: `app/static/css/app.css`, `app/templates/partials/episode_artwork_panel.html`.

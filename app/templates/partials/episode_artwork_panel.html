@@ -2,13 +2,8 @@
 <div
     id="episode-artwork-panel"
     class="artwork-panel"
-    {% if busy %}
-    hx-get="/ui/video/artwork-panel"
-    hx-trigger="every 4s"
-    {% else %}
-    hx-get="/ui/video/artwork-panel"
-    hx-trigger="clipReady from:body, masterReady from:body"
-    {% endif %}
+    hx-get="/ui/video/artwork-panel?episode_id={{ episode_id|urlencode }}"
+    hx-trigger="{{ 'every 4s' if busy else 'clipReady from:body, masterReady from:body' }}"
     hx-swap="outerHTML"
 >
     <div class="section-head">
@@ -51,7 +46,7 @@
                 <button
                     type="button"
                     class="btn btn-ghost btn-sm"
-                    hx-post="/ui/video/artwork/{{ item.kind }}"
+                    hx-post="/ui/video/artwork/{{ item.kind }}?episode_id={{ episode_id|urlencode }}"
                     hx-target="#episode-artwork-panel"
                     hx-swap="outerHTML"
                     hx-disabled-elt="this"

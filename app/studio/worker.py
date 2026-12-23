@@ -1158,7 +1158,7 @@ def enqueue_missing_scene_clips(ep) -> Dict[str, Any]:
     if scenes:
         from app.studio.artwork import ensure_for_video
 
-        ensure_for_video(ep)
+        ensure_for_video(ep, force=True)
 
     if queued:
         from app.studio.generation import set_production_status

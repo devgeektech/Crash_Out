@@ -2612,6 +2612,8 @@ async def ui_notifications_page(
         page=page,
         page_size=page_size,
     )
+    # The bell must agree with the list, so don't use the cached count here.
+    _shell_stats_cache["unread"].clear()
 
     return templates.TemplateResponse(
         request,
@@ -2636,12 +2638,7 @@ async def ui_notification_mark_read(
     user_id = user.id if user else None
     from app.infra.notifications import mark_notification_read
     mark_notification_read(notification_id, user_id=user_id)
-
-    if request.headers.get("HX-Request"):
-        return HTMLResponse(
-            '<span class="status-chip status-ok" style="font-size: var(--fs-meta); padding: 2px 7px;">Read</span>'
-        )
-    return RedirectResponse(url="/notifications", status_code=303)
+    return _back_to_notifications(request)
 
 
 @router.post("/notifications/read-all")
@@ -2653,7 +2650,14 @@ async def ui_notifications_mark_all_read(
     user_id = user.id if user else None
     from app.infra.notifications import mark_all_notifications_read
     mark_all_notifications_read(user_id=user_id)
-    return RedirectResponse(url="/notifications", status_code=303)
+    return _back_to_notifications(request)
+
+
+def _back_to_notifications(request: Request) -> RedirectResponse:
+    """Same tab and page of the list again, with a fresh unread count."""
+    _shell_stats_cache["unread"].clear()
+    query = request.url.query
+    return RedirectResponse(url="/notifications" + (f"?{query}" if query else ""), status_code=303)
 
 
 
@@ -2662,6 +2666,7 @@ async def ui_agent_m_telemetry_partial(
     request: Request,
     hitl_page: Optional[int] = None,
     incidents_page: Optional[int] = None,
+    fresh: int = 0,
 ):
     """Live partial refresh endpoint for Agent M telemetry, HITL gates, and incident board."""
     user = get_current_user(request)
@@ -2672,7 +2677,7 @@ async def ui_agent_m_telemetry_partial(
         hitl_page=hitl_page,
         incidents_page=incidents_page,
     )
-    telemetry = await orchestrator.get_temporal_telemetry()
+    telemetry = await orchestrator.get_temporal_telemetry(force=bool(fresh))
     overview = orchestrator.get_orchestration_overview(
         user_id=user_id,
         temporal_info=telemetry,
@@ -2687,6 +2692,8 @@ async def ui_agent_m_telemetry_partial(
             "request": request,
             "user": user,
             "overview": overview,
+            # Also refresh the header figures and tab counts above the sections.
+            "oob": True,
         },
     )
 
@@ -2944,31 +2951,6 @@ async def ui_agent_m_approve_gateway(
     if not request.headers.get("hx-request"):
         return RedirectResponse(url="/agent-m", status_code=303)
     return resp
-
-
-@router.post("/agent-m/trigger-agent0")
-async def ui_agent_m_trigger_agent0(request: Request):
-    """Trigger Agent 0 daily trend ingestion on demand (background — never blocks nav)."""
-    import threading
-
-    user = get_current_user(request)
-    actor = user.email if user else "Admin"
-
-    def _run() -> None:
-        try:
-            from app.agents.agent_0_trend_ingest import trend_ingest_agent
-            from app.db import log_system_incident
-            trend_ingest_agent.fetch_daily_pitches(force_refresh=True)
-            log_system_incident(
-                "AGENT_0_MANUAL_TRIGGER",
-                actor=actor,
-                details={"action": "Manual trend ingestion run"},
-            )
-        except Exception as exc:
-            logger.warning("Manual Agent 0 trigger notice: %s", exc)
-
-    threading.Thread(target=_run, name="agent0-manual-ingest", daemon=True).start()
-    return RedirectResponse(url="/agent-m", status_code=303)
 
 
 @router.post("/agent-m/test-incident", response_class=HTMLResponse)
@@ -5379,6 +5361,11 @@ def ui_approve_gateway_2(request: Request):
     else:
         toast = "No scenes to render"
 
+    from app.studio import artwork_store
+
+    if (artwork_store.get(ep.id) or {}).get("busy"):
+        toast += " · creating the banner and poster"
+
     _remember_studio_ui(ep, 3, persist=False)
     state_manager.save()
     return render(
@@ -5472,6 +5459,7 @@ def _artwork_panel(request: Request, ep: Episode, notice: str = "") -> HTMLRespo
         request,
         "partials/episode_artwork_panel.html",
         {
+            "episode_id": ep.id,
             "items": items,
             "busy": busy,
             "has_images": all(item["url"] for item in items),
@@ -5482,23 +5470,32 @@ def _artwork_panel(request: Request, ep: Episode, notice: str = "") -> HTMLRespo
     )
 
 
-@router.get("/ui/video/artwork-panel", response_class=HTMLResponse)
-def ui_video_artwork_panel(request: Request):
-    """Website hero banner and poster for review; polled while they are made."""
+def _artwork_episode(request: Request, episode_id: str) -> Episode:
+    """The episode a panel belongs to (record page), else the Studio's active one."""
     user = get_current_user(request)
-    ep = _ensure_episode(user_id=user.id if user else None)
-    return _artwork_panel(request, ep)
+    user_id = user.id if user else None
+    if not episode_id:
+        return _ensure_episode(user_id=user_id)
+    ep = state_manager.episodes.get(episode_id)
+    if not ep or (user_id is not None and ep.user_id != user_id):
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return ep
+
+
+@router.get("/ui/video/artwork-panel", response_class=HTMLResponse)
+def ui_video_artwork_panel(request: Request, episode_id: str = ""):
+    """Website hero banner and poster for review; polled while they are made."""
+    return _artwork_panel(request, _artwork_episode(request, episode_id))
 
 
 @router.post("/ui/video/artwork/{kind}", response_class=HTMLResponse)
-def ui_video_artwork_regenerate(request: Request, kind: str):
+def ui_video_artwork_regenerate(request: Request, kind: str, episode_id: str = ""):
     """Make (or remake) the hero banner or poster."""
     from app.studio import artwork
 
     if kind not in artwork.KINDS:
         raise HTTPException(status_code=404, detail="Unknown artwork")
-    user = get_current_user(request)
-    ep = _ensure_episode(user_id=user.id if user else None)
+    ep = _artwork_episode(request, episode_id)
     notice = ""
     if not artwork.generate(ep, [kind], force=True):
         if not artwork.api_key_for(ep):

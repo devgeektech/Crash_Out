@@ -2,7 +2,9 @@
 {% block title %}Notifications & Mobile Alerts — Crash Out{% endblock %}
 
 {% block content %}
-<section class="page-shell notifications-page">
+{# Marking read swaps the whole list and the bell, so every count updates together. #}
+{% set view = '?category=' ~ (selected_category|urlencode) ~ '&unread=' ~ (1 if unread_only else 0) ~ '&page=' ~ notifications.current_page %}
+<section class="page-shell notifications-page" id="notifications-page">
     <div class="page-head" style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.55rem;">
         <div>
             <div style="display: flex; align-items: center; gap: 0.55rem;">
@@ -23,7 +25,9 @@
                 <span>Configure Telegram Push</span>
             </a>
             {% if notifications.unread_count > 0 %}
-            <form method="post" action="/notifications/read-all" style="margin: 0;">
+            <form method="post" action="/notifications/read-all{{ view }}" style="margin: 0;"
+                  hx-post="/notifications/read-all{{ view }}" hx-target="#notifications-page"
+                  hx-select="#notifications-page" hx-select-oob="#topbar-bell" hx-swap="outerHTML">
                 <button type="submit" class="btn btn-secondary" style="font-size: var(--fs-control);">
                     ✓ Mark All as Read
                 </button>
@@ -71,7 +75,7 @@
         <div class="notifications-feed-list">
             {% for n in notifications['items'] %}
             {% set tone = n.category if n.category in ['hitl', 'error', 'published'] else 'system' %}
-            <article class="notif-item{% if not n.is_read %} is-unread{% endif %}" id="notif-{{ n.id }}">
+            <article class="notif-item" id="notif-{{ n.id }}">
                 <span class="notif-icon notif-tone-{{ tone }}">
                     {% if n.category == 'hitl' %}
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V6a2 2 0 0 1 4 0v5"/><path d="M13 8a2 2 0 0 1 4 0v5"/><path d="M17 11a2 2 0 0 1 4 0v4a6 6 0 0 1-6 6h-2a8 8 0 0 1-6.3-3.1L3 14a2 2 0 0 1 2.8-2.8L9 14"/></svg>
@@ -98,7 +102,7 @@
 
                 <div class="notif-actions">
                     {% if n.deep_link %}
-                    <a href="{{ n.deep_link }}" class="btn btn-sm notif-open {{ 'btn-outline' if n.is_read else 'btn-primary' }}">
+                    <a href="{{ n.deep_link }}" class="btn btn-sm notif-open btn-outline">
                         {% if tone == 'hitl' %}Review Gate in Studio ↗
                         {% elif tone == 'error' %}Inspect on System Board ↗
                         {% elif tone == 'published' %}View Episode Live ↗
@@ -107,13 +111,10 @@
                     {% endif %}
                     <div class="notif-state">
                         {% if not n.is_read %}
-                        <form method="post" action="/notifications/{{ n.id }}/read"
-                              hx-post="/notifications/{{ n.id }}/read"
-                              hx-target="#notif-mark-{{ n.id }}"
-                              hx-swap="outerHTML">
-                            <div id="notif-mark-{{ n.id }}">
-                                <button type="submit" class="btn btn-outline btn-sm" title="Mark as read">Mark Read</button>
-                            </div>
+                        <form method="post" action="/notifications/{{ n.id }}/read{{ view }}"
+                              hx-post="/notifications/{{ n.id }}/read{{ view }}" hx-target="#notifications-page"
+                              hx-select="#notifications-page" hx-select-oob="#topbar-bell" hx-swap="outerHTML">
+                            <button type="submit" class="btn btn-outline btn-sm" title="Mark as read">Mark Read</button>
                         </form>
                         {% else %}
                         <span class="status-chip status-ok notif-chip">Read</span>
