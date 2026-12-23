@@ -4,7 +4,7 @@
         <div class="agent0-hero-copy">
             {% if is_history %}
             <div class="agent0-title-row">
-                <h1 class="panel-title">Work history</h1>
+                <h1 class="panel-title">Approved Pitches</h1>
             </div>
             <p class="panel-desc">
                 Every episode with an approved pitch — view the pitch or open it to continue production.
@@ -95,30 +95,6 @@
                 </form>
             </details>
             {% endif %}
-            <div class="research-view-toggle" role="tablist" aria-label="Research view">
-                <a
-                    class="research-view-toggle-btn {% if not is_history %}is-active{% endif %}"
-                    href="/studio?stage=0&research=today"
-                    hx-get="/ui/stage/0?research=today"
-                    hx-target="#workspace"
-                    hx-swap="outerHTML"
-                    hx-push-url="/studio?stage=0&research=today"
-                    hx-indicator="#busy"
-                    role="tab"
-                    aria-selected="{{ 'false' if is_history else 'true' }}"
-                >Today’s research</a>
-                <a
-                    class="research-view-toggle-btn {% if is_history %}is-active{% endif %}"
-                    href="/studio?stage=0&research=history"
-                    hx-get="/ui/stage/0?research=history"
-                    hx-target="#workspace"
-                    hx-swap="outerHTML"
-                    hx-push-url="/studio?stage=0&research=history"
-                    hx-indicator="#busy"
-                    role="tab"
-                    aria-selected="{{ 'true' if is_history else 'false' }}"
-                >Work history</a>
-            </div>
         </div>
     </div>
 

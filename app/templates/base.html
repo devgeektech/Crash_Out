@@ -50,7 +50,16 @@
                     </span>
                     <span class="nav-label">Dashboard</span>
                 </a>
-                <a class="nav-link {% if page == 'studio' %}active{% endif %}" href="/studio?stage=0">
+                <a class="nav-link {% if page == 'research' %}active{% endif %}" href="/trend-research" data-nav="research">
+                    <span class="nav-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+                            <polyline points="16 7 22 7 22 13"></polyline>
+                        </svg>
+                    </span>
+                    <span class="nav-label">Trend Research</span>
+                </a>
+                <a class="nav-link {% if page == 'studio' %}active{% endif %}" href="/studio?stage=0" data-nav="studio">
                     <span class="nav-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polygon points="6 3 20 12 6 21 6 3"></polygon>
@@ -175,7 +184,7 @@
                     {% endif %}
                 </div>
             </header>
-            <div class="app-content-body{% if page == 'studio' %} app-content-body-studio{% endif %}">
+            <div class="app-content-body{% if page in ['studio', 'research'] %} app-content-body-studio{% endif %}">
                 {% block content %}{% endblock %}
             </div>
         </div>

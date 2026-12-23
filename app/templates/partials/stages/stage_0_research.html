@@ -56,12 +56,12 @@
         <div class="research-filters" role="tablist" aria-label="Signal filters">
             <a
                 class="research-filter {% if (R.filter_bucket or 'all') == 'all' %}is-active{% endif %}"
-                href="/studio?stage=0&research=today&filter=all"
+                href="/trend-research?filter=all"
                 hx-get="/ui/agent0/research?research=today&filter=all&partial=1"
                 hx-vals='{"q": {{ (R.query or "")|tojson }} }'
                 hx-target="#research-root"
                 hx-swap="outerHTML"
-                hx-push-url="/studio?stage=0&research=today&filter=all"
+                hx-push-url="/trend-research?filter=all"
                 hx-indicator="#busy"
                 role="tab"
                 aria-selected="{{ 'true' if (R.filter_bucket or 'all') == 'all' else 'false' }}"
@@ -71,12 +71,12 @@
             </a>
             <a
                 class="research-filter {% if R.filter_bucket == 'mainstream' %}is-active{% endif %}"
-                href="/studio?stage=0&research=today&filter=mainstream"
+                href="/trend-research?filter=mainstream"
                 hx-get="/ui/agent0/research?research=today&filter=mainstream&partial=1"
                 hx-vals='{"q": {{ (R.query or "")|tojson }} }'
                 hx-target="#research-root"
                 hx-swap="outerHTML"
-                hx-push-url="/studio?stage=0&research=today&filter=mainstream"
+                hx-push-url="/trend-research?filter=mainstream"
                 hx-indicator="#busy"
                 role="tab"
                 aria-selected="{{ 'true' if R.filter_bucket == 'mainstream' else 'false' }}"
@@ -86,12 +86,12 @@
             </a>
             <a
                 class="research-filter {% if R.filter_bucket == 'social' %}is-active{% endif %}"
-                href="/studio?stage=0&research=today&filter=social"
+                href="/trend-research?filter=social"
                 hx-get="/ui/agent0/research?research=today&filter=social&partial=1"
                 hx-vals='{"q": {{ (R.query or "")|tojson }} }'
                 hx-target="#research-root"
                 hx-swap="outerHTML"
-                hx-push-url="/studio?stage=0&research=today&filter=social"
+                hx-push-url="/trend-research?filter=social"
                 hx-indicator="#busy"
                 role="tab"
                 aria-selected="{{ 'true' if R.filter_bucket == 'social' else 'false' }}"
@@ -101,12 +101,12 @@
             </a>
             <a
                 class="research-filter {% if R.filter_bucket == 'manual' %}is-active{% endif %}"
-                href="/studio?stage=0&research=today&filter=manual"
+                href="/trend-research?filter=manual"
                 hx-get="/ui/agent0/research?research=today&filter=manual&partial=1"
                 hx-vals='{"q": {{ (R.query or "")|tojson }} }'
                 hx-target="#research-root"
                 hx-swap="outerHTML"
-                hx-push-url="/studio?stage=0&research=today&filter=manual"
+                hx-push-url="/trend-research?filter=manual"
                 hx-indicator="#busy"
                 role="tab"
                 aria-selected="{{ 'true' if R.filter_bucket == 'manual' else 'false' }}"
@@ -370,7 +370,7 @@
                     data-selected-signal-id="{{ R.selected_signal_id or '' }}"
                     data-episode-id="{{ R.pitch_episode_id or '' }}"
                     {% if not (pitch_mode == 'view' and show_new_pitch) %}hidden{% endif %}
-                    title="Create another pitch for this topic (prior approved episodes stay in Work History)"
+                    title="Create another pitch for this topic (prior approved episodes stay in Approved Pitches)"
                     onclick="window.requestResearchNewPitch && window.requestResearchNewPitch(this.dataset.selectedSignalId || '', this.dataset.episodeId || '')"
                 >New Pitch</button>
                 <button

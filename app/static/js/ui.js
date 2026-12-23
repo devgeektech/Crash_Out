@@ -834,6 +834,20 @@
         restoreAllStickyToasts();
     };
 
+    // HTMX can move between Trend Research and the studio without a page load.
+    function syncStudioNav() {
+        const path = window.location.pathname;
+        if (path !== "/studio" && path !== "/trend-research") return;
+        const current = path === "/studio" ? "studio" : "research";
+        document.querySelectorAll(".site-nav [data-nav]").forEach((link) => {
+            link.classList.toggle("active", link.getAttribute("data-nav") === current);
+        });
+    }
+    document.body.addEventListener("htmx:afterSettle", syncStudioNav);
+    document.body.addEventListener("htmx:pushedIntoHistory", syncStudioNav);
+    document.body.addEventListener("htmx:historyRestore", syncStudioNav);
+    window.addEventListener("popstate", syncStudioNav);
+
     // Trend Research: both cards fill the rest of the screen and scroll inside.
     function fitResearchCards() {
         const root = document.getElementById("research-root");
@@ -979,7 +993,7 @@
         openAppConfirm({
             title: "Generate a new pitch?",
             message:
-                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Work History.",
+                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Approved Pitches.",
             confirmLabel: "New Pitch",
             kind: "warn",
             action: {
@@ -1485,11 +1499,13 @@
             }
             await fetchMockupStatus(true);
             setMockupButtonSearching(false);
+            // Only the Trend Research page has a board to refresh.
+            if (!document.getElementById("research-root")) return;
             // reset_signal=1 forces the Trend Signal detail card onto the new #1 topic.
             const stageUrl = "/ui/stage/0?research=today&reset_signal=1";
             const push = epId
-                ? `/studio?stage=0&research=today&episode=${encodeURIComponent(epId)}`
-                : "/studio?stage=0&research=today";
+                ? `/trend-research?episode=${encodeURIComponent(epId)}`
+                : "/trend-research";
             try { history.pushState({}, "", push); } catch (_) {}
             if (window.htmx) {
                 window.htmx.ajax("GET", stageUrl, {

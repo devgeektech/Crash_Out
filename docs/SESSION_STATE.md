@@ -10,6 +10,18 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 — Approved Pitches: smaller type
+- Reduced Approved Pitches sizes: title 33px to 25px (same as other pages), body 13px, buttons/headers 12px, badge/ID 11px.
+- Measured rendered font sizes on every page for a future app-wide type scale (not yet applied).
+- Files: `app/static/css/app.css`, `app/templates/partials/stages/stage_0_history.html`.
+
+### 2026-12-23 — Trend Research gets its own sidebar page
+- Added **Trend Research** to the sidebar below Dashboard (`/trend-research`): board, Find Trends and Manual topic (right-aligned), no agent bar.
+- **AI Production Studio** (`/studio`) now always shows **Approved Pitches** (renamed from Work history) with the agent bar; A0/A1 step renamed to "Approved Pitches".
+- Removed the Today's research / Work history toggle. The page decides the view, not a remembered session choice.
+- Old `/studio?...research=today` links, and links to episodes still awaiting pitch approval, redirect to `/trend-research`.
+- Files: `app/ui.py`, `app/templates/base.html`, `partials/stages/stage_0*.html`, `tasks_schedule.html`, `app/static/js/ui.js`, `app/static/css/app.css`.
+
 ### 2026-12-23 — Trend Research: header back to the studio size
 
 - Today's research uses the same top bar, heading size and header spacing as the other studio pages again; spacing below the heading and inside the cards stays tight.

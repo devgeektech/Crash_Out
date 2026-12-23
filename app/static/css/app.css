@@ -5938,6 +5938,7 @@ textarea {
     gap: 0.75rem;
     flex-shrink: 0;
     margin-top: 0;
+    margin-left: auto;
 }
 
 .manual-topic {
@@ -6703,6 +6704,26 @@ body.pitch-modal-open #workspace {
 .history-pitch-empty {
     font-size: 0.8rem;
     font-weight: 500;
+}
+
+/* Approved Pitches type sizes: 24 title / 13 body / 12 controls / 11 meta */
+.stage-agent0-history .panel-title {
+    font-size: clamp(1.2rem, 2.4vw, 1.55rem);
+}
+
+.stage-agent0-history .panel-desc,
+.stage-agent0-history .data-table,
+.stage-agent0-history .work-history-search .input {
+    font-size: 0.8125rem;
+}
+
+.stage-agent0-history .btn-sm,
+.stage-agent0-history .history-view-pitch-btn {
+    font-size: 0.75rem;
+}
+
+.stage-agent0-history .badge {
+    font-size: 0.6875rem;
 }
 
 .stage-agent0 .work-history-body .table-card {

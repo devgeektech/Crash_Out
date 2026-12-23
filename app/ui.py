@@ -9,7 +9,7 @@ import os
 import re
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 logger = logging.getLogger("app.ui")
 
@@ -610,8 +610,8 @@ def _sync_ready_episode_playback_state(ep: Episode, scene_cards: list[Dict[str, 
             pass
 
 STAGE_LABELS = {
-    0: "Trend Research & Approve Pitch",
-    1: "Trend Research & Approve Pitch",
+    0: "Approved Pitches",
+    1: "Approved Pitches",
     2: "Scriptwriter",
     3: "Animation & Rendering",
     4: "Publishing & Merchandising",
@@ -1438,35 +1438,27 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
 
 
 def _agent0_tab_from_request(request: Request, stage: int) -> str:
-    """Agent 0 inner tabs: research | approve | history."""
+    """Agent 0 inner view: research | approve | history (Approved Pitches)."""
     if int(stage) == 1:
         return "approve"
-    research = (request.query_params.get("research") or "").strip().lower()
-    if research in {"history", "trend-history", "28"}:
-        return "history"
-    if research in {"today", "research", "trend-research"}:
-        return "research"
-    raw = (request.query_params.get("a0") or request.query_params.get("tab") or "").strip().lower()
-    if raw in {"approve", "pitch", "approve-pitch"}:
-        return "approve"
-    if raw in {"history", "trend-history"}:
-        return "history"
-    # Hard refresh / episode deep-links: keep Work history if that was the last view.
-    from app.trends.research_ui import get_research_view
+    return "history" if _research_view_from_request(request) == "history" else "research"
 
-    if get_research_view(request.session, "today") == "history":
-        return "history"
-    return "research"
+
+def _page_path(request: Request) -> str:
+    """Path of the page the user is on (for HTMX calls, not the called URL)."""
+    current = request.headers.get("hx-current-url") if request.headers.get("hx-request") else None
+    return urlsplit(current).path if current else request.url.path
 
 
 def _research_view_from_request(request: Request) -> str:
-    from app.trends.research_ui import get_research_view, remember_research_prefs
-
-    qp = request.query_params.get("research")
-    if qp is not None:
-        remember_research_prefs(request.session, view=qp)
-        return "history" if str(qp).lower() in {"history", "trend-history", "28"} else "today"
-    return get_research_view(request.session, "today")
+    """"today" on the Trend Research page, "history" (Approved Pitches) in the studio."""
+    forced = getattr(request.state, "research_view", None)
+    if forced:
+        return forced
+    qp = (request.query_params.get("research") or "").strip().lower()
+    if qp:
+        return "history" if qp in {"history", "trend-history", "28"} else "today"
+    return "today" if _page_path(request) == "/trend-research" else "history"
 
 
 def _episode_pitch_approved(ep: Optional[Episode]) -> bool:
@@ -2179,11 +2171,10 @@ def _studio_push_url(
         url += "&focus=vidu"
     if int(stage) == 0:
         view = str(research or "").strip().lower()
-        if view in {"history", "trend-history", "28"}:
-            url += "&research=history"
-        else:
-            url += "&research=today"
-        if ep_id:
+        if view not in {"history", "trend-history", "28"}:
+            return f"/trend-research?episode={ep_id}" if ep_id else "/trend-research"
+        # An unapproved episode in the URL would reopen on Trend Research.
+        if ep_id and _episode_pitch_approved(state_manager.episodes.get(ep_id)):
             url += f"&episode={ep_id}"
     return url
 
@@ -3029,6 +3020,18 @@ async def ui_agent_m_test_incident(
     return resp
 
 
+@router.get("/trend-research", response_class=HTMLResponse)
+def ui_trend_research(request: Request, episode: Optional[str] = None):
+    """Today's research board (Agent 0), with its own sidebar entry."""
+    request.state.research_view = "today"
+    if not (episode and state_manager.set_active(episode)) and not state_manager.get_active_episode():
+        _select_top_queue_item()
+    ep = state_manager.get_active_episode()
+    if ep:
+        _remember_studio_ui(ep, 0)
+    return render(request, "studio.html", viewing_stage=0, page="research")
+
+
 @router.get("/studio", response_class=HTMLResponse)
 def ui_studio(
     request: Request,
@@ -3039,11 +3042,18 @@ def ui_studio(
 ):
     """HITL production studio.
 
-    Bare ``/studio`` (nav / other pages) always opens Queue with the top video
-    selected. Pass ``stage=`` to keep a pipeline tab on hard refresh.
-    ``episode`` / ``catalog`` selects that queue item (still Queue unless
-    ``stage`` is also provided).
+    Bare ``/studio`` (nav / other pages) opens Approved Pitches. Pass ``stage=``
+    to keep a pipeline tab on hard refresh. ``episode`` / ``catalog`` selects
+    that item. Research links and pitches still awaiting approval go to
+    ``/trend-research``.
     """
+    linked = state_manager.episodes.get(episode) if episode else None
+    old_research_link = (request.query_params.get("research") or "").lower() == "today"
+    if old_research_link or (stage in (None, 0) and linked and not _episode_pitch_approved(linked)):
+        keep = {k: v for k, v in request.query_params.items() if k in {"episode", "filter", "reset_signal"}}
+        query = f"?{urlencode(keep)}" if keep else ""
+        return RedirectResponse(url=f"/trend-research{query}", status_code=303)
+    request.state.research_view = "history"
     queue_select = False
     if episode:
         if not state_manager.set_active(episode):
@@ -3074,11 +3084,8 @@ def ui_studio(
 
     # Waiting Pitch Approving used to open the pitch-card page. Send that status to Trend Research.
     if stage == 1 and ep and _format_queue_status(ep) == "Waiting Pitch Approving":
-        from app.trends.research_ui import remember_research_prefs
-
-        remember_research_prefs(request.session, view="today")
         return RedirectResponse(
-            url=f"/studio?stage=0&research=today&episode={ep.id}",
+            url=f"/trend-research?episode={ep.id}",
             status_code=303,
         )
 
@@ -4079,7 +4086,7 @@ def ui_agent0_regenerate_pitch(
     )
     approved_siblings = _approved_episodes_for_pitch_signal(sid, user_id=user_id)
     toast = (
-        "New pitch ready — previous episode kept in Work History"
+        "New pitch ready — previous episode kept in Approved Pitches"
         if hitl_mode == "fresh"
         and not _episode_pitch_approved(ep)
         and bool(approved_siblings)
@@ -4174,8 +4181,8 @@ async def ui_agent0_approve_pitch(request: Request, signal_id: str = Form("")):
             return _suggestions_after_action(request, str(exc), "error")
         return _render_agent0_workspace(request, stage=0, error=str(exc))
 
-    # Work History lists this episode; script continues in background.
-    remember_research_prefs(request.session, view="history")
+    # Approved Pitches lists this episode; script continues in background.
+    request.state.research_view = "history"
     _remember_studio_ui(ep, 0, persist=False)
     state_manager.save()
     if job.get("queued"):
@@ -4453,12 +4460,9 @@ def ui_rename_queue_video(request: Request, item_id: str, title: str = Form(...)
 @router.post("/ui/catalog/{item_id}/select", response_class=HTMLResponse)
 def ui_select_queue_video(request: Request, item_id: str):
     """Row click: select only — stay on Studio queue, do not open/load stages."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     _select_queue_item(item_id, user_id=user_id)
-    remember_research_prefs(request.session, view="history")
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -4469,15 +4473,12 @@ def ui_select_queue_video(request: Request, item_id: str):
 @router.post("/ui/episodes/{episode_id}/select", response_class=HTMLResponse)
 def ui_select_episode(request: Request, episode_id: str):
     """Select an existing episode in the Studio queue (no pipeline load)."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
     if not ep or (user_id is not None and ep.user_id != user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
-    remember_research_prefs(request.session, view="history")
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -4488,15 +4489,13 @@ def ui_select_episode(request: Request, episode_id: str):
 @router.post("/ui/episodes/{episode_id}/research", response_class=HTMLResponse)
 def ui_open_episode_research(request: Request, episode_id: str):
     """Work history Open → activate THIS episode and open its Trend Research page."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
     if not ep or (user_id is not None and ep.user_id != user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     _remember_studio_ui(ep, 0)
     response = render(
         request,
@@ -4505,22 +4504,20 @@ def ui_open_episode_research(request: Request, episode_id: str):
         toast=f"Trend Research · {ep.title}",
         toast_kind="ok",
     )
-    response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+    response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     return response
 
 
 @router.post("/ui/catalog/{catalog_id}/research", response_class=HTMLResponse)
 def ui_open_catalog_research(request: Request, catalog_id: str):
     """Work history Open for catalog-only rows → Trend Research for that item."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     item = get_catalog_item(catalog_id)
     if not item:
         raise HTTPException(status_code=404, detail="Video not found in catalog")
     ep = _activate_catalog_item(item, user_id=user_id)
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     _remember_studio_ui(ep, 0)
     response = render(
         request,
@@ -4529,15 +4526,13 @@ def ui_open_catalog_research(request: Request, catalog_id: str):
         toast=f"Trend Research · {ep.title}",
         toast_kind="ok",
     )
-    response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+    response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     return response
 
 
 @router.post("/ui/episodes/{episode_id}/studio", response_class=HTMLResponse)
 def ui_open_episode_in_studio(request: Request, episode_id: str):
     """Work history Open → resume at the episode's current status stage."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
@@ -4546,7 +4541,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
     state_manager.set_active(episode_id)
     stage = _stage_for_selected_episode(ep)
     if stage <= 1:
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
     _remember_studio_ui(ep, stage)
     status_label = _format_queue_status(ep)
     gate_label = {
@@ -4565,7 +4560,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
         toast_kind="ok",
     )
     if stage == 0:
-        response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+        response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     else:
         response.headers["HX-Push-Url"] = f"/studio?stage={stage}&episode={ep.id}"
     return response
@@ -4575,8 +4570,6 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
 @router.post("/ui/catalog/{catalog_id}/gate1", response_class=HTMLResponse)
 def ui_open_catalog_video(request: Request, catalog_id: str):
     """Work history Open for catalog rows → current status stage."""
-    from app.trends.research_ui import remember_research_prefs
-
     user = get_current_user(request)
     user_id = user.id if user else None
     item = get_catalog_item(catalog_id)
@@ -4585,7 +4578,7 @@ def ui_open_catalog_video(request: Request, catalog_id: str):
     ep = _activate_catalog_item(item, user_id=user_id)
     stage = _stage_for_selected_episode(ep)
     if stage <= 1:
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
     _remember_studio_ui(ep, stage)
     status_label = _format_queue_status(ep)
     gate_label = {
@@ -4604,7 +4597,7 @@ def ui_open_catalog_video(request: Request, catalog_id: str):
         toast_kind="ok",
     )
     if stage == 0:
-        response.headers["HX-Push-Url"] = f"/studio?stage=0&research=today&episode={ep.id}"
+        response.headers["HX-Push-Url"] = f"/trend-research?episode={ep.id}"
     else:
         response.headers["HX-Push-Url"] = f"/studio?stage={stage}&episode={ep.id}"
     return response
@@ -4663,9 +4656,7 @@ def ui_stage(
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     if stage_num == 1 and _format_queue_status(ep) == "Waiting Pitch Approving":
-        from app.trends.research_ui import remember_research_prefs
-
-        remember_research_prefs(request.session, view="today")
+        request.state.research_view = "today"
         stage_num = 0
     if scene is None and stage_num == 2 and getattr(ep, "studio_ui_scene", None):
         scene = int(ep.studio_ui_scene)
@@ -4967,9 +4958,9 @@ def ui_mock_scheduler_run(request: Request):
     Pitch cards are created later from selected Trend Research topics.
     """
     from app.trends.scheduler import run_daily_agent0_job
-    from app.trends.research_ui import clear_raw_feed_cache, remember_research_prefs
+    from app.trends.research_ui import clear_raw_feed_cache
 
-    remember_research_prefs(request.session, view="today")
+    request.state.research_view = "today"
     try:
         result = run_daily_agent0_job()
         clear_raw_feed_cache()
@@ -4985,7 +4976,7 @@ def ui_mock_scheduler_run(request: Request):
             toast=toast,
             toast_kind="ok",
         )
-        response.headers["HX-Push-Url"] = "/studio?stage=0&research=today"
+        response.headers["HX-Push-Url"] = "/trend-research"
         return response
     except Exception as exc:
         logger.exception("Mock scheduler raw ingest failed: %s", exc)
@@ -6130,7 +6121,7 @@ def ui_episodes_create(request: Request, title: str = Form("New Episode")):
     ep.available_concepts = trend_ingest_agent.fetch_trending_concepts()
     state_manager.save()
     orchestrator.log(ep.id, f"Created episode #{ep.episode_number}: {ep.title}")
-    return RedirectResponse(url="/studio?stage=0", status_code=303)
+    return RedirectResponse(url="/trend-research", status_code=303)
 
 
 @router.post("/ui/episodes/{episode_id}/open", response_class=HTMLResponse)
