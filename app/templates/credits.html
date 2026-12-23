@@ -3,22 +3,34 @@
 
 {% block content %}
 <section class="page-shell">
-    <div class="page-head credits-page-head" style="margin-bottom: 0.75rem; align-items: flex-start;">
+    <div class="page-head credits-page-head" style="margin-bottom: 0.55rem; align-items: flex-start;">
         <div>
-            <h1 style="font-size: 1.5rem; font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
-            <p class="muted" style="font-size: 0.88rem; margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
+            <h1 style="font-size: var(--fs-title); font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
+            <p class="muted" style="font-size: var(--fs-body); margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
         </div>
     </div>
 
+    {# Pending only until the sidebar's one-time balance load finishes. #}
+    {% set _vidu_pending = vidu_credit_balance and vidu_credit_balance.mode == 'loading' %}
+    <div id="vidu-low-alert">
     {% if vidu_credit_balance and vidu_credit_balance.is_low %}
-    <div class="auth-alert settings-alert" role="alert" style="margin-bottom: 0.85rem;">
+    <div class="auth-alert settings-alert" role="alert" style="margin-bottom: 0.65rem;">
         Vidu credits are low: <strong>{{ '{:,}'.format(vidu_credit_balance.remaining) }}</strong> remaining
         (alert threshold {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)) }}). Top up to avoid failed renders.
     </div>
     {% endif %}
+    </div>
 
     <div class="credits-usage-grid">
-        <section class="panel credits-usage-card credits-usage-card-vidu {% if vidu_credit_balance and vidu_credit_balance.is_low %}credits-usage-card-low{% endif %}" aria-labelledby="vidu-usage-heading">
+        <section id="vidu-usage-card" class="panel credits-usage-card credits-usage-card-vidu {% if vidu_credit_balance and vidu_credit_balance.is_low %}credits-usage-card-low{% endif %}" aria-labelledby="vidu-usage-heading"
+            {% if _vidu_pending %}
+            hx-get="/credits?days={{ credits_window_days|default(30) }}"
+            hx-trigger="viduBalanceLoaded from:body once"
+            hx-select="#vidu-usage-card"
+            hx-select-oob="#vidu-low-alert"
+            hx-swap="outerHTML"
+            {% endif %}
+        >
             <div class="credits-usage-card-head">
                 <div>
                     <h2 id="vidu-usage-heading">Vidu Usage</h2>
@@ -38,7 +50,7 @@
                         {% endif %}
                     </p>
                     {% else %}
-                    <p class="vidu-avail-note">{{ vidu_credit_balance.error if vidu_credit_balance and vidu_credit_balance.error else 'Balance offline' }}</p>
+                    <p class="vidu-avail-note">{% if _vidu_pending %}Loading balance…{% else %}{{ vidu_credit_balance.error if vidu_credit_balance and vidu_credit_balance.error else 'Balance offline' }}{% endif %}</p>
                     {% endif %}
                 </div>
                 {% if vidu_credit_balance and vidu_credit_balance.available and vidu_credit_balance.remaining is not none %}
@@ -70,8 +82,8 @@
                     <strong class="{% if vidu_credit_balance.is_low %}is-low{% endif %}">{% if vidu_credit_balance.is_low %}Low{% else %}Healthy{% endif %}</strong>
                     <span class="credits-usage-note">threshold {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)|int) }}</span>
                     {% else %}
-                    <strong class="is-muted">Unavailable</strong>
-                    <span class="credits-usage-note">check Vidu key</span>
+                    <strong class="is-muted">{% if _vidu_pending %}…{% else %}Unavailable{% endif %}</strong>
+                    <span class="credits-usage-note">{% if _vidu_pending %}loading{% else %}check Vidu key{% endif %}</span>
                     {% endif %}
                 </article>
             </div>
@@ -167,9 +179,9 @@
                     </td>
                     <td>
                         {% if row.by_scene %}
-                            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 0.3rem; white-space: nowrap;">
                                 {% for sid, c in row.by_scene|dictsort %}
-                                <span class="badge badge-info" style="font-size: 0.78rem;">{{ sid }}: {{ c|int }}</span>
+                                <span class="badge badge-info" style="font-size: var(--fs-meta);">{{ sid }}: {{ c|int }}</span>
                                 {% endfor %}
                             </div>
                         {% else %}
@@ -192,7 +204,7 @@
                 </tr>
                 {% else %}
                 <tr id="noRowsFallback">
-                    <td colspan="7" class="muted" style="text-align: center; padding: 2rem;">
+                    <td colspan="7" class="muted" style="text-align: center; padding: 1.5rem;">
                         No video generations recorded yet. Generate scene clips in <a href="/studio?stage=0">AI Production Studio</a> to see credit logs.
                     </td>
                 </tr>

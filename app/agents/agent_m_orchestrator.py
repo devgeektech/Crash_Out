@@ -114,6 +114,23 @@ def renumber_legacy_agent_text(text: Any) -> str:
 def _studio_agent(agent_id: str) -> Dict[str, str]:
     return STUDIO_AGENTS.get(_normalize_agent_id(agent_id), STUDIO_AGENTS["agent_m"])
 
+def page_window(current: int, total: int) -> List[Optional[int]]:
+    """Page numbers to show: first, last and those around the current page. None marks a gap."""
+    if total <= 5:
+        return list(range(1, total + 1))
+    start = max(1, min(current - 1, total - 2))
+    window: List[Optional[int]] = []
+    previous = 0
+    for page in sorted({1, total, start, start + 1, start + 2}):
+        if page - previous == 2:
+            window.append(page - 1)  # a lone hidden page is shown rather than "..."
+        elif page - previous > 2:
+            window.append(None)
+        window.append(page)
+        previous = page
+    return window
+
+
 def paginate_items(items: List[Any], page: int = 1, page_size: int = 4) -> Dict[str, Any]:
     """Helper to paginate lists with boundary checks, item ranges, and page metadata."""
     total = len(items)
@@ -137,8 +154,8 @@ def paginate_items(items: List[Any], page: int = 1, page_size: int = 4) -> Dict[
         "next_page": current_page + 1,
         "start_idx": start_idx + 1 if total > 0 else 0,
         "end_idx": end_idx,
-        "pages_list": list(range(1, total_pages + 1)),
-        "page_numbers": list(range(1, total_pages + 1)),
+        "pages_list": page_window(current_page, total_pages),
+        "page_numbers": page_window(current_page, total_pages),
         "range_str": f"{start_idx + 1}–{end_idx}" if total > 0 else "0",
     }
 
@@ -420,6 +437,13 @@ class AgentMOrchestrator:
             episode.status = "CONCEPT_APPROVED"
             episode.current_gateway = 2
             self.log(episode_id, f"HITL Gateway 1 Approved: Pitch '{pitch_label or episode.title}' signed off.")
+            try:
+                # A pitch made from a website suggestion marks that suggestion Used.
+                from app.infra.suggestions import mark_suggestion_used
+
+                mark_suggestion_used(str((selected_concept or {}).get("source_signal_id") or ""))
+            except Exception:
+                logger.exception("Could not mark the suggestion as used for %s", episode_id)
 
         elif gateway_num == 2:
             # Human approves Script & Merch
@@ -1038,6 +1062,11 @@ class AgentMOrchestrator:
     def _get_active_upcoming_tasks(self, agent_id: str, episodes: List[Any]) -> List[Dict[str, Any]]:
         active = []
         agent_key = _normalize_agent_id(agent_id)
+        episodes = [
+            ep for ep in episodes
+            if int(ep.current_gateway or 1) <= 5
+            and (ep.status or "").upper() not in {"COMPLETED", "PUBLISHED_FINAL", "FINAL"}
+        ]
 
         def _match(aid: str) -> bool:
             return agent_key in ("all", aid)
@@ -1045,7 +1074,7 @@ class AgentMOrchestrator:
         # Agent M
         if _match("agent_m"):
             a = _studio_agent("agent_m")
-            pending_count = sum(1 for ep in episodes if (ep.current_gateway or 1) <= 5 and ep.status not in ("COMPLETED", "PUBLISHED_FINAL"))
+            pending_count = len(episodes)
             active.append({
                 "agent_id": a["id"],
                 "agent_name": a["name"],
@@ -1061,7 +1090,7 @@ class AgentMOrchestrator:
             a = _studio_agent("agent_0")
             g1_eps = [ep for ep in episodes if (ep.current_gateway or 1) == 1]
             if g1_eps:
-                for ep in g1_eps[:3]:
+                for ep in g1_eps:
                     active.append({
                         "agent_id": a["id"],
                         "agent_name": a["name"],
@@ -1086,7 +1115,7 @@ class AgentMOrchestrator:
         # Agent 1 — Scriptwriter
         if _match("agent_1"):
             a = _studio_agent("agent_1")
-            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 2][:3]:
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 2]:
                 active.append({
                     "agent_id": a["id"],
                     "agent_name": a["name"],
@@ -1100,7 +1129,7 @@ class AgentMOrchestrator:
         # Agent 2 — Animation & Rendering
         if _match("agent_2"):
             a = _studio_agent("agent_2")
-            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 3][:3]:
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 3]:
                 active.append({
                     "agent_id": a["id"],
                     "agent_name": a["name"],
@@ -1114,7 +1143,7 @@ class AgentMOrchestrator:
         # Agent 3 — Publishing & Merchandising
         if _match("agent_3"):
             a = _studio_agent("agent_3")
-            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 4][:3]:
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 4]:
                 active.append({
                     "agent_id": a["id"],
                     "agent_name": a["name"],
@@ -1128,7 +1157,7 @@ class AgentMOrchestrator:
         # Agent 4 — Community & Promotion
         if _match("agent_4"):
             a = _studio_agent("agent_4")
-            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 5][:3]:
+            for ep in [ep for ep in episodes if (ep.current_gateway or 1) == 5]:
                 active.append({
                     "agent_id": a["id"],
                     "agent_name": a["name"],
@@ -1235,6 +1264,8 @@ class AgentMOrchestrator:
         hours: int = 24,
         page: int = 1,
         page_size: int = 6,
+        today_page: int = 1,
+        tomorrow_page: int = 1,
     ) -> Dict[str, Any]:
         """
         Dedicated task log & schedule view per agent (Agent M + Agents 0–4).
@@ -1544,6 +1575,9 @@ class AgentMOrchestrator:
         # Scheduled (Tomorrow)
         scheduled_tomorrow = self._get_scheduled_tomorrow_tasks(agent_key)
 
+        today_pagination = paginate_items(active_upcoming, page=today_page, page_size=page_size)
+        tomorrow_pagination = paginate_items(scheduled_tomorrow, page=tomorrow_page, page_size=page_size)
+
         return {
             "selected_agent": agent_key,
             "agent_tabs": agent_tabs,
@@ -1554,8 +1588,10 @@ class AgentMOrchestrator:
             "success_rate": f"{rate}%",
             "completed_tasks": pagination["items"],
             "pagination": pagination,
-            "active_upcoming": active_upcoming,
-            "scheduled_tomorrow": scheduled_tomorrow,
+            "active_upcoming": today_pagination["items"],
+            "today_pagination": today_pagination,
+            "scheduled_tomorrow": tomorrow_pagination["items"],
+            "tomorrow_pagination": tomorrow_pagination,
         }
 
     def clear_incident(self, incident_id: str, actor: str = "Admin") -> Tuple[bool, str]:

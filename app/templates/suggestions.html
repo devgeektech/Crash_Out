@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Suggestions — Crash Out{% endblock %}
+
+{% block content %}
+<section class="page-shell suggestions-page">
+    <div class="page-head">
+        <div>
+            <h1>Suggestions</h1>
+            <p class="muted">What website visitors say made them crash out.</p>
+        </div>
+        <form class="page-head-actions suggestions-filters" method="get" action="/suggestions">
+            <select class="input" name="category" aria-label="Filter by category" onchange="this.form.submit()">
+                <option value="">All categories</option>
+                {% for c in suggestions.categories %}
+                <option value="{{ c }}" {% if c == selected_category %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+            </select>
+            <select class="input" name="status" aria-label="Filter by status" onchange="this.form.submit()">
+                <option value="">All statuses</option>
+                {% for s in statuses %}
+                <option value="{{ s }}" {% if s == selected_status %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+            </select>
+            <input class="input" type="search" name="q" value="{{ search }}" placeholder="Search name, email or story..." aria-label="Search suggestions">
+            <button type="submit" class="btn btn-sm btn-primary">Search</button>
+            {% if search or selected_category or selected_status %}
+            <a class="btn btn-sm btn-ghost" href="/suggestions">Clear</a>
+            {% endif %}
+        </form>
+    </div>
+
+    {% include "partials/suggestions_list.html" %}
+</section>
+{% endblock %}

@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
@@ -174,6 +175,7 @@ _OFFLOAD_MIN_AGE_SEC = 90.0
 _cache_lock = threading.RLock()
 _object_cache: Dict[str, Dict[str, Any]] = {}
 _object_cache_at = 0.0
+_listing_in_background = False
 _leases: Dict[str, int] = {}
 _offload_thread: Optional[threading.Thread] = None
 _offload_stop = threading.Event()
@@ -201,6 +203,7 @@ def is_temporary_video_name(path: str) -> bool:
     )
 
 
+@lru_cache(maxsize=16384)  # pure string work, asked for thousands of times per page
 def _relative_output_path(path_or_url: str) -> Optional[str]:
     text = unquote(str(path_or_url or "").split("?", 1)[0]).replace("\\", "/")
     if not text:
@@ -267,9 +270,14 @@ def legacy_s3_keys(path_or_url: str) -> List[str]:
 
 
 def _refresh_object_cache(force: bool = False) -> Dict[str, Dict[str, Any]]:
-    global _object_cache_at
+    global _object_cache, _object_cache_at, _listing_in_background
     with _cache_lock:
-        if not force and _object_cache_at and time.time() - _object_cache_at < _LIST_TTL_SEC:
+        if not force and _object_cache_at:
+            # A page never waits for S3: serve what we have and refresh behind it.
+            stale = time.time() - _object_cache_at >= _LIST_TTL_SEC
+            if stale and not _listing_in_background and s3_enabled():
+                _listing_in_background = True
+                threading.Thread(target=_refresh_in_background, daemon=True, name="s3-list").start()
             return _object_cache
     if not s3_enabled():
         return {}
@@ -288,10 +296,17 @@ def _refresh_object_cache(force: bool = False) -> Dict[str, Dict[str, Any]]:
         with _cache_lock:
             return _object_cache
     with _cache_lock:
-        _object_cache.clear()
-        _object_cache.update(found)
+        _object_cache = found  # swapped whole, so readers never see it half filled
         _object_cache_at = time.time()
         return _object_cache
+
+
+def _refresh_in_background() -> None:
+    global _listing_in_background
+    try:
+        _refresh_object_cache(force=True)
+    finally:
+        _listing_in_background = False
 
 
 def _remember_object(key: str, size: int) -> None:

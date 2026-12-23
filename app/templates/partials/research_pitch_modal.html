@@ -10,6 +10,7 @@
 {% set eid = episode_id or (ep.id if ep else '') %}
 {% set nav = pitch_nav if pitch_nav is defined else {} %}
 {% set show_arrows = nav.show_arrows if nav.show_arrows is defined else false %}
+{% set on_suggestions = on_suggestions if on_suggestions is defined else false %}
 
 <div class="research-pitch-modal" role="dialog" aria-modal="true" aria-label="Episode Pitch" data-signal-id="{{ sid }}" data-episode-id="{{ eid }}">
     <div class="research-pitch-modal-backdrop" onclick="window.closeResearchPitchModal && window.closeResearchPitchModal()"></div>
@@ -100,7 +101,9 @@
         <div class="research-pitch-modal-actions {% if not is_approved %}research-pitch-modal-actions-hitl{% endif %}">
             {% if is_approved %}
             <div class="rpm-approved-row">
-                {% if eid %}
+                {% if eid and on_suggestions %}
+                <a class="btn btn-ghost" href="{{ studio_url }}">View</a>
+                {% elif eid %}
                 <button
                     type="button"
                     class="btn btn-ghost"
@@ -147,6 +150,10 @@
                         type="button"
                         class="btn btn-primary"
                         data-approve-pitch
+                        {% if on_suggestions %}
+                        data-suggestion-approve="{{ sid }}"
+                        {% if flag == 'SENSITIVE_REVIEW' %}data-sensitive="1"{% endif %}
+                        {% else %}
                         hx-post="/ui/agent0/approve-pitch"
                         hx-vals='{"signal_id": {{ sid|tojson }} }'
                         hx-target="#workspace"
@@ -154,6 +161,7 @@
                         hx-indicator="#busy"
                         {% if flag == 'SENSITIVE_REVIEW' %}
                         hx-confirm="This pitch is flagged SENSITIVE_REVIEW (brand-safety / violence / tragedy). Approve for scripting anyway?"
+                        {% endif %}
                         {% endif %}
                     >Approve Pitch</button>
                 </div>

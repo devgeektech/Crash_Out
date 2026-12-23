@@ -1,14 +1,14 @@
-{# Work history: all Studio queue episodes you've worked #}
+{# Approved Pitches: every Studio episode whose pitch was approved #}
 <section class="stage-queue stage-history work-history-body">
 <div class="table-card">
         <table class="data-table" id="queueDataTable" style="width: 100%; table-layout: auto;">
             <thead>
                 <tr style="background: var(--brand-soft); border-bottom: 2px solid rgba(255, 45, 138, 0.25);">
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 80px; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.8rem; background: transparent; padding: 0.85rem 1rem; vertical-align: middle;">ID</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.8rem; background: transparent; padding: 0.85rem 1rem; vertical-align: middle;">Title</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.8rem; background: transparent; padding: 0.85rem 1rem; vertical-align: middle;">Pitch</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 220px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.8rem; background: transparent; padding: 0.85rem 1rem; vertical-align: middle;">Status</th>
-                    <th style="font-weight: 700; color: var(--brand-ink); width: 180px; text-align: right; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.8rem; background: transparent; padding: 0.85rem 1rem; vertical-align: middle;">Actions</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 80px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">ID</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Title</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 140px; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Pitch</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 220px; white-space: nowrap; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Status</th>
+                    <th style="font-weight: 700; color: var(--brand-ink); width: 180px; text-align: right; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--fs-control); background: transparent; padding: 0.65rem 0.75rem; vertical-align: middle;">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -48,8 +48,8 @@
                         hx-swap="outerHTML"
                         hx-indicator="#busy"
                     >
-                        <td class="col-num" style="font-weight: 600; color: var(--text); padding: 0.85rem 1rem; vertical-align: middle;">{{ card.list_number or (card.episode.episode_number if card.episode else '') }}</td>
-                        <td class="col-title" style="padding: 0.85rem 1rem; vertical-align: middle; word-break: break-word; overflow-wrap: break-word;">
+                        <td class="col-num" style="font-weight: 600; color: var(--text); padding: 0.65rem 0.75rem; vertical-align: middle;">{{ card.list_number or (card.episode.episode_number if card.episode else '') }}</td>
+                        <td class="col-title" style="padding: 0.65rem 0.75rem; vertical-align: middle; word-break: break-word; overflow-wrap: break-word;">
                             <form
                                 class="ep-title-row meta-title-edit"
                                 hx-post="{{ rename_url }}"
@@ -61,7 +61,7 @@
                             >
                                 <span
                                     class="ep-title-text"
-                                    style="font-weight: 600; font-size: 0.92rem; color: var(--text); flex: 1; word-break: break-word; overflow-wrap: break-word; line-height: 1.45; cursor: pointer;"
+                                    style="font-weight: 600; font-size: var(--fs-body); color: var(--text); flex: 1; word-break: break-word; overflow-wrap: break-word; line-height: 1.45; cursor: pointer;"
                                     title="Click to select episode. Double click or click ✎ to edit title"
                                     ondblclick="event.stopPropagation(); startTitleEdit(this)"
                                 >{{ display_title }}</span>
@@ -73,7 +73,7 @@
                                     required
                                     aria-label="Video title"
                                     data-original="{{ display_title }}"
-                                    style="display: none; font-weight: 600; font-size: 0.92rem; width: 100%;"
+                                    style="display: none; font-weight: 600; font-size: var(--fs-body); width: 100%;"
                                     onclick="event.stopPropagation();"
                                     onblur="cancelTitleEdit(this)"
                                 >
@@ -91,9 +91,9 @@
                                     </svg>
                                 </button>
                             </form>
-                            <div class="muted mono" style="font-size: 0.75rem; margin-top: 0.25rem;">{{ display_id }}</div>
+                            <div class="muted mono" style="font-size: var(--fs-meta); margin-top: 0.25rem;">{{ display_id }}</div>
                         </td>
-                        <td onclick="event.stopPropagation();" style="white-space: nowrap; padding: 0.85rem 1rem; vertical-align: middle;">
+                        <td onclick="event.stopPropagation();" style="white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;">
                             {% set card_pitch = (card_ep.selected_concept if card_ep and card_ep.selected_concept else None) or (card_concepts[0] if card_concepts else None) %}
                             {% if card_ep and card_pitch %}
                             <button
@@ -113,10 +113,10 @@
                             <span class="history-pitch-empty muted">No pitch</span>
                             {% endif %}
                         </td>
-                        <td style="padding: 0.85rem 1rem; white-space: nowrap; vertical-align: middle;">
+                        <td style="padding: 0.65rem 0.75rem; white-space: nowrap; vertical-align: middle;">
                             <span class="badge {% if card.episode_status == 'Published' %}badge-ok{% endif %}" style="white-space: nowrap; display: inline-block;">{{ card.episode_status }}</span>
                         </td>
-                        <td style="text-align: right; white-space: nowrap; padding: 0.85rem 1rem; vertical-align: middle;" onclick="event.stopPropagation();">
+                        <td style="text-align: right; white-space: nowrap; padding: 0.65rem 0.75rem; vertical-align: middle;" onclick="event.stopPropagation();">
                             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; width: 100%; white-space: nowrap;">
                                 <button
                                     class="btn btn-sm btn-primary"
@@ -151,8 +151,8 @@
                     {% endfor %}
                 {% else %}
                     <tr id="noQueueFallback">
-                        <td colspan="5" class="muted" style="text-align: center; padding: 2rem;">
-                            No worked episodes yet. Create pitches from Today’s research or run Find Trends.
+                        <td colspan="5" class="muted" style="text-align: center; padding: 1.5rem;">
+                            No approved pitches yet. Create a pitch on Trend Research and approve it.
                         </td>
                     </tr>
                 {% endif %}
@@ -160,7 +160,7 @@
         </table>
 
         <!-- Table Pagination Controls -->
-        <div id="queuePagination" style="display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1.25rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 0.85rem; color: var(--muted); flex-wrap: wrap; gap: 0.75rem;">
+        <div id="queuePagination" style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.95rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: var(--fs-control); color: var(--muted); flex-wrap: wrap; gap: 0.55rem;">
             <div id="queuePaginationInfo" style="font-weight: 500;">
                 Showing <span id="queuePageStart" style="color: var(--text); font-weight: 600;">1</span> to <span id="queuePageEnd" style="color: var(--text); font-weight: 600;">10</span> of <span id="queueTotalCount" style="color: var(--text); font-weight: 600;">0</span> entries
             </div>
@@ -170,7 +170,7 @@
                     id="queuePrevBtn"
                     class="btn btn-sm btn-ghost"
                     onclick="changeQueuePage(-1)"
-                    style="padding: 0.35rem 0.7rem; font-size: 0.82rem; border: 1px solid var(--border); border-radius: var(--radius-sm);"
+                    style="padding: 0.35rem 0.7rem; font-size: var(--fs-control); border: 1px solid var(--border); border-radius: var(--radius-sm);"
                 >
                     Previous
                 </button>
@@ -180,7 +180,7 @@
                     id="queueNextBtn"
                     class="btn btn-sm btn-ghost"
                     onclick="changeQueuePage(1)"
-                    style="padding: 0.35rem 0.7rem; font-size: 0.82rem; border: 1px solid var(--border); border-radius: var(--radius-sm);"
+                    style="padding: 0.35rem 0.7rem; font-size: var(--fs-control); border: 1px solid var(--border); border-radius: var(--radius-sm);"
                 >
                     Next
                 </button>
@@ -197,8 +197,8 @@
     onclick="if (event.target === this) closeDeleteConfirmModal();"
 >
     <div style="background: var(--surface, #ffffff); border: 1.5px solid var(--border, #e8d5e0); border-radius: var(--radius, 12px); max-width: 440px; width: 100%; box-shadow: 0 16px 40px rgba(40, 8, 28, 0.18), 0 2px 8px rgba(255, 45, 138, 0.08); overflow: hidden; animation: popIn 0.18s ease-out;">
-        <div style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
-            <div style="display: flex; gap: 1rem; align-items: flex-start;">
+        <div style="padding: 1.1rem; display: flex; flex-direction: column; gap: 0.95rem;">
+            <div style="display: flex; gap: 0.75rem; align-items: flex-start;">
                 <div style="width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff1f2; border: 1px solid #fecdd3; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #be123c;">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 6h18"></path>
@@ -209,11 +209,11 @@
                     </svg>
                 </div>
                 <div>
-                    <h2 id="queue-delete-title" style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700; color: var(--text, #1a1220);">Delete Episode?</h2>
-                    <p id="queue-delete-message" style="margin: 0; font-size: 0.88rem; line-height: 1.5; color: var(--muted, #6b5a66);">Are you sure you want to delete this episode from the queue? This cannot be undone.</p>
+                    <h2 id="queue-delete-title" style="margin: 0 0 0.35rem; font-size: var(--fs-section); font-weight: 700; color: var(--text, #1a1220);">Delete Episode?</h2>
+                    <p id="queue-delete-message" style="margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--muted, #6b5a66);">Are you sure you want to delete this episode from the queue? This cannot be undone.</p>
                 </div>
             </div>
-            <div style="display: flex; justify-content: flex-end; gap: 0.75rem; padding-top: 0.85rem; border-top: 1px solid var(--border, #e8d5e0);">
+            <div style="display: flex; justify-content: flex-end; gap: 0.55rem; padding-top: 0.65rem; border-top: 1px solid var(--border, #e8d5e0);">
                 <button
                     type="button"
                     class="btn btn-ghost btn-sm"
@@ -327,11 +327,24 @@ function updateQueuePagination() {
     var numbersContainer = document.getElementById('queuePageNumbers');
     if (numbersContainer) {
         numbersContainer.innerHTML = '';
+        // First, last and the pages around the current one; "..." marks the rest.
+        var start = Math.max(1, Math.min(queueCurrentPage - 1, totalPages - 2));
+        var previous = 0;
         for (var i = 1; i <= totalPages; i++) {
+            var near = i >= start && i <= start + 2;
+            var loneGap = (i === 2 && start === 3) || (i === totalPages - 1 && start === totalPages - 4);
+            if (totalPages > 5 && i !== 1 && i !== totalPages && !near && !loneGap) continue;
+            if (i - previous > 1) {
+                var gap = document.createElement('span');
+                gap.className = 'pager-gap';
+                gap.textContent = '\u2026';
+                numbersContainer.appendChild(gap);
+            }
+            previous = i;
             var btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'btn btn-sm ' + (i === queueCurrentPage ? 'btn-primary' : 'btn-ghost');
-            btn.style.cssText = 'padding: 0.35rem 0.65rem; min-width: 2rem; font-size: 0.82rem; font-weight: 600; border-radius: var(--radius-sm);' + (i === queueCurrentPage ? '' : ' border: 1px solid var(--border);');
+            btn.style.cssText = 'padding: 0.35rem 0.65rem; min-width: 2rem; font-size: var(--fs-control); font-weight: 600; border-radius: var(--radius-sm);' + (i === queueCurrentPage ? '' : ' border: 1px solid var(--border);');
             btn.innerText = i;
             (function(pageIdx) {
                 btn.onclick = function() {

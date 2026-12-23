@@ -70,7 +70,7 @@
     </div>
 
     {% if openai_usage and openai_usage.live_error %}
-    <div class="auth-alert settings-alert" role="status" style="margin-top: 0.75rem;">
+    <div class="auth-alert settings-alert" role="status" style="margin-top: 0.55rem;">
         Live Admin API issue: {{ openai_usage.live_error }}
     </div>
     {% elif not openai_usage or openai_usage.spend_usd is none %}

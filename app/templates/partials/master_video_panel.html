@@ -58,7 +58,7 @@
         <div class="stats-grid">
             <div class="stat-box" style="border: 1px solid rgba(255, 45, 138, 0.3); background: rgba(255, 45, 138, 0.05);">
                 <div class="k" style="color: var(--brand); font-weight: 700;">Total Credits</div>
-                <div class="v" style="color: var(--brand); font-size: 1.15rem; font-weight: 700;">
+                <div class="v" style="color: var(--brand); font-size: var(--fs-section); font-weight: 700;">
                     {{ '%.0f'|format(cost_summary.total_credits|default(0.0)) }} cr
                 </div>
             </div>

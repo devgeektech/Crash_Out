@@ -104,26 +104,16 @@
         autosizeAllPromptFields(document);
     });
 
-    function ensureSidebarCreditsPoll() {
-        const panel = document.getElementById("sidebar-credits-panel");
-        if (!panel || panel.getAttribute("data-credits-pending") !== "1") return;
-        if (window.htmx && typeof window.htmx.process === "function") {
-            window.htmx.process(panel);
-        }
-    }
-
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             autosizeAllConceptFields(document);
             autosizeAllPromptFields(document);
             autosizeAllTitleFields(document);
-            ensureSidebarCreditsPoll();
         });
     } else {
         autosizeAllConceptFields(document);
         autosizeAllPromptFields(document);
         autosizeAllTitleFields(document);
-        ensureSidebarCreditsPoll();
     }
 
     let pendingConfirm = null;
@@ -278,6 +268,69 @@
             return;
         }
 
+        const suggestionBtn = event.target.closest("[data-delete-suggestion], [data-reject-suggestion]");
+        if (suggestionBtn) {
+            event.preventDefault();
+            const rejecting = suggestionBtn.hasAttribute("data-reject-suggestion");
+            const url = suggestionBtn.getAttribute("data-action-url");
+            const from = suggestionBtn.getAttribute(
+                rejecting ? "data-reject-suggestion" : "data-delete-suggestion",
+            ) || "this visitor";
+            openAppConfirm({
+                title: rejecting ? "Reject Suggestion?" : "Delete Suggestion?",
+                message: rejecting
+                    ? `Reject the suggestion from “${from}”? Its status will change to Rejected.`
+                    : `Delete the suggestion from “${from}”? This cannot be undone.`,
+                confirmLabel: rejecting ? "Reject" : "Delete",
+                kind: rejecting ? "warn" : "danger",
+                action: {
+                    type: "callback",
+                    run: () => {
+                        htmx.ajax("POST", url, {
+                            target: "#suggestions-panel",
+                            swap: "outerHTML",
+                            indicator: "#busy",
+                        });
+                    },
+                },
+            });
+            return;
+        }
+
+        const viewPitchBtn = event.target.closest("[data-open-suggestion-pitch]");
+        if (viewPitchBtn) {
+            event.preventDefault();
+            window.openPitchModalFrom(viewPitchBtn.getAttribute("data-open-suggestion-pitch"));
+            return;
+        }
+
+        const approveBtn = event.target.closest("[data-suggestion-approve]");
+        if (approveBtn) {
+            event.preventDefault();
+            const signalId = approveBtn.getAttribute("data-suggestion-approve");
+            // Sent from <body>: the popup is removed as soon as the request starts.
+            const approve = () => {
+                htmx.ajax("POST", "/ui/agent0/approve-pitch", {
+                    values: { signal_id: signalId },
+                    target: "#suggestions-panel",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            };
+            if (!approveBtn.dataset.sensitive) {
+                approve();
+                return;
+            }
+            openAppConfirm({
+                title: "Sensitive Pitch",
+                message: "This pitch is flagged SENSITIVE_REVIEW (brand-safety / violence / tragedy). Approve for scripting anyway?",
+                confirmLabel: "Approve",
+                kind: "warn",
+                action: { type: "callback", run: approve },
+            });
+            return;
+        }
+
         const seekBtn = event.target.closest("[data-seek]");
         if (!seekBtn) return;
         const player = document.getElementById("main-video-player");
@@ -369,6 +422,8 @@
             title = /regenerate/i.test(question) ? "Regenerate clip?" : "Generate clip?";
             confirmLabel = /regenerate/i.test(question) ? "Regenerate" : "Generate";
         }
+        const source = evt.detail && evt.detail.elt;
+        title = (source && source.getAttribute("data-confirm-title")) || title;
         openAppConfirm({
             title,
             message: question,
@@ -781,6 +836,41 @@
         restoreAllStickyToasts();
     };
 
+    // HTMX can move between Trend Research and the studio without a page load.
+    function syncStudioNav() {
+        const path = window.location.pathname;
+        if (path !== "/studio" && path !== "/trend-research") return;
+        const current = path === "/studio" ? "studio" : "research";
+        document.querySelectorAll(".site-nav [data-nav]").forEach((link) => {
+            link.classList.toggle("active", link.getAttribute("data-nav") === current);
+        });
+    }
+    document.body.addEventListener("htmx:afterSettle", syncStudioNav);
+    document.body.addEventListener("htmx:pushedIntoHistory", syncStudioNav);
+    document.body.addEventListener("htmx:historyRestore", syncStudioNav);
+    window.addEventListener("popstate", syncStudioNav);
+
+    // Trend Research: both cards fill the rest of the screen and scroll inside.
+    function fitResearchCards() {
+        const root = document.getElementById("research-root");
+        if (!root) return;
+        if (window.matchMedia("(max-width: 980px)").matches) {
+            root.style.height = "";
+            return;
+        }
+        const box = root.getBoundingClientRect();
+        const body = root.closest(".app-content-body");
+        const below = body ? body.getBoundingClientRect().bottom - box.bottom : 16;
+        const free = window.innerHeight - (box.top + window.scrollY) - below;
+        root.style.height = `${Math.max(380, Math.floor(free))}px`;
+    }
+    fitResearchCards();
+    window.addEventListener("load", fitResearchCards);
+    window.addEventListener("resize", fitResearchCards);
+    document.body.addEventListener("htmx:afterSwap", fitResearchCards);
+    document.body.addEventListener("htmx:afterSettle", fitResearchCards);
+    document.body.addEventListener("htmx:historyRestore", fitResearchCards);
+
     // Opening a signal remounts #research-root — keep window + list scroll put.
     window.__researchScrollLock = null;
     function captureResearchScroll() {
@@ -905,7 +995,7 @@
         openAppConfirm({
             title: "Generate a new pitch?",
             message:
-                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Work History.",
+                "A new episode will be created for this pitch. Your previous approved pitch, script, and video stay in Approved Pitches.",
             confirmLabel: "New Pitch",
             kind: "warn",
             action: {
@@ -1042,6 +1132,16 @@
             await mountPitchModalHtml(
                 `/ui/agent0/pitch-modal?signal_id=${encodeURIComponent(sid)}`
             );
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Could not open pitch details", "error", 3000);
+            }
+        }
+    };
+
+    window.openPitchModalFrom = async function(url) {
+        try {
+            await mountPitchModalHtml(url);
         } catch (err) {
             if (window.showInAppToast) {
                 window.showInAppToast("Could not open pitch details", "error", 3000);
@@ -1401,11 +1501,13 @@
             }
             await fetchMockupStatus(true);
             setMockupButtonSearching(false);
+            // Only the Trend Research page has a board to refresh.
+            if (!document.getElementById("research-root")) return;
             // reset_signal=1 forces the Trend Signal detail card onto the new #1 topic.
             const stageUrl = "/ui/stage/0?research=today&reset_signal=1";
             const push = epId
-                ? `/studio?stage=0&research=today&episode=${encodeURIComponent(epId)}`
-                : "/studio?stage=0&research=today";
+                ? `/trend-research?episode=${encodeURIComponent(epId)}`
+                : "/trend-research";
             try { history.pushState({}, "", push); } catch (_) {}
             if (window.htmx) {
                 window.htmx.ajax("GET", stageUrl, {
@@ -1511,6 +1613,7 @@
                 window.showInAppToast(job?.message || "Script ready", "ok", 5000);
             }
             await fetchScriptStatus(true);
+            if (!document.getElementById("workspace")) return;
             const stageUrl = epId
                 ? `/ui/stage/2?scene=1&episode=${encodeURIComponent(epId)}`
                 : "/ui/stage/2?scene=1";
@@ -1839,7 +1942,7 @@ window.dashboardMetricsLoadFailed = function (section) {
         card.querySelectorAll(".dashboard-skeleton").forEach((placeholder, index) => {
             if (index < 3 && placeholder.parentElement && placeholder.parentElement.querySelector(".muted")) {
                 const value = document.createElement("div");
-                value.style.fontSize = "1.65rem";
+                value.style.fontSize = "var(--fs-stat)";
                 value.style.fontWeight = "800";
                 value.style.color = "var(--text)";
                 value.style.lineHeight = "1";
@@ -1863,3 +1966,77 @@ window.dashboardMetricsLoadFailed = function (section) {
         });
     });
 };
+
+// Loading placeholder while the next page is on its way, so a click responds at once.
+// Each page has its own (partials/page_skeletons.html), laid out like the real one.
+(function () {
+    const PAGES = {
+        "/": "dashboard", "/trend-research": "research", "/studio": "studio", "/agent-m": "agent-m",
+        "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
+        "/suggestions": "suggestions", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
+    };
+    const STUDIO_STAGES = { 1: "studio-script", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
+    const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };
+    let timer = null;
+    let restore = null;
+
+    function skeletonFor(url) {
+        if (/^\/episodes\/[^/]+$/.test(url.pathname)) return "record";
+        if (url.pathname === "/studio") return STUDIO_STAGES[url.searchParams.get("stage")] || "studio";
+        return PAGES[url.pathname];
+    }
+
+    function reset() {
+        clearTimeout(timer);
+        document.querySelectorAll(".page-loading").forEach((el) => el.remove());
+        document.querySelectorAll(".is-page-loading").forEach((el) => el.classList.remove("is-page-loading"));
+        if (restore) restore();
+        restore = null;
+    }
+
+    function show(name) {
+        const body = document.querySelector(".app-content-body");
+        const template = document.getElementById("skeleton-" + name);
+        if (!body || !template) return;
+        const holder = document.createElement("div");
+        holder.className = "page-loading";
+        holder.setAttribute("aria-busy", "true");
+        holder.appendChild(template.content.cloneNode(true));
+
+        // Match the target page's outer spacing and highlight its menu item.
+        const wasStudio = body.classList.contains("app-content-body-studio");
+        const active = document.querySelector(".site-nav .nav-link.active");
+        const path = MENU[name.startsWith("studio") ? "studio" : name];
+        const next = document.querySelector('.site-nav .nav-link[href^="' + (path || (name === "dashboard" ? "/" : "/" + name)) + '"]');
+        body.classList.toggle("app-content-body-studio", name === "research" || name.startsWith("studio"));
+        if (active) active.classList.remove("active");
+        if (next) next.classList.add("active");
+        restore = () => {
+            body.classList.toggle("app-content-body-studio", wasStudio);
+            if (next) next.classList.remove("active");
+            if (active) active.classList.add("active");
+        };
+
+        body.appendChild(holder);
+        body.classList.add("is-page-loading");
+        window.scrollTo(0, 0);
+    }
+
+    // window, not document: every other click handler has had its chance to cancel.
+    window.addEventListener("click", (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target.closest && event.target.closest("a[href]");
+        if (!link || link.target || link.hasAttribute("download") || link.hasAttribute("hx-get")) return;
+        const url = new URL(link.href, location.href);
+        if (url.origin !== location.origin) return;
+        if (url.hash && url.pathname === location.pathname && url.search === location.search) return;
+        const name = skeletonFor(url);
+        if (!name) return;
+        reset();
+        // Skipped when the page arrives almost immediately, to avoid a flash.
+        timer = setTimeout(() => show(name), 100);
+    });
+
+    // Back/forward can restore this page exactly as it was left.
+    window.addEventListener("pageshow", (event) => { if (event.persisted) reset(); });
+})();

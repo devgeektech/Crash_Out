@@ -1,0 +1,254 @@
+"""
+Which episodes the website shows, and how they are described.
+
+An episode is public once it is in Episode Management and its merged video exists.
+The first time that is seen it gets a row in ``website_episodes`` with a stable
+slug and number; ``services/sync.py`` then improves the text. The images are the
+ones made and reviewed in Studio (``app/studio/artwork.py``).
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from collections import Counter
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import Request
+
+from app.paths import abspath_from_public
+from app.public_api import repository
+from app.public_api.common import API_PREFIX, FALLBACK_IMAGE, absolute, shop_base_url
+from app.studio.episode_info import (  # noqa: F401  (re-exported for the routes)
+    CHARACTER_IDS,
+    character_ids_of,
+    concept_text,
+    lead_character_of,
+    public_title,
+    scenes_of,
+)
+
+logger = logging.getLogger("app.public_api.episodes")
+
+CATEGORIES = {
+    "tech-burnout": "Tech Burnout",
+    "family-chaos": "Family Chaos",
+    "wellness-scams": "Wellness Scams",
+    "economy": "Economy",
+}
+
+_CATEGORY_WORDS = {
+    "tech-burnout": "app phone wifi wi-fi ai smart algorithm software screen device online crypto robot password email zoom",
+    "economy": "price prices rent money mortgage tariff inflation fee fees cost costs bank job layoff budget pay paycheck debt",
+    "wellness-scams": "wellness detox diet skincare hair routine supplement therapy health cleanse glow beauty workout",
+}
+
+_sync_lock = threading.Lock()
+
+# website row, studio episode
+Published = Tuple[Dict[str, Any], Any]
+
+
+# ---------------------------------------------------------------- source data
+
+def video_url_of(ep: Any) -> str:
+    return str(ep.merged_video_url or ep.video_url or "")
+
+
+def _is_public(ep: Any) -> bool:
+    """The episodes listed in Episode Management, as long as the video exists."""
+    from app.infra.storage import video_exists
+    from app.studio.generation import is_final_episode
+
+    url = video_url_of(ep)
+    return bool(url) and is_final_episode(ep) and video_exists(abspath_from_public(url))
+
+
+def _shorten(text: str, limit: int) -> str:
+    """Whole sentences when they fit, otherwise whole words."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if end >= limit // 3:
+        return cut[: end + 1]
+    return cut.rsplit(" ", 1)[0].rstrip(",;:-") + "..."
+
+
+def _guess_category(text: str) -> str:
+    words = Counter(re.findall(r"[a-z\-]+", text.lower()))
+    scores = {
+        category: sum(words[w] for w in keywords.split())
+        for category, keywords in _CATEGORY_WORDS.items()
+    }
+    best = max(scores, key=scores.get)
+    return best if scores[best] else "family-chaos"
+
+
+def _published_at(ep: Any) -> datetime:
+    """First time any platform accepted it, else the last save."""
+    stamps = []
+    for result in (ep.publish_results or {}).values():
+        if isinstance(result, dict) and result.get("status") == "published":
+            try:
+                stamps.append(float(result.get("published_at") or 0))
+            except (TypeError, ValueError):
+                pass
+    stamps = [s for s in stamps if s > 0]
+    return datetime.fromtimestamp(min(stamps) if stamps else ep.updated_at, tz=timezone.utc)
+
+
+def _slugify(title: str, taken: set) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower().replace("'", "")).strip("-")[:150] or "episode"
+    slug, n = base, 2
+    while slug in taken:
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+# ---------------------------------------------------------------------- sync
+
+def _new_record(ep: Any, taken_slugs: set) -> Dict[str, Any]:
+    title = public_title(ep)
+    text = concept_text(ep) or f"A new family crash-out: {title}."
+    script = ep.script if isinstance(ep.script, dict) else {}
+    try:
+        duration = int(float(script.get("total_duration_sec") or 0))
+    except (TypeError, ValueError):
+        duration = 0
+    return {
+        "episode_id": ep.id,
+        "slug": _slugify(title, taken_slugs),
+        "title": title,
+        "synopsis": _shorten(text, 140),
+        "description": _shorten(text, 320),
+        "category": _guess_category(f"{title} {text}"),
+        "duration_sec": duration,
+        "published_at": _published_at(ep),
+    }
+
+
+def sync_records() -> List[Published]:
+    """Add rows for newly finished episodes and return the public ones, newest first."""
+    from app.state import state_manager
+    from app.studio.episode_db import sync_episode_record
+
+    with _sync_lock:
+        episodes = {ep.id: ep for ep in list(state_manager.episodes.values()) if _is_public(ep)}
+        records = repository.list_episode_records()
+        known = {r["episode_id"] for r in records}
+        missing = sorted((ep for ep in episodes.values() if ep.id not in known), key=_published_at)
+        if missing:
+            taken = {r["slug"] for r in records}
+            for ep in missing:
+                try:
+                    sync_episode_record(ep)  # the episodes row the website row points to
+                    record = _new_record(ep, taken)
+                    repository.insert_episode_record(record)
+                    taken.add(record["slug"])
+                except Exception:
+                    logger.exception("Could not add episode %s to the website", ep.id)
+            records = repository.list_episode_records()
+    return [(r, episodes[r["episode_id"]]) for r in records if r["is_visible"] and r["episode_id"] in episodes]
+
+
+# ------------------------------------------------------------------ responses
+
+def iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def duration_label(seconds: int) -> str:
+    seconds = max(0, int(seconds or 0))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def list_badge(record: Dict[str, Any]) -> Optional[str]:
+    age_days = (datetime.now(timezone.utc) - record["published_at"]).days
+    if age_days <= 14:
+        return "NEW"
+    if int(record["view_count"] or 0) >= 100_000:
+        return "TRENDING"
+    if age_days > 90:
+        return "CLASSIC"
+    return None
+
+
+def artwork_url(request: Request, filename: str) -> str:
+    return absolute(request, f"{API_PREFIX}/media/{filename}" if filename else FALLBACK_IMAGE)
+
+
+def poster_url(request: Request, record: Dict[str, Any]) -> str:
+    return artwork_url(request, record["poster_file"])
+
+
+def character_names() -> Dict[str, str]:
+    from app.studio.characters import list_characters
+
+    return {c["id"]: c.get("name") or c["id"].title() for c in list_characters()}
+
+
+def episode_item(
+    request: Request, record: Dict[str, Any], ep: Any, names: Dict[str, str]
+) -> Dict[str, Any]:
+    item: Dict[str, Any] = {
+        "id": f"ep-{record['number']:02d}",
+        "slug": record["slug"],
+        "title": record["title"],
+        "synopsis": record["synopsis"],
+        "description": record["description"],
+        "category": record["category"],
+        "thumbnail_url": poster_url(request, record),
+        "published_at": iso(record["published_at"]),
+        "view_count": int(record["view_count"] or 0),
+        "duration_label": duration_label(record["duration_sec"]),
+        "featured_characters": [{"id": c, "name": names[c]} for c in character_ids_of(ep) if c in names],
+    }
+    badge = list_badge(record)
+    if badge:
+        item["list_badge"] = badge
+    if shop_base_url():
+        item["shop_label"] = "Shop"
+        item["shop_href"] = shop_base_url()
+    return item
+
+
+def episode_link(request: Request, record: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "slug": record["slug"],
+        "title": record["title"],
+        "thumbnail_url": poster_url(request, record),
+        "view_count": int(record["view_count"] or 0),
+        "duration_label": duration_label(record["duration_sec"]),
+    }
+
+
+def episode_detail(request: Request, published: List[Published], index: int) -> Dict[str, Any]:
+    record, ep = published[index]
+    item = episode_item(request, record, ep, character_names())
+    item["video_url"] = absolute(request, video_url_of(ep))
+    item["trending_tag"] = CATEGORIES[record["category"]]
+
+    if "shop_href" in item:
+        listing = ep.merch_listing or {}
+        item["related_merch"] = {
+            "label": listing.get("product_title") or f"{record['title']} Tee",
+            "url": item["shop_href"],
+        }
+
+    # "Next" is the next one down the newest-first list, wrapping to the newest.
+    following = published[(index + 1) % len(published)][0] if len(published) > 1 else None
+    if following:
+        item["next_episode"] = episode_link(request, following)
+
+    mine = set(character_ids_of(ep))
+    skip = {record["episode_id"], following["episode_id"] if following else None}
+    others = [(r, e) for r, e in published if r["episode_id"] not in skip]
+    others.sort(
+        key=lambda pair: (pair[0]["category"] == record["category"], len(mine & set(character_ids_of(pair[1])))),
+        reverse=True,
+    )
+    item["more_like_this"] = [episode_link(request, r) for r, _e in others[:4]]
+    return item

@@ -353,6 +353,9 @@ def list_notifications(
             count_query = f"SELECT COUNT(*) as cnt FROM notifications {where_clause}"
             c_row = conn.execute(count_query, tuple(params)).fetchone()
             total_items = int(c_row["cnt"]) if c_row else 0
+            total_pages = max(1, (total_items + page_size - 1) // page_size)
+            page = min(page, total_pages)  # an out-of-range page shows the last one
+            offset = (page - 1) * page_size
 
             # Fetch page items
             query = f"""
@@ -401,7 +404,8 @@ def list_notifications(
                 item["created_at_str"] = str(ts)[:19] if ts else time.strftime("%Y-%m-%d %H:%M:%S")
                 items.append(item)
 
-            total_pages = max(1, (total_items + page_size - 1) // page_size)
+            from app.agents.agent_m_orchestrator import page_window
+
             unread_count = get_unread_notifications_count(user_id=user_id)
 
             return {
@@ -409,6 +413,8 @@ def list_notifications(
                 "total_items": total_items,
                 "current_page": page,
                 "total_pages": total_pages,
+                "pages_list": page_window(page, total_pages),
+                "range_str": f"{offset + 1}–{offset + len(items)}" if items else "0",
                 "has_prev": page > 1,
                 "has_next": page < total_pages,
                 "prev_page": page - 1,

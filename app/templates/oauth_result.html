@@ -10,6 +10,14 @@
     <link rel="icon" type="image/png" href="/static/favicon.png">
     <style>
         :root {
+            /* Type scale: use only these sizes. Icons and symbols are sized separately. */
+            --fs-stat: 1.9375rem;     /* 31px - big numbers */
+            --fs-title: 1.6875rem;     /* 27px - page titles */
+            --fs-section: 1.25rem; /* 20px - section headings */
+            --fs-card: 1.0625rem;   /* 17px - card titles */
+            --fs-body: 0.9375rem;   /* 15px - text, tables, form fields, menu */
+            --fs-control: 0.875rem;  /* 14px - buttons, column headers, labels */
+            --fs-meta: 0.8125rem;   /* 13px - badges, IDs, timestamps */
             --text: #1a1220;
             --muted: #6b5a66;
             --border: #e8d5e0;
@@ -108,7 +116,7 @@
         .eyebrow {
             margin: 0 0 0.35rem;
             color: var(--brand);
-            font-size: 0.74rem;
+            font-size: var(--fs-meta);
             font-weight: 700;
             letter-spacing: 0.12em;
             text-transform: uppercase;
@@ -117,7 +125,7 @@
         h1 {
             margin: 0;
             font-family: "Space Grotesk", "DM Sans", system-ui, sans-serif;
-            font-size: 1.75rem;
+            font-size: var(--fs-title);
             font-weight: 700;
             line-height: 1.2;
             letter-spacing: -0.02em;
@@ -129,7 +137,7 @@
             border-radius: 12px;
             background: var(--ok-bg);
             color: var(--ok);
-            font-size: 0.95rem;
+            font-size: var(--fs-body);
             line-height: 1.5;
             overflow-wrap: anywhere;
         }
@@ -144,7 +152,7 @@
             border-radius: 6px;
             background: rgba(255, 255, 255, 0.75);
             font-family: "IBM Plex Mono", ui-monospace, monospace;
-            font-size: 0.84em;
+            font-size: var(--fs-body);
         }
 
         .message .err { color: var(--danger); font-weight: 600; }
@@ -166,7 +174,7 @@
             border-radius: 999px;
             background: var(--brand);
             color: #ffffff;
-            font-size: 0.95rem;
+            font-size: var(--fs-control);
             font-weight: 700;
             text-decoration: none;
             box-shadow: 0 8px 18px rgba(255, 45, 138, 0.28);
@@ -194,7 +202,7 @@
                 border-radius: 18px;
             }
 
-            h1 { font-size: 1.45rem; }
+            h1 { font-size: var(--fs-title); }
 
             .back-button { width: 100%; }
         }

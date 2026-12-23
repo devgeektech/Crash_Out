@@ -16,9 +16,9 @@ VIDU_PROMPT_TARGET_CHARS = 1980
 VIDU_PROMPT_MAX_TOKENS = 500
 VIDU_PROMPT_TARGET_TOKENS = 480
 # Agent 1 OpenAI scriptwriter SYSTEM prompt budget (tokens) — user pitch message is separate.
-# Raised to 3000 so non-visual cast_behavior rules + Library craft fit without aggressive roster trim.
-SCRIPTWRITER_PROMPT_MAX_TOKENS = 3000
-SCRIPTWRITER_PROMPT_TARGET_TOKENS = 2900
+# Warning threshold only — the prompt is always sent in full (~3900 tokens today).
+SCRIPTWRITER_PROMPT_MAX_TOKENS = 6000
+SCRIPTWRITER_PROMPT_TARGET_TOKENS = 4000
 # ~10s Vidu clips (API duration 3–16). Five clips → ~55s master after FFmpeg merge.
 # Vidu reference2video allows max 3 audio refs per request — keep ≤3 speakers per clip.
 SCENE_DURATION_SEC = 11
@@ -62,7 +62,7 @@ PERSONA_DIRECTIVES: Tuple[str, ...] = (
     "SoT: VISUAL = Character Library reference PNG bound in Vidu (exact face/clothes — never invent wardrobe). "
     "NON-VISUAL = Character Library craft (identity, psychology, inner conflict, behavior, style, tone, pacing, relationships).",
     "No Real Healing: empathy instantly subverts into selfish fixation / parody-guru bit (no real names) / money-status agenda.",
-    "Dialect + behavior follow each roster line from the Character Library (tone/pacing/lexicon/relationships).",
+    "Dialect + behavior follow each roster line from the Character Library (tone/pacing/relationships), in natural conversation about the current pitch.",
     "Speech: natural conversational American English — short spoken clauses, contractions, easy words. "
     "Never bookish/essay diction. Keep each character's vibe (Gary therapist→rally, Linda faux-zen panic, "
     "Chris deadpan teen, Chloe Gen-Z slang / momager) without sounding like a textbook.",

@@ -10,6 +10,7 @@ Enable with AGENT0_SCHEDULE_ENABLED=true (default false in local POC).
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,9 @@ def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] =
     """
     Scrape layers into today's raw research feed (no pitch cards).
 
+    Used by Find Trends and the daily schedule; both also clear the
+    Manual / Suggestions tab.
+
     Ingest refreshes the trend signals and does not create an episode or
     change the active episode. Work history lists an episode only after its
     pitch is approved. create_shell and user_id are accepted for
@@ -39,10 +43,14 @@ def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] =
     """
     from app.trends.pipeline import fetch_daily_raw_ingest
     from app.trends.research_ui import clear_raw_feed_cache
+    from app.trends.store import clear_manual_briefs_from_board
 
     del create_shell, user_id
     logger.info("Agent 0 scheduled raw ingest starting")
+    # Topics pasted while the scrape is still running stay on the board.
+    started = time.time()
     result = fetch_daily_raw_ingest()
+    clear_manual_briefs_from_board(started)
     clear_raw_feed_cache()
     raw_count = int(
         (result.get("meta") or {}).get("raw_count")

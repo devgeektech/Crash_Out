@@ -2,10 +2,12 @@
 {% block title %}Notifications & Mobile Alerts — Crash Out{% endblock %}
 
 {% block content %}
-<section class="page-shell notifications-page">
-    <div class="page-head" style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+{# Marking read swaps the whole list and the bell, so every count updates together. #}
+{% set view = '?category=' ~ (selected_category|urlencode) ~ '&unread=' ~ (1 if unread_only else 0) ~ '&page=' ~ notifications.current_page %}
+<section class="page-shell notifications-page" id="notifications-page">
+    <div class="page-head" style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.55rem;">
         <div>
-            <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <div style="display: flex; align-items: center; gap: 0.55rem;">
                 <h1 style="margin: 0; font-weight: 700;">Notifications & Alerts</h1>
                 {% if notifications.unread_count > 0 %}
                 <span class="status-chip" style="background: var(--brand-soft, #ffe4f1); color: var(--brand, #ff2d8a); border: 1px solid #fed7ea; font-weight: 700;">
@@ -18,13 +20,15 @@
             </p>
         </div>
         <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-            <a href="/settings#notifications" class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem;">
+            <a href="/settings#notifications" class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control);">
                 <span>📱</span>
                 <span>Configure Telegram Push</span>
             </a>
             {% if notifications.unread_count > 0 %}
-            <form method="post" action="/notifications/read-all" style="margin: 0;">
-                <button type="submit" class="btn btn-secondary" style="font-size: 0.85rem;">
+            <form method="post" action="/notifications/read-all{{ view }}" style="margin: 0;"
+                  hx-post="/notifications/read-all{{ view }}" hx-target="#notifications-page"
+                  hx-select="#notifications-page" hx-select-oob="#topbar-bell" hx-swap="outerHTML">
+                <button type="submit" class="btn btn-secondary" style="font-size: var(--fs-control);">
                     ✓ Mark All as Read
                 </button>
             </form>
@@ -33,7 +37,7 @@
     </div>
 
     <!-- Category Filter Tabs -->
-    <div class="panel" style="padding: 0.5rem; margin-bottom: 1.25rem; border-radius: var(--radius-sm, 8px);">
+    <div class="panel" style="padding: 0.75rem 1rem; margin-bottom: 0.95rem; border-radius: var(--radius-sm, 8px);">
         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
             <a href="/notifications?category=all{% if unread_only %}&unread=1{% endif %}" 
                class="btn btn-sm {% if selected_category == 'all' and not unread_only %}btn-primary{% else %}btn-outline{% endif %}" 
@@ -68,144 +72,98 @@
     <!-- Notifications Feed -->
     <div class="panel" style="padding: 0; overflow: hidden; border-radius: var(--radius, 12px);">
         {% if notifications['items'] %}
-        <div class="notifications-feed-list" style="display: flex; flex-direction: column;">
+        <div class="notifications-feed-list">
             {% for n in notifications['items'] %}
-            <article class="notification-item" id="notif-{{ n.id }}" style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.4rem; border-bottom: 1px solid var(--border, #e8d5e0); background: {% if not n.is_read %}var(--surface-2, #fffafd){% else %}var(--surface, #ffffff){% endif %}; transition: background 0.15s ease;">
-                <div style="display: flex; align-items: flex-start; gap: 1rem; flex: 1;">
-                    <!-- Category Icon Badge -->
-                    <div style="width: 2.5rem; height: 2.5rem; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;
-                        {% if n.category == 'hitl' %}
-                            background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd;
-                        {% elif n.category == 'error' %}
-                            background: #fee2e2; color: #dc2626; border: 1px solid #fecaca;
-                        {% elif n.category == 'published' %}
-                            background: #dcfce7; color: #16a34a; border: 1px solid #bbf7d0;
-                        {% else %}
-                            background: var(--surface-2, #fbf7fa); color: var(--muted, #6b5a66); border: 1px solid var(--border, #e8d5e0);
-                        {% endif %}">
-                        {% if n.category == 'hitl' %}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V6a2 2 0 0 1 4 0v5"/><path d="M13 8a2 2 0 0 1 4 0v5"/><path d="M17 11a2 2 0 0 1 4 0v4a6 6 0 0 1-6 6h-2a8 8 0 0 1-6.3-3.1L3 14a2 2 0 0 1 2.8-2.8L9 14"/></svg>
-                        {% elif n.category == 'error' %}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                        {% elif n.category == 'published' %}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>
-                        {% else %}
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                        {% endif %}
+            {% set tone = n.category if n.category in ['hitl', 'error', 'published'] else 'system' %}
+            <article class="notif-item" id="notif-{{ n.id }}">
+                <span class="notif-icon notif-tone-{{ tone }}">
+                    {% if n.category == 'hitl' %}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V6a2 2 0 0 1 4 0v5"/><path d="M13 8a2 2 0 0 1 4 0v5"/><path d="M17 11a2 2 0 0 1 4 0v4a6 6 0 0 1-6 6h-2a8 8 0 0 1-6.3-3.1L3 14a2 2 0 0 1 2.8-2.8L9 14"/></svg>
+                    {% elif n.category == 'error' %}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    {% elif n.category == 'published' %}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>
+                    {% else %}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    {% endif %}
+                </span>
+
+                <div class="notif-body">
+                    <div class="notif-head">
+                        <span class="status-chip notif-chip notif-tone-{{ tone }}">{{ {'hitl': 'HITL GATE', 'error': 'CRITICAL ALERT', 'published': 'PUBLISHED'}.get(tone, 'SYSTEM') }}</span>
+                        <h3 class="notif-title">{{ n.title }}</h3>
                     </div>
-
-                    <!-- Notification Body -->
-                    <div style="flex: 1; min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem;">
-                            <span class="status-chip" style="font-size: 0.72rem; padding: 2px 7px;
-                                {% if n.category == 'hitl' %}
-                                    background: #e0f2fe; color: #0369a1;
-                                {% elif n.category == 'error' %}
-                                    background: #fee2e2; color: #b91c1c;
-                                {% elif n.category == 'published' %}
-                                    background: #dcfce7; color: #15803d;
-                                {% else %}
-                                    background: var(--surface-2, #fbf7fa); color: var(--muted, #6b5a66);
-                                {% endif %}">
-                                {% if n.category == 'hitl' %}HITL GATE
-                                {% elif n.category == 'error' %}CRITICAL ALERT
-                                {% elif n.category == 'published' %}PUBLISHED
-                                {% else %}SYSTEM{% endif %}
-                            </span>
-
-                            <h3 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: var(--text, #1a1220);">
-                                {{ n.title }}
-                            </h3>
-
-                            {% if not n.is_read %}
-                            <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand, #ff2d8a);" title="Unread notification"></span>
-                            {% endif %}
-
-                            <span class="muted" style="font-size: 0.78rem; margin-left: auto;" title="{{ n.created_at_str }}">
-                                {{ n.time_ago }}
-                            </span>
-                        </div>
-
-                        <p style="font-size: 0.88rem; color: var(--text, #1a1220); margin: 0 0 0.65rem; line-height: 1.45; font-weight: 400; word-break: break-word;">
-                            {{ n.message }}
-                        </p>
-
-                        <!-- Action Bar: Deep Link + Telegram Status -->
-                        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                            {% if n.deep_link %}
-                            <a href="{{ n.deep_link }}" class="btn btn-primary btn-sm" style="text-decoration: none; font-size: 0.8rem; padding: 0.35rem 0.75rem;">
-                                {% if n.category == 'hitl' %}Review Gate in Studio ↗
-                                {% elif n.category == 'error' %}Inspect on System Board ↗
-                                {% elif n.category == 'published' %}View Episode Live ↗
-                                {% else %}Open Screen ↗{% endif %}
-                            </a>
-                            {% endif %}
-
-                            {% if n.telegram_sent %}
-                            <span class="status-chip status-ok" style="font-size: 0.72rem; padding: 2px 7px;">
-                                Telegram Delivered
-                            </span>
-                            {% else %}
-                            <span class="status-chip" style="font-size: 0.72rem; padding: 2px 7px; color: var(--muted, #6b5a66);">
-                                In-App Bell
-                            </span>
-                            {% endif %}
-                        </div>
+                    <p class="notif-message" title="{{ n.message }}">{{ n.message }}</p>
+                    <div class="notif-meta">
+                        <span title="{{ n.created_at_str }}">{{ n.time_ago }}</span>
+                        &middot; {{ 'Telegram delivered' if n.telegram_sent else 'In-app bell' }}
                     </div>
                 </div>
 
-                <!-- Mark as Read Button -->
-                {% if not n.is_read %}
-                <form method="post" action="/notifications/{{ n.id }}/read" 
-                      hx-post="/notifications/{{ n.id }}/read"
-                      hx-target="#notif-mark-{{ n.id }}" 
-                      hx-swap="outerHTML" 
-                      style="margin: 0; flex-shrink: 0;">
-                    <div id="notif-mark-{{ n.id }}">
-                        <button type="submit" class="btn btn-outline btn-sm" style="font-size: 0.75rem; padding: 0.3rem 0.6rem; color: var(--muted, #6b5a66);" title="Mark as read">
-                            Mark Read
-                        </button>
+                <div class="notif-actions">
+                    {% if n.deep_link %}
+                    <a href="{{ n.deep_link }}" class="btn btn-sm notif-open btn-outline">
+                        {% if tone == 'hitl' %}Review Gate in Studio ↗
+                        {% elif tone == 'error' %}Inspect on System Board ↗
+                        {% elif tone == 'published' %}View Episode Live ↗
+                        {% else %}Open Screen ↗{% endif %}
+                    </a>
+                    {% endif %}
+                    <div class="notif-state">
+                        {% if not n.is_read %}
+                        <form method="post" action="/notifications/{{ n.id }}/read{{ view }}"
+                              hx-post="/notifications/{{ n.id }}/read{{ view }}" hx-target="#notifications-page"
+                              hx-select="#notifications-page" hx-select-oob="#topbar-bell" hx-swap="outerHTML">
+                            <button type="submit" class="btn btn-outline btn-sm" title="Mark as read">Mark Read</button>
+                        </form>
+                        {% else %}
+                        <span class="status-chip status-ok notif-chip">Read</span>
+                        {% endif %}
                     </div>
-                </form>
-                {% else %}
-                <span class="status-chip status-ok" style="font-size: 0.72rem; padding: 2px 7px; flex-shrink: 0;">Read</span>
-                {% endif %}
+                </div>
             </article>
             {% endfor %}
         </div>
 
         <!-- Pagination Bar -->
-        {% if notifications.total_pages > 1 %}
-        <div style="display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem; border-top: 1px solid var(--border, #e8d5e0); background: var(--surface-2, #fbf7fa); flex-wrap: wrap; gap: 0.75rem;">
-            <div class="muted" style="font-size: 0.82rem;">
-                Showing page <strong>{{ notifications.current_page }}</strong> of <strong>{{ notifications.total_pages }}</strong> ({{ notifications.total_items }} total notifications)
+        {% set base_url = '/notifications?category=' ~ selected_category ~ ('&unread=1' if unread_only else '') ~ '&page=' %}
+        <div class="notif-pager">
+            <div class="muted">
+                Showing <strong>{{ notifications.range_str }}</strong> of <strong>{{ notifications.total_items }}</strong> notifications &middot; Page {{ notifications.current_page }} of {{ notifications.total_pages }}
             </div>
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
+            {% if notifications.total_pages > 1 %}
+            <div class="notif-pager-btns">
                 {% if notifications.has_prev %}
-                <a href="/notifications?category={{ selected_category }}{% if unread_only %}&unread=1{% endif %}&page={{ notifications.prev_page }}" class="btn btn-outline btn-sm">
-                    « Previous
-                </a>
+                <a class="btn" href="{{ base_url }}{{ notifications.prev_page }}">« Prev</a>
+                {% else %}
+                <span class="btn is-disabled">« Prev</span>
                 {% endif %}
-
+                {% for p in notifications.pages_list %}
+                {% if p is none %}
+                <span class="pager-gap">&hellip;</span>
+                {% else %}
+                <a class="btn{% if p == notifications.current_page %} is-page-active{% endif %}" href="{{ base_url }}{{ p }}">{{ p }}</a>
+                {% endif %}
+                {% endfor %}
                 {% if notifications.has_next %}
-                <a href="/notifications?category={{ selected_category }}{% if unread_only %}&unread=1{% endif %}&page={{ notifications.next_page }}" class="btn btn-outline btn-sm">
-                    Next »
-                </a>
+                <a class="btn" href="{{ base_url }}{{ notifications.next_page }}">Next »</a>
+                {% else %}
+                <span class="btn is-disabled">Next »</span>
                 {% endif %}
             </div>
+            {% endif %}
         </div>
-        {% endif %}
 
         {% else %}
         <!-- Empty State -->
-        <div style="text-align: center; padding: 4rem 1.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-            <div style="width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0); display: flex; align-items: center; justify-content: center; margin-bottom: 1rem; color: var(--muted, #6b5a66);">
+        <div style="text-align: center; padding: 4rem 1.1rem; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+            <div style="width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border, #e8d5e0); display: flex; align-items: center; justify-content: center; margin-bottom: 0.75rem; color: var(--muted, #6b5a66);">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             </div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin: 0 0 0.4rem; color: var(--text, #1a1220);">
+            <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0 0 0.4rem; color: var(--text, #1a1220);">
                 No notifications in this view
             </h3>
-            <p class="muted" style="font-size: 0.88rem; max-width: 420px; margin: 0 0 1.25rem;">
+            <p class="muted" style="font-size: var(--fs-body); max-width: 420px; margin: 0 0 0.95rem;">
                 {% if unread_only %}
                     You have read all your notifications! Great job staying on top of HITL gates and system alerts.
                 {% else %}
