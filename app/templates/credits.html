@@ -3,10 +3,10 @@
 
 {% block content %}
 <section class="page-shell">
-    <div class="page-head credits-page-head" style="margin-bottom: 0.75rem; align-items: flex-start;">
+    <div class="page-head credits-page-head" style="margin-bottom: 0.55rem; align-items: flex-start;">
         <div>
-            <h1 style="font-size: 1.5rem; font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
-            <p class="muted" style="font-size: 0.88rem; margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
+            <h1 style="font-size: var(--fs-title); font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
+            <p class="muted" style="font-size: var(--fs-body); margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
         </div>
     </div>
 
@@ -14,7 +14,7 @@
     {% set _vidu_pending = vidu_credit_balance and vidu_credit_balance.mode == 'loading' %}
     <div id="vidu-low-alert">
     {% if vidu_credit_balance and vidu_credit_balance.is_low %}
-    <div class="auth-alert settings-alert" role="alert" style="margin-bottom: 0.85rem;">
+    <div class="auth-alert settings-alert" role="alert" style="margin-bottom: 0.65rem;">
         Vidu credits are low: <strong>{{ '{:,}'.format(vidu_credit_balance.remaining) }}</strong> remaining
         (alert threshold {{ '{:,}'.format(vidu_credit_balance.threshold|default(5000)) }}). Top up to avoid failed renders.
     </div>
@@ -179,9 +179,9 @@
                     </td>
                     <td>
                         {% if row.by_scene %}
-                            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 0.3rem; white-space: nowrap;">
                                 {% for sid, c in row.by_scene|dictsort %}
-                                <span class="badge badge-info" style="font-size: 0.78rem;">{{ sid }}: {{ c|int }}</span>
+                                <span class="badge badge-info" style="font-size: var(--fs-meta);">{{ sid }}: {{ c|int }}</span>
                                 {% endfor %}
                             </div>
                         {% else %}
@@ -204,7 +204,7 @@
                 </tr>
                 {% else %}
                 <tr id="noRowsFallback">
-                    <td colspan="7" class="muted" style="text-align: center; padding: 2rem;">
+                    <td colspan="7" class="muted" style="text-align: center; padding: 1.5rem;">
                         No video generations recorded yet. Generate scene clips in <a href="/studio?stage=0">AI Production Studio</a> to see credit logs.
                     </td>
                 </tr>

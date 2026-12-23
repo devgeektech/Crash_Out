@@ -10,6 +10,55 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-23 — Loading placeholders match each page's layout
+- Replaced the single generic placeholder with one per page (and per studio stage), built from each page's own containers, with real headings, tabs and column names. Trend Research's own loading state uses the same cards.
+- Files: `app/templates/partials/page_skeletons.html`, `app/templates/partials/skeleton_macros.html`, `app/templates/base.html`, `app/templates/partials/stages/stage_0_research.html`, `app/static/js/ui.js`, `app/static/css/app.css`.
+
+### 2026-12-23 — Faster page loads and loading placeholders
+- Dashboard, Trend Research and Studio pages: server time about 650ms to about 130ms. Catalog JSON is re-parsed only when the file changes, output path calculation is cached, and the S3 file list refreshes in the background instead of during a page request.
+- Shimmer placeholder (as on the dashboard metric cards) while the next page loads and while Trend Research topics load; the 500ms delay before the first Trend Research fetch is gone.
+- Files: `app/core/catalog.py`, `app/infra/storage.py`, `app/ui.py`, `app/templates/base.html`, `app/templates/partials/stages/stage_0_research.html`, `app/static/js/ui.js`, `app/static/css/app.css`.
+
+### 2026-12-23 — All text sizes up 1px
+- Type scale now: stat 31px, title 27px, section 20px, card 17px, body and menu 15px, control 14px, meta 13px. Menu icons slightly larger.
+- Menu widened from 232px to 242px so "Episode Management" stays on one line; Credits scene chips no longer wrap.
+- Files: `app/static/css/app.css`, `app/templates/oauth_result.html`.
+
+### 2026-12-23 — Roomier Trend Research header and Notifications rows
+- Trend Research: more space around the list title, summary line and tabs; list rows and the detail card share the same side padding.
+- Notifications: taller rows, two-line messages, plain time and Telegram text, buttons in one column, pink edge on unread. 6 per page (replaces the compact 8-per-page layout below).
+- Files: `app/static/css/app.css`, `app/templates/notifications.html`, `app/ui.py`.
+
+### 2026-12-23 — Compact Notifications page with numbered pager
+- One compact row per alert: message on one line (full text on hover), Telegram status, time and actions on the right.
+- 8 per page with the same numbered pager as other pages; an out-of-range page number shows the last page.
+- Files: `app/templates/notifications.html`, `app/infra/notifications.py`, `app/ui.py`, `app/static/css/app.css`.
+
+### 2026-12-23 — Ellipsis in page numbers
+- Numbered pagers show the first, last and nearby pages with "..." for the rest (all pages when there are 5 or fewer): Agent M gates and incidents, Task & Schedule, Approved Pitches.
+- Files: `app/agents/agent_m_orchestrator.py`, `app/templates/partials/` (Agent M and history), `app/static/css/app.css`.
+
+### 2026-12-23 — Tighter spacing and larger text on all pages
+- Large paddings, margins and gaps (0.75rem to 2.5rem) reduced by about a quarter; page edge spacing reduced too. Buttons, form fields, popups, sidebar and sign-in spacing unchanged.
+- Type scale raised: stat 30px, title 26px, section 19px, card 16px, body 14px, control 13px, meta 12px.
+- Files: `app/static/css/app.css`, templates and partials under `app/templates/`.
+
+### 2026-12-23 — Narrower side margins on Trend Research
+- Reduced the left and right spacing around the two cards so they use more of the screen width.
+- Files: `app/static/css/app.css`.
+
+### 2026-12-23 — Task & Schedule pagination and Agent M count
+- Active & Upcoming (Today) and Scheduled (Tomorrow) now page at 6 items, using the same pager as Completed; each list keeps its own page.
+- Today's list capped each gate at 3 episodes, so it showed 7 of the 22 the Agent M badge counts. It now lists every open episode.
+- Sidebar badge sits beside the Agent M label instead of covering it.
+- Files: `app/agents/agent_m_orchestrator.py`, `app/ui.py`, `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `docs/SESSION_STATE.md`.
+
+### 2026-12-23 — One type scale across the app
+- Added seven size variables to `:root` in `app.css`: `--fs-stat` 28, `--fs-title` 24, `--fs-section` 18, `--fs-card` 15, `--fs-body` 13, `--fs-control` 12, `--fs-meta` 11. Body text now defaults to 13px.
+- Replaced hard-coded `font-size` values in the stylesheet, templates and `ui.js` with these variables. Icon and symbol sizes are left as they were.
+- New UI should use the variables, not raw sizes.
+- Files: `app/static/css/app.css`, `app/templates/**`, `app/static/js/ui.js`, `app/ui.py`.
+
 ### 2026-12-23 — Approved Pitches: smaller type
 - Reduced Approved Pitches sizes: title 33px to 25px (same as other pages), body 13px, buttons/headers 12px, badge/ID 11px.
 - Measured rendered font sizes on every page for a future app-wide type scale (not yet applied).

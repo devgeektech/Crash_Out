@@ -2377,6 +2377,8 @@ async def ui_tasks_schedule_page(
     agent_id: str = "all",
     page: int = 1,
     page_size: int = 6,
+    today_page: int = 1,
+    tomorrow_page: int = 1,
 ):
     """Dedicated page for Per-Agent Task Transparency & Schedule (Agent M + Agents 0–5)."""
     user = get_current_user(request)
@@ -2389,6 +2391,8 @@ async def ui_tasks_schedule_page(
         agent_id=agent_id,
         page=page,
         page_size=page_size,
+        today_page=today_page,
+        tomorrow_page=tomorrow_page,
     )
 
     return templates.TemplateResponse(
@@ -2585,7 +2589,7 @@ async def ui_notifications_page(
     category: str = "all",
     unread: int = 0,
     page: int = 1,
-    page_size: int = 12,
+    page_size: int = 6,
 ):
     """
     Dedicated notifications & mobile push alerts page displaying HITL approval gates,
@@ -2633,7 +2637,7 @@ async def ui_notification_mark_read(
 
     if request.headers.get("HX-Request"):
         return HTMLResponse(
-            '<span class="status-chip status-ok" style="font-size: 0.72rem; padding: 2px 7px;">Read</span>'
+            '<span class="status-chip status-ok" style="font-size: var(--fs-meta); padding: 2px 7px;">Read</span>'
         )
     return RedirectResponse(url="/notifications", status_code=303)
 
@@ -2757,6 +2761,8 @@ async def ui_agent_m_tasks_partial(
     agent_id: str = "all",
     page: int = 1,
     page_size: int = 6,
+    today_page: int = 1,
+    tomorrow_page: int = 1,
 ):
     """Paginated partial for Per-Agent Task Transparency & Schedule."""
     user = get_current_user(request)
@@ -2766,6 +2772,8 @@ async def ui_agent_m_tasks_partial(
         agent_id=agent_id,
         page=page,
         page_size=page_size,
+        today_page=today_page,
+        tomorrow_page=tomorrow_page,
     )
 
     return templates.TemplateResponse(
@@ -3290,6 +3298,7 @@ def _render_research_panel(request: Request, *, toast: Optional[str] = None, toa
             "social_count": 0,
             "pasted_count": 0,
             "deferred": True,
+            "poll": True,
             "day_label": "Loading…",
             "board_policy_label": "Preparing today's viral topics",
         }

@@ -2,7 +2,7 @@
     <div class="side-head">
         <h3>Generation queue</h3>
     </div>
-    <div class="inline-form" style="margin-bottom:0.75rem">
+    <div class="inline-form" style="margin-bottom:0.55rem">
         {% set scene_ids = (ep.script.scenes | map(attribute='scene_id') | list) if ep and ep.script and ep.script.scenes else [1,2,3,4,5] %}
         {% for sid in scene_ids %}
         <button class="btn btn-sm btn-ghost" type="button"
@@ -47,7 +47,7 @@
     {% endif %}
 
     {% if clip_history %}
-    <div class="side-head" style="margin-top:1rem">
+    <div class="side-head" style="margin-top:0.75rem">
         <h3>Clip history</h3>
     </div>
     {% for sid, versions in clip_history.items() %}

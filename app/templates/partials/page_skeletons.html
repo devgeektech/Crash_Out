@@ -1,0 +1,319 @@
+{#
+  One loading placeholder per page, shown by ui.js while that page is on its way.
+  Each uses the page's own containers and grids so nothing jumps when it arrives.
+  No ids here: the real page is still in the DOM (hidden) while one is shown.
+#}
+{% from "partials/skeleton_macros.html" import bar, circle, button, table, research_cards %}
+
+{% macro stepper(active) %}
+<nav class="stepper-bar">
+    <div class="stepper">
+        {% for title in ['Approved Pitches', 'Scriptwriter', 'Animation & Rendering', 'Publishing & Merchandising', 'Community & Promotion'] %}
+        <span class="step-item{% if loop.index0 == active %} active{% endif %}">
+            <span class="step-num">A{{ loop.index0 }}</span>
+            <span class="step-info"><span class="step-title">{{ title }}</span>{{ bar('3.5rem', '0.55rem') }}</span>
+        </span>
+        {% if not loop.last %}<span class="step-connector"></span>{% endif %}
+        {% endfor %}
+    </div>
+</nav>
+{% endmacro %}
+
+{% macro page_head(title, subtitle_width='24rem') %}
+<div class="page-head">
+    <div class="sk-col">
+        <h1>{{ title }}</h1>
+        {{ bar(subtitle_width) }}
+    </div>
+    <div class="sk-row">{{ caller() if caller else '' }}</div>
+</div>
+{% endmacro %}
+
+<template id="skeleton-dashboard">
+    <section class="page-shell dashboard-page">
+        <div class="brand-hero">
+            <img class="brand-hero-img" src="/static/assets/brand/crash_out_family.png" alt="">
+            <div class="brand-hero-shade"></div>
+            <div class="brand-hero-copy">
+                <h1 style="color: #ffffff !important;">Production dashboard</h1>
+                <p>Pipeline health, episode status, and credit usage.</p>
+                <span class="btn btn-primary">AI Production Studio</span>
+            </div>
+        </div>
+        <div class="panel">
+            <div class="sk-head"><span class="sk-col"><h2>Agent Workflow &amp; Task Monitoring</h2>{{ bar('26rem') }}</span><span class="sk-row">{{ button('8rem') }}{{ button('6rem') }}</span></div>
+            <div class="sk-grid" style="--sk-min: 220px;">
+                {% for i in range(4) %}
+                <article class="sk-box">
+                    <div class="sk-head">{{ bar('7rem') }}{{ circle('32px') }}</div>
+                    {{ bar('3rem', '1.9rem') }}{{ bar('45%') }}{{ bar('65%', '1.4rem') }}{{ bar('85%', '0.65rem') }}
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        <section class="panel">
+            <div class="sk-head"><span class="sk-col"><h2>Channel Performance &amp; Social Growth</h2>{{ bar('30rem') }}</span>{{ button('7rem') }}</div>
+            <div class="sk-grid" style="--sk-min: 285px;">
+                {% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}
+                <article class="sk-box">
+                    <div class="sk-head"><span class="sk-row">{{ circle('2.2rem') }}<span class="sk-col"><strong>{{ name }}</strong>{{ bar('9rem', '0.6rem') }}</span></span>{{ button('5rem') }}</div>
+                    <div class="sk-row">{% for i in range(3) %}<span class="sk-col sk-grow">{{ bar('70%', '0.6rem') }}{{ bar('40%', '1.4rem') }}</span>{% endfor %}</div>
+                    {{ bar('100%') }}{{ bar('85%') }}{{ bar('70%') }}
+                </article>
+                {% endfor %}
+            </div>
+        </section>
+    </section>
+</template>
+
+<template id="skeleton-research">
+    <div class="workspace workspace-research-mode">
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card stage-agent0">
+                    <div class="agent0-hero">
+                        <div class="agent0-hero-copy">
+                            <div class="agent0-title-row">
+                                <h1 class="panel-title">Trend research</h1>
+                                <div class="agent0-kicker"><span class="agent0-kicker-dot"></span>Daily signals · Updated live</div>
+                            </div>
+                            <p class="panel-desc panel-desc-single">Find the stories that are breaking through today, then turn the strongest signal into a Crash-Out scene.</p>
+                        </div>
+                        <div class="agent0-hero-actions sk-row">{{ button('7rem') }}{{ button('7.5rem') }}</div>
+                    </div>
+                    <div class="research-layout">{{ research_cards() }}</div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-studio">
+    <div class="workspace">
+        {{ stepper(0) }}
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card stage-agent0 stage-agent0-history">
+                    <div class="agent0-hero">
+                        <div class="agent0-hero-copy">
+                            <div class="agent0-title-row"><h1 class="panel-title">Approved Pitches</h1></div>
+                            <p class="panel-desc">Every episode with an approved pitch — view the pitch or open it to continue production.</p>
+                        </div>
+                        <div class="agent0-hero-actions"><span class="dashboard-skeleton sk-search"></span></div>
+                    </div>
+                    <div class="table-card">{{ table([('ID', '80px'), ('Title', 'auto'), ('Pitch', '140px'), ('Status', '220px'), ('Actions', '180px')], 8) }}</div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-studio-script">
+    <div class="workspace">
+        {{ stepper(1) }}
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card">
+                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Scriptwriter</h2>{{ bar('26rem') }}</span>{{ button('8rem') }}</div>
+                    <div class="sk-box">{{ bar('18rem', '1.1rem') }}<div class="sk-row">{% for i in range(6) %}{{ bar('9rem', '1.3rem') }}{% endfor %}</div></div>
+                    <div class="sk-grid sk-grid-5">{% for i in range(5) %}<span class="sk-box sk-center">{{ bar('3rem') }}{{ bar('6rem', '0.6rem') }}</span>{% endfor %}</div>
+                    <div class="sk-box">
+                        <div class="sk-head">{{ bar('20rem', '0.95rem') }}{{ button('7rem') }}</div>
+                        {% for width in ['96%', '88%', '92%', '60%', '94%', '82%', '90%', '45%'] %}{{ bar(width) }}{% endfor %}
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-studio-video">
+    <div class="workspace">
+        {{ stepper(2) }}
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card">
+                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Animation &amp; Rendering</h2>{{ bar('30rem') }}</span>{{ button('8rem') }}</div>
+                    {{ bar('18rem', '1.1rem') }}
+                    <div class="sk-grid" style="--sk-min: 220px;">{% for i in range(5) %}<span class="sk-box"><span class="sk-head">{{ bar('3rem') }}{{ bar('4rem') }}</span><span class="dashboard-skeleton sk-video"></span></span>{% endfor %}</div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-studio-publish">
+    <div class="workspace">
+        {{ stepper(3) }}
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card">
+                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Publishing &amp; Merchandising</h2>{{ bar('30rem') }}</span>{{ button('8rem') }}</div>
+                    <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('60%') }}</div>
+                    <div class="sk-grid" style="--sk-min: 200px;">{% for name in ['YouTube', 'TikTok', 'Instagram', 'Shopify'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('5rem', '1.3rem') }}</span>{% endfor %}</div>
+                    <h2>Social platforms</h2>
+                    <div class="sk-grid" style="--sk-min: 285px;">{% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('30%') }}{{ bar('90%') }}{{ bar('30%') }}{{ bar('95%') }}{{ bar('80%') }}{{ bar('65%') }}</span>{% endfor %}</div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-agent-m">
+    <section class="page-shell agent-m-page">
+        <div class="panel agent-m-hero">
+            <div class="agent-m-hero-top">
+                <div class="agent-m-hero-copy sk-col"><h1 style="color: #fff;">Agent M — Master Supervisor &amp; Orchestration Board</h1>{{ bar('90%') }}{{ bar('60%') }}</div>
+                <div class="agent-m-hero-actions sk-row">{{ button('8rem') }}{{ button('6rem') }}{{ button('9rem') }}</div>
+            </div>
+            <div class="agent-m-kpi-grid">{% for i in range(4) %}<div class="sk-col">{{ bar('60%', '0.6rem') }}{{ bar('45%', '1.3rem') }}{{ bar('70%', '0.6rem') }}</div>{% endfor %}</div>
+        </div>
+        <div class="agent-m-jump-bar">{% for label in ['HITL Assignments', 'Log Board', 'Temporal', 'Agent Roster', 'Task & Schedule'] %}<span class="agent-m-jump">{{ label }}</span>{% endfor %}</div>
+        <div class="panel">
+            <div class="sk-head"><span class="sk-col"><h2>HITL Assignments — What is Waiting for My Approval</h2>{{ bar('34rem') }}</span>{{ button('10rem') }}</div>
+            {% for i in range(3) %}
+            <article class="sk-box">
+                <div class="sk-head"><span class="sk-row">{{ bar('13rem', '1.4rem') }}{{ bar('10rem') }}</span>{{ bar('9rem', '1.3rem') }}</div>
+                {{ bar('22rem', '0.95rem') }}{{ bar('16rem') }}
+                <div class="sk-row sk-end-row">{{ button('12rem') }}{{ button('11rem') }}</div>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+</template>
+
+<template id="skeleton-tasks">
+    <section class="page-shell tasks-schedule-page">
+        <div class="panel" style="background: linear-gradient(135deg, #161224 0%, #251633 50%, #150f21 100%); border: 1.5px solid #3c264f; padding: 0.75rem 0.85rem; color: #fff;">
+            <div class="sk-col"><h1 style="color: #fff;">Per-Agent Task Transparency &amp; Production Schedule</h1>{{ bar('75%') }}{{ bar('55%') }}<div class="sk-row">{{ button('8rem') }}{{ button('10rem') }}{{ button('6rem') }}</div></div>
+            <div class="sk-grid" style="--sk-min: 200px;">{% for i in range(4) %}<span class="sk-col">{{ bar('55%', '0.6rem') }}{{ bar('35%', '1.3rem') }}{{ bar('65%', '0.6rem') }}</span>{% endfor %}</div>
+        </div>
+        <div class="panel sk-col">
+            <h2>Per-Agent Task Transparency &amp; Schedule</h2>{{ bar('36rem') }}
+            <div class="sk-row">{{ bar('6rem', '2.4rem') }}{{ bar('6rem', '2.4rem') }}</div>
+            <div class="sk-row">{% for i in range(7) %}{{ button('7.5rem') }}{% endfor %}</div>
+            <h3>Completed (Last 24 Hours)</h3>
+            <div class="table-card">{{ table([('Agent', '150px'), ('What the Agent Executed', 'auto'), ('Target Episode / Scope', 'auto'), ('Execution Time', '200px'), ('Final Status', '130px')], 6) }}</div>
+            <div class="sk-grid" style="--sk-min: 380px;">
+                {% for title in ['Active & Upcoming (Today)', 'Scheduled (Tomorrow)'] %}
+                <div class="sk-box"><h3>{{ title }}</h3>{% for i in range(3) %}<span class="sk-box">{{ bar('6rem') }}{{ bar('75%') }}{{ bar('55%', '0.65rem') }}</span>{% endfor %}</div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+</template>
+
+<template id="skeleton-episodes">
+    <section class="page-shell">
+        {% call page_head('Episode Management') %}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
+        <div class="table-card">{{ table([('ID', '90px'), ('Title', 'auto'), ('Status', '180px'), ('Actions', '230px')], 6) }}</div>
+    </section>
+</template>
+
+<template id="skeleton-record">
+    <section class="page-shell">
+        <div class="page-head"><span class="sk-row">{{ circle('2rem') }}{{ bar('26rem', '1.5rem') }}</span>{{ button('9rem') }}</div>
+        <section class="panel stage-card sk-col">
+            {{ bar('28rem', '1.3rem') }}{{ bar('36rem') }}
+            <div class="sk-grid sk-grid-5">{% for i in range(5) %}<span class="sk-box sk-center">{{ bar('3rem') }}{{ bar('6rem', '0.6rem') }}</span>{% endfor %}</div>
+            <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('92%') }}{{ bar('78%') }}</div>
+            {% for i in range(3) %}<div class="sk-box"><div class="sk-row">{{ circle('2.4rem') }}<span class="sk-col sk-grow">{{ bar('10rem') }}{{ bar('60%') }}</span></div></div>{% endfor %}
+        </section>
+    </section>
+</template>
+
+<template id="skeleton-characters">
+    <section class="page-shell">
+        <div class="page-head"><div><h1>Characters Library</h1></div></div>
+        <div class="characters-layout">
+            <aside class="char-nav panel sk-col">
+                <strong>Cast Roster</strong>{{ bar('80%') }}
+                <span class="dashboard-skeleton sk-cta"></span>
+                {% for i in range(4) %}<div class="sk-row">{{ circle('2.8rem') }}{{ bar('50%') }}</div>{% endfor %}
+            </aside>
+            <div class="panel char-editor sk-col">
+                <div class="sk-head"><span class="sk-row">{{ circle('4rem') }}<span class="sk-col">{{ bar('8rem', '1.2rem') }}{{ bar('22rem') }}{{ bar('18rem', '2rem') }}</span></span>{{ circle('2rem') }}</div>
+                <div class="sk-grid" style="--sk-min: 300px;">{% for i in range(2) %}<div class="sk-row">{{ button('12rem') }}{{ button('8rem') }}</div>{% endfor %}</div>
+                <div class="sk-grid" style="--sk-min: 300px;">{% for i in range(2) %}<div class="sk-col">{{ bar('5rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span></div>{% endfor %}</div>
+                {% for i in range(4) %}<div class="sk-col">{{ bar('8rem', '0.65rem') }}<span class="dashboard-skeleton sk-field{% if i > 0 %} sk-field-tall{% endif %}"></span></div>{% endfor %}
+            </div>
+        </div>
+    </section>
+</template>
+
+<template id="skeleton-suggestions">
+    <section class="page-shell suggestions-page">
+        {% call page_head('Suggestions', '20rem') %}{{ button('11rem') }}{{ button('9rem') }}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
+        <div class="table-card">{{ table([('ID', '60px'), ('From', '190px'), ('Category', '130px'), ('What made them crash out', 'auto'), ('Submitted Date', '160px'), ('Status', '110px'), ('Actions', '140px')], 6) }}</div>
+    </section>
+</template>
+
+<template id="skeleton-settings">
+    <section class="page-shell settings-page">
+        {% call page_head('Settings', '32rem') %}{% endcall %}
+        <div class="settings-grid">
+            <article class="panel settings-panel sk-col">
+                <h2>Profile</h2>
+                {% for i in range(2) %}{{ bar('7rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
+                {{ button('8rem') }}
+            </article>
+            <article class="panel settings-panel sk-col">
+                <h2>Password</h2>
+                {% for i in range(3) %}{{ bar('9rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
+                {{ button('10rem') }}
+            </article>
+            {% for title in ['Vidu API', 'OpenAI API'] %}
+            <article class="panel settings-panel settings-panel-wide sk-col">
+                <h2>{{ title }}</h2>{{ bar('32rem') }}
+                <div class="sk-row">{{ bar('6rem', '1.4rem') }}{{ bar('22rem') }}{{ button('9rem') }}</div>
+                {{ bar('8rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>
+                {{ button('10rem') }}
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+</template>
+
+<template id="skeleton-credits">
+    <section class="page-shell">
+        {% call page_head('Credits Usage', '30rem') %}{% endcall %}
+        <div class="credits-usage-grid">
+            {% for title, tiles in [('Vidu Usage', 4), ('OpenAI Usage', 6)] %}
+            <section class="panel credits-usage-card sk-col">
+                <h2>{{ title }}</h2>{{ bar('60%') }}
+                <span class="dashboard-skeleton sk-field sk-field-tall"></span>
+                <div class="sk-grid" style="--sk-min: 160px;">{% for i in range(tiles) %}<span class="sk-box">{{ bar('55%', '0.6rem') }}{{ bar('35%', '1.1rem') }}</span>{% endfor %}</div>
+            </section>
+            {% endfor %}
+        </div>
+        <div class="table-card">
+            <div class="sk-head sk-pad"><span class="sk-col"><h2>Episode breakdown</h2>{{ bar('22rem') }}</span><span class="dashboard-skeleton sk-search"></span></div>
+            {{ table([('Sr. No.', '70px'), ('Episode Title', 'auto'), ('Status', '100px'), ('Credits by Scene', '320px'), ('Vidu Credits', '110px'), ('OpenAI Tokens', '110px'), ('Actions', '150px')], 5) }}
+        </div>
+    </section>
+</template>
+
+<template id="skeleton-notifications">
+    <section class="page-shell notifications-page">
+        {% call page_head('Notifications & Alerts', '36rem') %}{{ button('13rem') }}{{ button('9rem') }}{% endcall %}
+        <div class="panel" style="padding: 0.75rem 1rem;">
+            <div class="sk-head">
+                <span class="sk-row">{% for label in ['All Notifications', 'HITL Approvals', 'Critical Errors & SLA', 'Published Episodes'] %}<span class="btn btn-sm {{ 'btn-primary' if loop.first else 'btn-outline' }}">{{ label }}</span>{% endfor %}</span>
+                <span class="btn btn-sm btn-outline">Filter Unread Only</span>
+            </div>
+        </div>
+        <div class="panel" style="padding: 0; overflow: hidden;">
+            {% for i in range(6) %}
+            <article class="notif-item">
+                {{ circle('2.5rem') }}
+                <div class="notif-body sk-col">
+                    <div class="sk-row">{{ bar('4.5rem', '1.1rem') }}{{ bar(loop.cycle('24rem', '20rem', '22rem'), '0.95rem') }}</div>
+                    {{ bar(loop.cycle('92%', '80%', '86%')) }}{{ bar('35%') }}{{ bar('9rem', '0.6rem') }}
+                </div>
+                <div class="notif-actions">{{ button('13rem') }}<span class="notif-state">{{ bar('3rem', '1.2rem') }}</span></div>
+            </article>
+            {% endfor %}
+            <div class="notif-pager">{{ bar('16rem') }}<span class="sk-row">{% for i in range(5) %}{{ button('2.2rem') }}{% endfor %}</span></div>
+        </div>
+    </section>
+</template>

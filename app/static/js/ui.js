@@ -1940,7 +1940,7 @@ window.dashboardMetricsLoadFailed = function (section) {
         card.querySelectorAll(".dashboard-skeleton").forEach((placeholder, index) => {
             if (index < 3 && placeholder.parentElement && placeholder.parentElement.querySelector(".muted")) {
                 const value = document.createElement("div");
-                value.style.fontSize = "1.65rem";
+                value.style.fontSize = "var(--fs-stat)";
                 value.style.fontWeight = "800";
                 value.style.color = "var(--text)";
                 value.style.lineHeight = "1";
@@ -1964,3 +1964,77 @@ window.dashboardMetricsLoadFailed = function (section) {
         });
     });
 };
+
+// Loading placeholder while the next page is on its way, so a click responds at once.
+// Each page has its own (partials/page_skeletons.html), laid out like the real one.
+(function () {
+    const PAGES = {
+        "/": "dashboard", "/trend-research": "research", "/studio": "studio", "/agent-m": "agent-m",
+        "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
+        "/suggestions": "suggestions", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
+    };
+    const STUDIO_STAGES = { 1: "studio-script", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
+    const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };
+    let timer = null;
+    let restore = null;
+
+    function skeletonFor(url) {
+        if (/^\/episodes\/[^/]+$/.test(url.pathname)) return "record";
+        if (url.pathname === "/studio") return STUDIO_STAGES[url.searchParams.get("stage")] || "studio";
+        return PAGES[url.pathname];
+    }
+
+    function reset() {
+        clearTimeout(timer);
+        document.querySelectorAll(".page-loading").forEach((el) => el.remove());
+        document.querySelectorAll(".is-page-loading").forEach((el) => el.classList.remove("is-page-loading"));
+        if (restore) restore();
+        restore = null;
+    }
+
+    function show(name) {
+        const body = document.querySelector(".app-content-body");
+        const template = document.getElementById("skeleton-" + name);
+        if (!body || !template) return;
+        const holder = document.createElement("div");
+        holder.className = "page-loading";
+        holder.setAttribute("aria-busy", "true");
+        holder.appendChild(template.content.cloneNode(true));
+
+        // Match the target page's outer spacing and highlight its menu item.
+        const wasStudio = body.classList.contains("app-content-body-studio");
+        const active = document.querySelector(".site-nav .nav-link.active");
+        const path = MENU[name.startsWith("studio") ? "studio" : name];
+        const next = document.querySelector('.site-nav .nav-link[href^="' + (path || (name === "dashboard" ? "/" : "/" + name)) + '"]');
+        body.classList.toggle("app-content-body-studio", name === "research" || name.startsWith("studio"));
+        if (active) active.classList.remove("active");
+        if (next) next.classList.add("active");
+        restore = () => {
+            body.classList.toggle("app-content-body-studio", wasStudio);
+            if (next) next.classList.remove("active");
+            if (active) active.classList.add("active");
+        };
+
+        body.appendChild(holder);
+        body.classList.add("is-page-loading");
+        window.scrollTo(0, 0);
+    }
+
+    // window, not document: every other click handler has had its chance to cancel.
+    window.addEventListener("click", (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target.closest && event.target.closest("a[href]");
+        if (!link || link.target || link.hasAttribute("download") || link.hasAttribute("hx-get")) return;
+        const url = new URL(link.href, location.href);
+        if (url.origin !== location.origin) return;
+        if (url.hash && url.pathname === location.pathname && url.search === location.search) return;
+        const name = skeletonFor(url);
+        if (!name) return;
+        reset();
+        // Skipped when the page arrives almost immediately, to avoid a flash.
+        timer = setTimeout(() => show(name), 100);
+    });
+
+    // Back/forward can restore this page exactly as it was left.
+    window.addEventListener("pageshow", (event) => { if (event.persisted) reset(); });
+})();

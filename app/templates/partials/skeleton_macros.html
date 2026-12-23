@@ -1,0 +1,71 @@
+{# Building blocks for loading placeholders. Shimmer comes from .dashboard-skeleton. #}
+
+{% macro bar(width, height='0.8rem') %}<span class="dashboard-skeleton" style="width: {{ width }}; height: {{ height }};"></span>{% endmacro %}
+
+{% macro circle(size) %}<span class="dashboard-skeleton sk-circle" style="width: {{ size }}; height: {{ size }};"></span>{% endmacro %}
+
+{% macro button(width='7rem') %}<span class="dashboard-skeleton sk-button" style="width: {{ width }};"></span>{% endmacro %}
+
+{% macro table(headers, rows=7) %}
+<table class="data-table">
+    <thead>
+        <tr>{% for label, width in headers %}<th style="width: {{ width }};">{{ label }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+        {% for row in range(rows) %}
+        <tr>
+            {% for label, width in headers %}
+            <td><div class="sk-col">{{ bar(loop.cycle('45%', '75%', '60%', '55%'), '0.8rem') }}{% if loop.index == 2 %}{{ bar('30%', '0.6rem') }}{% endif %}</div></td>
+            {% endfor %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endmacro %}
+
+{# The two Trend Research cards: topic list and selected signal. #}
+{% macro research_cards() %}
+<div class="research-list-card">
+    <div class="research-list-head">
+        <div class="research-list-head-row">
+            <h2 class="research-list-title">Today's top 10 viral topics</h2>
+            <span class="dashboard-skeleton sk-search"></span>
+        </div>
+        <p class="research-list-meta">{{ bar('70%', '0.8rem') }}</p>
+    </div>
+    <div class="research-filters">
+        {% for label in ['All signals', 'Mainstream', 'Social proof', 'Manual / Suggestions'] %}
+        <span class="research-filter{% if loop.first %} is-active{% endif %}"><span class="research-filter-label">{{ label }}</span>{{ circle('1.3rem') }}</span>
+        {% endfor %}
+    </div>
+    <div class="research-signal-list">
+        {% for row in range(5) %}
+        <article class="research-signal">
+            <div class="research-signal-main">
+                {{ bar('1.3rem', '0.9rem') }}
+                <span class="sk-col">
+                    {{ bar(loop.cycle('78%', '64%', '56%'), '0.95rem') }}
+                    {{ bar(loop.cycle('92%', '70%', '48%'), '0.75rem') }}
+                    <span class="sk-row">{{ bar('5.5rem', '1.2rem') }}{{ bar('4rem', '1.2rem') }}{{ bar('4.5rem', '1.2rem') }}</span>
+                </span>
+                <span class="sk-col sk-end">{{ bar('3.2rem', '1.3rem') }}{{ bar('4rem', '0.6rem') }}</span>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</div>
+<div class="research-detail-card sk-detail">
+    {{ bar('35%', '0.75rem') }}
+    {{ bar('95%', '1.15rem') }}{{ bar('70%', '1.15rem') }}
+    {{ bar('85%', '0.8rem') }}
+    <div class="sk-box">
+        <div class="sk-row">{{ circle('3.5rem') }}<span class="sk-col sk-grow">{{ bar('55%', '0.95rem') }}{{ bar('85%', '0.75rem') }}</span></div>
+        {{ bar('100%', '0.35rem') }}
+        <div class="sk-row">{% for i in range(3) %}<span class="sk-box sk-grow">{{ bar('60%', '0.6rem') }}{{ bar('35%', '1rem') }}</span>{% endfor %}</div>
+    </div>
+    {{ bar('40%', '0.9rem') }}{{ bar('90%', '0.75rem') }}
+    <div class="sk-row">{{ button('9rem') }}{{ button('7rem') }}</div>
+    {{ bar('100%', '0.5rem') }}{{ bar('100%', '0.5rem') }}
+    <span class="dashboard-skeleton sk-cta"></span>
+</div>
+{% endmacro %}

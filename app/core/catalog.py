@@ -328,14 +328,29 @@ VIDEO_CATALOG: List[Dict[str, Any]] = [
 ]
 
 
+# Parsed JSON files, reused until the file changes. A page can ask for the
+# catalog dozens of times and the file is several hundred KB.
+_json_cache: Dict[str, tuple] = {}
+
+
+def _read_json_cached(path: str) -> Any:
+    """Parsed contents of ``path``. Callers must not modify the returned object."""
+    stat = os.stat(path)
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    cached = _json_cache.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    _json_cache[path] = (stamp, data)
+    return data
+
+
 def _load_custom_catalog() -> List[Dict[str, Any]]:
-    if not os.path.exists(CUSTOM_CATALOG_FILE):
-        return []
     try:
-        with open(CUSTOM_CATALOG_FILE, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = _read_json_cached(CUSTOM_CATALOG_FILE)
         items = data.get("items") if isinstance(data, dict) else data
-        return list(items or [])
+        return [dict(item) for item in items or []]
     except (OSError, json.JSONDecodeError, TypeError):
         return []
 
@@ -350,11 +365,8 @@ DELETED_CATALOG_FILE = os.path.join(OUTPUT_DIR, "deleted_catalog.json")
 
 
 def _load_deleted_builtin_ids() -> set[str]:
-    if not os.path.exists(DELETED_CATALOG_FILE):
-        return set()
     try:
-        with open(DELETED_CATALOG_FILE, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = _read_json_cached(DELETED_CATALOG_FILE)
         return set(data if isinstance(data, list) else data.get("ids", []))
     except Exception:
         return set()

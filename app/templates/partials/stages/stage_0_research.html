@@ -6,7 +6,7 @@
     data-research-root
     {% if R.deferred %}
     hx-get="/ui/agent0/research?research=today&filter={{ R.filter_bucket or 'all' }}&partial=1"
-    hx-trigger="load delay:500ms"
+    hx-trigger="load delay:{{ '700ms' if R.poll else '0ms' }}"
     hx-swap="outerHTML"
     hx-indicator="#busy"
     aria-busy="true"
@@ -14,12 +14,8 @@
     {% endif %}
 >
     {% if R.deferred %}
-    <div class="research-list-card">
-        <div class="research-list-head">
-            <h2 class="research-list-title">Loading today's viral topics…</h2>
-            <p class="research-list-meta muted">Preparing Trend Research board — this can take a few seconds on first load.</p>
-        </div>
-    </div>
+    {% from "partials/skeleton_macros.html" import research_cards %}
+    {{ research_cards() }}
     {% else %}
     <div class="research-list-card">
         <div class="research-list-head">
@@ -211,7 +207,7 @@
                 </article>
                 {% endfor %}
             {% else %}
-                <div class="empty-state" style="padding: 2rem 1rem; text-align: center;">
+                <div class="empty-state" style="padding: 1.5rem 0.75rem; text-align: center;">
                     {% if R.filter_bucket == 'manual' %}
                     <p class="muted" style="margin: 0;">No pitches yet. Use <strong>Manual topic</strong>, or <strong>Create Pitch</strong> on the Suggestions page.</p>
                     {% elif (R.raw_item_count or 0) > 0 %}
@@ -403,11 +399,11 @@
                 </button>
             </div>
             {% else %}
-            <p class="muted" style="margin: 0; font-size: 0.84rem;">Switch to <strong>All signals</strong> and open a topic to create a pitch.</p>
+            <p class="muted" style="margin: 0; font-size: var(--fs-body);">Switch to <strong>All signals</strong> and open a topic to create a pitch.</p>
             {% endif %}
         </div>
         {% else %}
-        <div class="empty-state" style="padding: 2rem 1rem; text-align: center;">
+        <div class="empty-state" style="padding: 1.5rem 0.75rem; text-align: center;">
             <p class="muted" style="margin: 0;">{% if R.filter_bucket == 'manual' %}No pitch to show yet.{% else %}Select a signal to inspect presence, Story Match overlap, and social streams.{% endif %}</p>
         </div>
         {% endif %}
