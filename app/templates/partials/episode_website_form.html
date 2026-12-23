@@ -1,15 +1,26 @@
 {% set record = web_form.record %}
-<section class="panel stage-card website-panel" id="website">
+{% set in_studio = in_studio|default(false) %}
+{% set not_live = record.published_at is none %}
+<section class="{{ 'section-block publish-step' if in_studio else 'panel stage-card' }} website-panel" id="website">
     <div class="section-head website-panel-head">
         <div>
             <h3>Website details</h3>
-            <p>What visitors see on the website. Renaming here does not change the video or script.</p>
+            <p>What visitors see on the website. Changing the title renames the episode everywhere, except merch text and posts already published.</p>
+            {% if not_live %}
+            <p class="muted">The episode goes on the website once it reaches Episode Management.{% if not record.ai_copy %} The automatic text may still be on its way; reload in a minute to see it.{% endif %}</p>
+            {% endif %}
         </div>
+        {% if not_live %}
+        <span class="badge badge-warn">Not live yet</span>
+        {% else %}
         {% set web_record = record %}
+        {% set oob_toast = false %}
         {% include "partials/episode_visibility.html" %}
+        {% endif %}
     </div>
 
-    <form method="post" action="/episodes/{{ ep.id }}/website" class="form-grid">
+    <form method="post" action="/episodes/{{ ep.id }}/website" class="form-grid"
+          {% if in_studio %}hx-post="/episodes/{{ ep.id }}/website" hx-target="#workspace" hx-swap="outerHTML" hx-indicator="#busy"{% endif %}>
         <label>Title
             <input class="input" name="title" value="{{ record.title }}" maxlength="255" required>
         </label>

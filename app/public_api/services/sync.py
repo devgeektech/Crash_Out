@@ -126,6 +126,29 @@ def _write_missing_copy(record: Dict[str, Any], ep: Any) -> None:
         )
 
 
+_writing: set = set()
+_writing_lock = threading.Lock()
+
+
+def write_copy_soon(record: Dict[str, Any], ep: Any) -> None:
+    """Write the copy now for a row the periodic job does not cover yet (episode still in the Studio)."""
+    if record["ai_copy"] or not _may_try(record):
+        return
+    with _writing_lock:
+        if ep.id in _writing:
+            return
+        _writing.add(ep.id)
+
+    def _run() -> None:
+        try:
+            _write_missing_copy(record, ep)
+        finally:
+            with _writing_lock:
+                _writing.discard(ep.id)
+
+    threading.Thread(target=_run, daemon=True, name=f"website-copy-{ep.id}").start()
+
+
 def run_once() -> None:
     """Add newly published episodes, then fill in whatever is still missing."""
     with _run_lock, repository.worker_lock() as owned:

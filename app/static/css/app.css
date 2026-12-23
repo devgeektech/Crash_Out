@@ -7001,21 +7001,30 @@ body.pitch-modal-open #workspace {
     color: var(--text);
 }
 
-.research-list-head-row .research-list-title {
+/* Topic list heading: the date sits beside the title, and drops below it when narrow. */
+.research-list-heading {
+    display: flex;
     flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.55rem;
     min-width: 0;
+}
+
+.research-list-title,
+.research-list-date {
     white-space: nowrap;
 }
 
-.research-list-meta,
+.research-list-date {
+    font-size: var(--fs-meta);
+    color: var(--muted);
+}
+
 .research-detail-summary {
     margin: 0.2rem 0 0;
     font-size: var(--fs-body);
     line-height: 1.4;
-}
-
-.research-list-head .research-list-meta {
-    margin: 0;
 }
 
 .research-list-tools {
