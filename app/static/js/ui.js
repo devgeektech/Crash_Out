@@ -104,26 +104,16 @@
         autosizeAllPromptFields(document);
     });
 
-    function ensureSidebarCreditsPoll() {
-        const panel = document.getElementById("sidebar-credits-panel");
-        if (!panel || panel.getAttribute("data-credits-pending") !== "1") return;
-        if (window.htmx && typeof window.htmx.process === "function") {
-            window.htmx.process(panel);
-        }
-    }
-
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
             autosizeAllConceptFields(document);
             autosizeAllPromptFields(document);
             autosizeAllTitleFields(document);
-            ensureSidebarCreditsPoll();
         });
     } else {
         autosizeAllConceptFields(document);
         autosizeAllPromptFields(document);
         autosizeAllTitleFields(document);
-        ensureSidebarCreditsPoll();
     }
 
     let pendingConfirm = null;
@@ -275,6 +265,69 @@
                 deleteBtn.getAttribute("data-delete-url") || "",
                 deleteBtn.getAttribute("data-delete-title") || ""
             );
+            return;
+        }
+
+        const suggestionBtn = event.target.closest("[data-delete-suggestion], [data-reject-suggestion]");
+        if (suggestionBtn) {
+            event.preventDefault();
+            const rejecting = suggestionBtn.hasAttribute("data-reject-suggestion");
+            const url = suggestionBtn.getAttribute("data-action-url");
+            const from = suggestionBtn.getAttribute(
+                rejecting ? "data-reject-suggestion" : "data-delete-suggestion",
+            ) || "this visitor";
+            openAppConfirm({
+                title: rejecting ? "Reject Suggestion?" : "Delete Suggestion?",
+                message: rejecting
+                    ? `Reject the suggestion from “${from}”? Its status will change to Rejected.`
+                    : `Delete the suggestion from “${from}”? This cannot be undone.`,
+                confirmLabel: rejecting ? "Reject" : "Delete",
+                kind: rejecting ? "warn" : "danger",
+                action: {
+                    type: "callback",
+                    run: () => {
+                        htmx.ajax("POST", url, {
+                            target: "#suggestions-panel",
+                            swap: "outerHTML",
+                            indicator: "#busy",
+                        });
+                    },
+                },
+            });
+            return;
+        }
+
+        const viewPitchBtn = event.target.closest("[data-open-suggestion-pitch]");
+        if (viewPitchBtn) {
+            event.preventDefault();
+            window.openPitchModalFrom(viewPitchBtn.getAttribute("data-open-suggestion-pitch"));
+            return;
+        }
+
+        const approveBtn = event.target.closest("[data-suggestion-approve]");
+        if (approveBtn) {
+            event.preventDefault();
+            const signalId = approveBtn.getAttribute("data-suggestion-approve");
+            // Sent from <body>: the popup is removed as soon as the request starts.
+            const approve = () => {
+                htmx.ajax("POST", "/ui/agent0/approve-pitch", {
+                    values: { signal_id: signalId },
+                    target: "#suggestions-panel",
+                    swap: "outerHTML",
+                    indicator: "#busy",
+                });
+            };
+            if (!approveBtn.dataset.sensitive) {
+                approve();
+                return;
+            }
+            openAppConfirm({
+                title: "Sensitive Pitch",
+                message: "This pitch is flagged SENSITIVE_REVIEW (brand-safety / violence / tragedy). Approve for scripting anyway?",
+                confirmLabel: "Approve",
+                kind: "warn",
+                action: { type: "callback", run: approve },
+            });
             return;
         }
 
@@ -781,6 +834,27 @@
         restoreAllStickyToasts();
     };
 
+    // Trend Research: both cards fill the rest of the screen and scroll inside.
+    function fitResearchCards() {
+        const root = document.getElementById("research-root");
+        if (!root) return;
+        if (window.matchMedia("(max-width: 980px)").matches) {
+            root.style.height = "";
+            return;
+        }
+        const box = root.getBoundingClientRect();
+        const body = root.closest(".app-content-body");
+        const below = body ? body.getBoundingClientRect().bottom - box.bottom : 16;
+        const free = window.innerHeight - (box.top + window.scrollY) - below;
+        root.style.height = `${Math.max(380, Math.floor(free))}px`;
+    }
+    fitResearchCards();
+    window.addEventListener("load", fitResearchCards);
+    window.addEventListener("resize", fitResearchCards);
+    document.body.addEventListener("htmx:afterSwap", fitResearchCards);
+    document.body.addEventListener("htmx:afterSettle", fitResearchCards);
+    document.body.addEventListener("htmx:historyRestore", fitResearchCards);
+
     // Opening a signal remounts #research-root — keep window + list scroll put.
     window.__researchScrollLock = null;
     function captureResearchScroll() {
@@ -1042,6 +1116,16 @@
             await mountPitchModalHtml(
                 `/ui/agent0/pitch-modal?signal_id=${encodeURIComponent(sid)}`
             );
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast("Could not open pitch details", "error", 3000);
+            }
+        }
+    };
+
+    window.openPitchModalFrom = async function(url) {
+        try {
+            await mountPitchModalHtml(url);
         } catch (err) {
             if (window.showInAppToast) {
                 window.showInAppToast("Could not open pitch details", "error", 3000);
@@ -1511,6 +1595,7 @@
                 window.showInAppToast(job?.message || "Script ready", "ok", 5000);
             }
             await fetchScriptStatus(true);
+            if (!document.getElementById("workspace")) return;
             const stageUrl = epId
                 ? `/ui/stage/2?scene=1&episode=${encodeURIComponent(epId)}`
                 : "/ui/stage/2?scene=1";

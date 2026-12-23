@@ -420,6 +420,13 @@ class AgentMOrchestrator:
             episode.status = "CONCEPT_APPROVED"
             episode.current_gateway = 2
             self.log(episode_id, f"HITL Gateway 1 Approved: Pitch '{pitch_label or episode.title}' signed off.")
+            try:
+                # A pitch made from a website suggestion marks that suggestion Used.
+                from app.infra.suggestions import mark_suggestion_used
+
+                mark_suggestion_used(str((selected_concept or {}).get("source_signal_id") or ""))
+            except Exception:
+                logger.exception("Could not mark the suggestion as used for %s", episode_id)
 
         elif gateway_num == 2:
             # Human approves Script & Merch

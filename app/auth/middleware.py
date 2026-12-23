@@ -31,6 +31,8 @@ PUBLIC_EXACT: Set[str] = {
     "/openapi.json",
     "/redoc",
     "/api/system/health",
+    # Website suggestion form (submit only; reading suggestions needs sign-in).
+    "/api/public/suggestions",
 }
 
 PUBLIC_PREFIXES = (

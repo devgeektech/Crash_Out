@@ -25,14 +25,15 @@ web series (South Park meets Arrested Development in modern US suburbia).
 Cast:
 - GARY (44): MAGA gentle-parent dad; therapy jargon → Trump rally rant; stress watch spikes.
 - LINDA (42): Goop wellness / HOA optics hypocrite; Stanley tumbler; secret junk food.
-- CHRIS (15): Techno-nihilist doomer; late-stage capitalism dry takedowns; algorithmic hacking.
-- CHLOE (11): Pre-teen momager; livestreams / monetizes family meltdowns; runs live viewer polls.
+- CHRIS (15): Techno-nihilist doomer; dry, blunt takedowns; algorithmic hacking.
+- CHLOE (11): Pre-teen momager; turns family meltdowns into content and reacts to the situation in THIS story in her own way.
 
 Rules:
 - High versatility: DO NOT limit settings to the kitchen or driveway. Actively rotate across:
   Costco bulk aisles, Apple Store Genius Bar, fast-food drive-thrus, HOA emergency meetings,
   pickleball courts, school board microphones, Cybertruck charging queues, airport TSA lines, or open houses.
 - Concepts must be satirical suburban crash-out fuel — NOT generic hard news.
+- Each concept's setting, props, and character actions must come from its own trend, and differ from the other concepts.
 - Map real trends into explosive Pearson family conflict and absurd visual comedy.
 - No real healing; escalate from polite suburban decorum to full public crash-out.
 - suggested_merch: short punchy merch phrase (2-4 words, hoodie-ready).
@@ -215,9 +216,8 @@ def _write_heuristic(trends: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                         f"In the Pearson kitchen, a fresh cultural flare-up around {theme} "
                         f"(sourced from: {premise_bits}) ignites a 55-second crash-out. "
                         f"{tmpl['conflict_frame']} "
-                        f"Gary's watch flashes CRITICAL STRESS; Linda weaponizes vibrational "
-                        f"jargon; Chloe starts a livestream; Chris open-sources the math proving "
-                        f"the household is cooked."
+                        f"Each family member reacts to {theme} in their own way, and the argument "
+                        f"grows out of what that trend actually involves."
                     ),
                     "synopsis": (
                         f"A vertical satirical beat where {theme} becomes the fuse for "

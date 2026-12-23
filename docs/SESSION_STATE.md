@@ -8,7 +8,176 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `08e69b9` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d1ef78c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-23 — Trend Research: header back to the studio size
+
+- Today's research uses the same top bar, heading size and header spacing as the other studio pages again; spacing below the heading and inside the cards stays tight.
+- Files: `app/static/css/app.css`.
+
+### 2026-12-23 — Find Trends and the daily run clear Manual / Suggestions
+
+- A successful Find Trends or scheduled scrape now removes pasted topics from Trend Research (that tab and All signals).
+- Briefs are only marked `cleared`; pitches, episodes and the Suggestions page are unaffected. Topics added while the scrape runs stay.
+- Files: `app/trends/store.py`, `app/trends/scheduler.py`, `app/trends/research_ui.py`, `app/ui.py`.
+
+### 2026-12-23 — Trend Research: agent bar removed
+
+- Today's research no longer shows the A0–A4 bar (it was inactive there). Other studio views keep it.
+- Files: `app/templates/partials/workspace.html`, `app/static/css/app.css`.
+
+### 2026-12-23 — Work history heading text
+
+- Removed "Daily signals · Updated live" from Work history and reworded its description to match the current flow.
+- Files: `app/templates/partials/stages/stage_0.html`.
+
+### 2026-12-23 — Trend Research: tighter spacing, larger cards
+
+- Reduced padding and margins on Today's research only (top bar, stage bar, heading and inside both cards); the stage bar no longer shows "Research mode" under each step.
+- Files: `app/static/css/app.css`.
+
+### 2026-12-23 — Trend Research: screen-sized cards; no scores on pasted topics
+
+- Pasted topics show no score, score panel or Story overlap on any tab, including All signals.
+- Both research cards now share a fixed height that fits the screen (at least 380px) and scroll inside; no change at 980px and below.
+- Files: `app/templates/partials/stages/stage_0_research.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+
+### 2026-12-23 — Manual / Suggestions tab: pitched topics only, no scores; closable Manual topic card
+
+- The Manual / Suggestions tab lists only pasted topics that have a pitch. Un-pitched ones remain under All signals.
+- Removed scores and Story overlap from that tab. Every pasted topic scored a fixed 27/100 (single "outlet").
+- A later pitch no longer overwrites a pending Manual topic draft.
+- Added a close button to the Manual topic card.
+- Files: `app/trends/research_ui.py`, `app/ui.py`, `app/templates/partials/stages/stage_0_research.html`, `app/templates/partials/stages/stage_0.html`, `app/static/css/app.css`.
+
+### 2026-12-23 — Suggestions: ten fixed categories
+
+- The category filter always lists the ten website categories (`CATEGORIES`), plus any other value already saved. The public API still accepts any category text.
+- Files: `app/infra/suggestions.py`.
+
+### 2026-12-23 — Suggestions: centred Status and Actions columns
+
+- Centred the Status heading and capsules, and the Actions heading and buttons.
+- Files: `app/templates/partials/suggestions_list.html`, `app/static/css/app.css`.
+
+### 2026-12-23 — Suggestions: View Pitch opens on the same page
+
+- The eye button now opens the Episode Pitch popup on the Suggestions page instead of redirecting to Trend Research.
+- Approving from there refreshes the list (status becomes Used) and keeps the filters; "View" on an approved pitch opens the studio.
+- Removed the `?open_pitch=` redirect handling.
+- Validation: in-process checks with the script job stubbed. A stub in that test reset local sample row 1; its pitch link was restored.
+- Files: `app/ui.py`, `app/static/js/ui.js`, `app/templates/partials/suggestions_list.html`, `app/templates/partials/research_pitch_modal.html`.
+
+### 2026-12-23 — Trend Research: Manual / Suggestions tab
+
+- New "Manual / Suggestions" tab after "Social proof". Pasted topics also stay in "All signals"; they no longer appear under "Mainstream".
+- One capsule tag per pasted topic: "Manual brief" or "Suggestion" (replaces "Manual brief" + "Manual"). The detail card uses the same name.
+- Briefs now store `origin`; the two existing local suggestion briefs were updated in `manual_briefs.json`.
+- Selecting a topic and Create/View Pitch also work on the new tab.
+- Validation: rendered all four tabs in-process against local data.
+- Files: `app/trends/store.py`, `app/trends/research_ui.py`, `app/ui.py`, `app/templates/partials/stages/stage_0_research.html`, `app/static/css/app.css`.
+
+### 2026-12-23 — Suggestions: Create Pitch, Reject and Delete actions with automatic status
+
+- Status is no longer picked by hand: New on submit, Reviewed once a pitch is created, Used once that pitch is approved (any Gate 1 approval path), Rejected on reject. A pitch deleted before approval puts the suggestion back to New.
+- Icon actions per row: Create Pitch (turns into View Pitch, which opens the studio pitch popup), Reject and Delete.
+- Create Pitch reuses the Trend Research manual-topic flow (`_create_pitch_from_brief`); only the story and category are sent to the AI. It does not overwrite a pending draft, and later pitches do not overwrite a suggestion's draft.
+- `pitch_signal_id` added to `migrations/002_website_suggestions.sql` (not yet deployed; local column added with `ALTER TABLE`). Removed the status dropdown route.
+- Validation: lifecycle tested in-process with the AI call and episode creation stubbed; no real pitch was generated.
+- Files: `app/ui.py`, `app/infra/suggestions.py`, `app/agents/agent_m_orchestrator.py`, `app/templates/partials/suggestions_list.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `migrations/002_website_suggestions.sql`.
+
+### 2026-12-23 — Sidebar menu fills the height, with room for two more items
+
+- Menu items now take a 10-slot share of the sidebar height (up to 3.4rem each), so the 8 current items leave space for 2 future ones; vertical padding reduced to 0.3rem and labels centred.
+- Validation: with two test items added, all 10 fit without scrolling at 1605x768, 1366x650 and 390x700; 8 items at 1920x960 also checked.
+- Files: `app/static/css/app.css`.
+
+### 2026-12-23 — Tighter sidebar so every menu item fits
+
+- Reduced sidebar, menu item and credits panel padding; menu text 0.98rem to 0.9rem; logo 140px to 128px, and 92px on windows 600px tall or less. The menu scrolls if a window is shorter still.
+- Fixed the earlier Suggestions stylesheet append, which had written non-UTF-8 dash characters into `app.css`.
+- Validation: measured the eight items at 1366x650, 1366x580 and 390x700 (drawer); all fit without scrolling.
+- Files: `app/static/css/app.css`, `app/templates/base.html`.
+
+### 2026-12-23 — Suggestions: ID, Status and a longer message limit
+
+- The Suggestions table now shows ID (replacing Sr. No.), Submitted Date (Eastern Time) and Status.
+- Status is New (default), Reviewed, Used or Rejected, changed from a dropdown in each row and filterable.
+- Message limit raised from 2,000 to 20,000 characters (the column is `TEXT`; the limit is only in the public API).
+- `status` added to `migrations/002_website_suggestions.sql` (not yet deployed); the local table, already created, got the column with `ALTER TABLE`.
+- Files: `migrations/002_website_suggestions.sql`, `app/infra/suggestions.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/templates/partials/suggestions_list.html`, `app/static/css/app.css`.
+
+### 2026-12-23 — Website suggestions: public API and Suggestions page
+
+- New `POST /api/public/suggestions` (no sign-in) takes `name`, `email`, `category`, `message` and an optional hidden `hp_field` spam trap. Returns 201, 422 with per-field errors, 429 (5 per email or 30 per IP in 10 minutes) or 503.
+- New table `website_suggestions` in `migrations/002_website_suggestions.sql`, applied on startup.
+- New "Suggestions" sidebar item and `/suggestions` page: newest first, category filter, search, pagination, and delete with the app's confirmation dialog and toast.
+- Validation: in-process requests against the local database (valid, invalid, honeypot, rate limit, sign-in required, escaping, filters, delete); test rows removed. Not checked in a real browser.
+- Files: `app/public_api.py`, `app/infra/suggestions.py`, `app/main.py`, `app/auth/middleware.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/templates/partials/suggestions_list.html`, `app/templates/base.html`, `app/static/js/ui.js`, `app/static/css/app.css`. Local only; the live server was not changed.
+
+### 2026-12-23 — Vidu credit balance loads once, with no polling
+
+- The sidebar "Available Credits" box no longer asks every 2 seconds while it has no balance. Removed the background refresh behind it, which called Vidu again after each failure.
+- Each dashboard load reads the balance once in the background, like the social metrics. Other pages show the last reading, or read it once if there is none yet. A failed read keeps the last good figure, or shows "Balance unavailable"; there is no automatic retry.
+- On the Credits page, the Vidu card fills in from that same single read. The OpenAI card already loaded once and is unchanged.
+- The low-credit alert is now checked on dashboard loads and after scene renders, not on every page.
+- Validation: in-process requests with a faked Vidu call, healthy and failing. Not checked in a real browser.
+- Files: `app/ui.py`, `app/templates/partials/sidebar_credits_panel.html`, `app/templates/credits.html`, `app/static/js/ui.js`. Local only; the live server was not changed.
+
+### 2026-12-23 — Scriptwriter prompt is now sent in full
+
+- Removed the size-based roster trimming. `SCRIPTWRITER_PROMPT_MAX_TOKENS` is now 6000 (target 4000) and only logs a warning if exceeded.
+- Removed the per-field character limits in `_build_roster_lines`. Archetype, behavior, inner conflict, tone and pacing were being dropped for most characters; all are now sent whole. Library catchphrases/lexicon are still left out on purpose.
+- Removed the length limits on the pitch fields, sources line, retry note and rewrite pitch text.
+- The system prompt is now about 3870 tokens. The 2000-character Vidu video prompt limit is unchanged.
+- Validation: two real pitches generated without saving episodes. All character and pitch fields were present in the request, both passed script QA, and no private character details (scarf, wine, MAGA and so on) appeared in the dialogue.
+- Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`. Local only; the live server was not changed.
+
+### 2026-12-23 — Raised the scriptwriter system prompt limit to 3500 tokens
+
+- `SCRIPTWRITER_PROMPT_MAX_TOKENS` is now 3500 (was 3000) and `SCRIPTWRITER_PROMPT_TARGET_TOKENS` is 3400 (was 2900). The prompt is about 3400 tokens, so it exceeded the old limit on every script and the roster detail was trimmed to the smallest size.
+- With the new limit the full roster detail is sent: it adds "Monotone low-energy drawl" for Chris and "One finger up to pause arguing parents" for Chloe.
+- An environment variable of the same name in `.env` would still override these defaults; the local `.env` sets neither.
+- Files: `app/core/personas.py`, `app/agents/agent_1_scriptwriter.py` (comments only). Local only; the live server was not changed.
+
+### 2026-12-23 — Removed the demo-script fallback from video rendering
+
+- An episode with no script no longer renders the "HOA Violation" demo scenes. `_script_scenes_for_episode` returns only the episode's own scenes and otherwise responds 409 "This episode has no script yet. Generate the script before rendering video."
+- This covers `/api/video/generate-single-scene`, `/api/video/generate-all-scenes`, `/api/gateway/2/approve` (refused before the gateway is approved), and merge (returns an error result). The job retry button shows the same message.
+- The "HOA Violation" demo entries and their text in `app/core/catalog.py` and `app/core/personas.py` were left in place.
+- Validation: with both demo script keys, all four paths refused a script-less episode without calling the video engine or changing the episode, and a scripted episode still used its own scenes. `import app.main` succeeded; the 4 Agent M unit test failures are unchanged.
+- Files: `app/main.py`. Local only; the live server was not changed.
+
+### 2026-12-23 — Removed remaining fixed word lists and forced pitch quoting from script generation
+
+- An audit found that the 2026-12-22 change had left fixed rules in place. A text pattern with a fixed object list picked "required nouns" from each pitch (it chose words such as "discovers", "insists", "Linda", "walks"), and the pitch's last sentence had to be spoken, which produced lines like "Chloe films the librarian cart rolling away with the cookbook inside."
+- Agent 1 no longer sends a required word list or a sentence to quote. It asks for S2–S4 to be about the storyline, S4/S5 to reach its ending, and characters to use their own words. The retry check now compares the dialogue with the words of that pitch.
+- Removed the fixed kiosk/voucher/non-entrant/odds-glitch list added to the repetition check on 2026-12-22. Comparison with saved episodes and the Character Library remains. A single repeated object word is no longer flagged by itself.
+- Removed fixed activities (arbitrage bots, stockpiling gear, HOA petitions, stress-watch BPM) from the cast descriptions in `app/trends/friction.py`.
+- Still present at this point: the "HOA Violation" demo script in `app/core/catalog.py` and `app/core/personas.py`, used by the video render endpoints for script-less episodes. That fallback was removed in the entry above.
+- Validation: generated two test scripts with the configured OpenAI model (library late fee, dog park), before and after the change, without saving episodes. After the change neither script quoted a pitch sentence, the prompt sent contained no kiosk, voucher, or `Say:` text, and every Vidu prompt kept Style, Refs, Cast behavior, Lock, Dialogue, Camera, SFX under 2000 characters. Mocked retry and rewrite paths passed. `import app.main` succeeded; the 4 Agent M unit test failures are unchanged.
+- Files: `app/agents/agent_1_scriptwriter.py`, `app/trends/friction.py`. Local only; the live server was not changed.
+
+### 2026-12-22 19:23 — Varied episode dialogue, scene titles, and props so scripts follow each pitch
+
+- Root cause: scriptwriter instructions still named kiosk/voucher/non-entrant and the scene titles The Refusal/Voucher/Upgrade, even as prohibitions. The character roster sent the first Character Library lexicon phrases as `Say:` on every script ("Holding space", "Vibrational frequency", "Late-stage capitalism", "Cooked, Major L, Delulu"). Prop instructions favored one fixed background prop, and pitch instructions described Chloe running live polls. Nothing compared a new script with earlier episodes.
+- Removed those repeated example words from the scriptwriter system and user prompts. Dialogue instructions now ask for natural conversation in which characters respond to each other about the pitch.
+- The roster no longer includes `Say:` lexicon phrases. Each character keeps a short voice cue from the Character Library tone, such as "Voice: soft, then loud rant".
+- Prop instructions ask for a simple fixed background object from the current pitch's setting.
+- After generation, Agent 1 checks the script against the pitch and up to 12 recent saved scripts. It flags kiosk, voucher, non-entrant, and odds-glitch wording absent from the pitch; repeated Character Library phrases; dialogue phrases repeated in earlier episodes; and repeated scene titles. Earlier attempts retry with that feedback. If the final attempt still repeats wording, one rewrite request changes only dialogue text, scene titles, scene action, location, set, and prop wording. The rewrite is kept only when the scene count, scene fields, dialogue line count, speakers, script QA, pitch fidelity, and merch hook remain valid.
+- Pitch instructions no longer describe Chloe with a live poll example, and ask each pitch to use its own setting, props, and character actions.
+- The Vidu prompt section order stays Style, Refs, Cast behavior, Lock, Dialogue, Camera, SFX. `app/core/prompts.py` is unchanged, and the script JSON fields are unchanged.
+- Validation: simulated generation with mocked OpenAI responses retried a repeated kiosk script and accepted a natural pitch-based script. When every attempt repeated the wording, the rewrite replaced it. All five scene prompts kept the same section order and stayed under 2000 characters. `import app.main` succeeded. Existing scripts were not rewritten.
+- Files: `app/agents/agent_1_scriptwriter.py`, `app/core/personas.py`, `app/trends/friction.py`, `app/trends/concept_writer.py`. Local only; the live server was not changed.
+
+### 2026-12-22 — Pulled master on the live server, including the sign-out changes
+
+- Pulled `origin/master` on the live server at `/var/www/Crash_Out`. The live checkout fast-forwarded from `08e69b9` to `d1ef78c`.
+- The update includes the Sign out confirmation dialog and the change that stops the browser Back button from reopening the app after sign out.
+- Restarted `crashout.service` at 13:32:49 UTC (7:02 PM IST). The service is active. The startup log says "Agent 0 scheduler started — daily 06:00 America/New_York (raw ingest only)", and `AGENT0_SCHEDULE_ENABLED=true` is still set.
+- The local login page returned 200. `https://admin.crashout.tv/login` returned 200 with `Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0`.
+- The live Sign out link has `data-signout-confirm`, the live JavaScript includes the confirmation handler and the back/forward cache reload, and `NoStoreHtmlMiddleware` is registered. Python compilation of `app/main.py` and `app/auth/middleware.py` succeeded.
+- Untracked `.env.bak.*` files on the live server were left in place.
 
 ### 2026-12-22 — Stopped the browser Back button from reopening the app after sign out
 

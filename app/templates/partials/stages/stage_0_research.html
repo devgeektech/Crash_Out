@@ -99,6 +99,21 @@
                 <span class="research-filter-label">Social proof</span>
                 <span class="research-filter-count">{{ R.social_count or 0 }}</span>
             </a>
+            <a
+                class="research-filter {% if R.filter_bucket == 'manual' %}is-active{% endif %}"
+                href="/studio?stage=0&research=today&filter=manual"
+                hx-get="/ui/agent0/research?research=today&filter=manual&partial=1"
+                hx-vals='{"q": {{ (R.query or "")|tojson }} }'
+                hx-target="#research-root"
+                hx-swap="outerHTML"
+                hx-push-url="/studio?stage=0&research=today&filter=manual"
+                hx-indicator="#busy"
+                role="tab"
+                aria-selected="{{ 'true' if R.filter_bucket == 'manual' else 'false' }}"
+            >
+                <span class="research-filter-label">Manual / Suggestions</span>
+                <span class="research-filter-count">{{ R.pasted_count or 0 }}</span>
+            </a>
         </div>
 
         <div class="research-signal-list" role="list">
@@ -124,6 +139,9 @@
                             <span class="research-signal-title">{{ signal.title }}</span>
                             <span class="research-signal-summary muted">{{ signal.summary }}</span>
                             <span class="research-signal-tags">
+                                {% if signal.pasted_label %}
+                                <span class="research-tag{% if signal.pasted_label == 'Suggestion' %} research-tag-suggestion{% endif %}">{{ signal.pasted_label }}</span>
+                                {% else %}
                                 {% set filter_tab = (R.filter_bucket or 'all') %}
                                 {% set show_mainstream_tags = filter_tab in ['all', 'mainstream'] %}
                                 {% set show_social_tags = filter_tab in ['all', 'social'] %}
@@ -176,25 +194,27 @@
                                         {% endif %}
                                     {% endfor %}
                                 {% endif %}
-                                {% if signal.manual %}
-                                <span class="research-tag">Manual</span>
                                 {% endif %}
                                 <span class="research-signal-time muted">{{ signal.time_ago }}</span>
                             </span>
                         </span>
+                        {% if not signal.pasted_label %}
                         <span class="research-signal-score" title="Joint {{ signal.joint_score if signal.joint_score is not none else signal.score }} · Media {{ signal.cross_media_score or 0 }} · Social {{ signal.social_proof_score or 0 }}">
                             <span class="research-signal-score-value">
                                 <span class="research-signal-score-num">{{ signal.joint_score if signal.joint_score is not none else signal.score }}</span><span class="research-signal-score-den">/100</span>
                             </span>
                             <span class="research-signal-score-caption">joint score</span>
                         </span>
+                        {% endif %}
                         <span class="research-signal-chevron" aria-hidden="true">→</span>
                     </button>
                 </article>
                 {% endfor %}
             {% else %}
                 <div class="empty-state" style="padding: 2rem 1rem; text-align: center;">
-                    {% if (R.raw_item_count or 0) > 0 %}
+                    {% if R.filter_bucket == 'manual' %}
+                    <p class="muted" style="margin: 0;">No pitches yet. Use <strong>Manual topic</strong>, or <strong>Create Pitch</strong> on the Suggestions page.</p>
+                    {% elif (R.raw_item_count or 0) > 0 %}
                     <p class="muted" style="margin: 0;">
                         No cross-social topics
                         {% if R.min_cross_social_families %}on {{ R.min_cross_social_families }}+ platforms{% endif %}
@@ -230,6 +250,8 @@
             </div>
         </div>
 
+        {# Pasted topics have no outlets to compare, so they show no scoring. #}
+        {% if not active.pasted_label %}
         <div class="research-score-panel">
             <div class="research-score-row">
                 <div
@@ -334,9 +356,10 @@
             <p class="research-detail-sub muted">No cross-outlet matches yet for this story.</p>
             {% endif %}
         </div>
+        {% endif %}
 
         <div class="research-detail-actions">
-            {% if (R.filter_bucket or 'all') == 'all' %}
+            {% if (R.filter_bucket or 'all') in ['all', 'manual'] %}
             {% set pitch_mode = R.pitch_btn_mode or 'disabled' %}
             {% set show_new_pitch = R.show_new_pitch if R.show_new_pitch is defined else false %}
             <div class="research-detail-pitch-row{% if pitch_mode == 'view' and show_new_pitch %} has-new-pitch{% endif %}">
@@ -385,7 +408,7 @@
         </div>
         {% else %}
         <div class="empty-state" style="padding: 2rem 1rem; text-align: center;">
-            <p class="muted" style="margin: 0;">Select a signal to inspect presence, Story Match overlap, and social streams.</p>
+            <p class="muted" style="margin: 0;">{% if R.filter_bucket == 'manual' %}No pitch to show yet.{% else %}Select a signal to inspect presence, Story Match overlap, and social streams.{% endif %}</p>
         </div>
         {% endif %}
     </aside>

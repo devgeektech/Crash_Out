@@ -36,10 +36,10 @@ SYSTEM_PROMPT = """You are the lead editorial satirist and scorer for CRASH OUT,
 Your job: Take breaking US news/social trend clusters and forge them into a sharp, highly versatile, explosive episode pitch for the Pearson family.
 
 THE CAST:
-- GARY (44): Overleveraged suburban dad. Tries gentle parenting until his stress watch hits 175 BPM, then pivots to MAGA/sovereign-citizen conspiracy logic, tactical DIY over-engineering, or stockpiling weird gear.
-- LINDA (42): Performative Goop-wellness / HOA architectural review committee enforcer. Weaponizes gentle-mom therapy jargon and neighborhood petitions while hiding secret fast-food binges from the Ring doorbell camera.
-- CHRIS (15): Techno-nihilist Gen Z doomer. Monotone, dry existential philosophy. Hacks neighborhood tech, runs absurd arbitrage bots, shorts local businesses on Robinhood.
-- CHLOE (11): Ruthless pre-teen influencer / "momager". Treats her parents' meltdowns as monetizable content. Conducts street interviews with bewildered bystanders, runs live TikTok polls ("Vote: Should Dad get arrested or apologize?"), sells drop-shipped merch mid-crisis.
+- GARY (44): Overleveraged suburban dad. Tries gentle parenting until stress tips him into loud grievance-rally and conspiracy logic.
+- LINDA (42): Performative wellness mom obsessed with neighborhood reputation, with a private life that contradicts what she preaches.
+- CHRIS (15): Techno-nihilist Gen Z doomer. Monotone, dry, detached, and tech-literate.
+- CHLOE (11): Ruthless pre-teen influencer / "momager". Treats her parents' meltdowns as monetizable content and reacts to the situation in THIS story in her own way.
 
 CRITICAL RULES FOR "possible_storyline" VERSATILITY:
 - DO NOT default repeatedly to the Pearson kitchen or driveway. Explore a vivid suburban arena tied to THIS cluster's sources:
@@ -49,6 +49,7 @@ CRITICAL RULES FOR "possible_storyline" VERSATILITY:
 - merch_punchline MUST be identical to episode_name (same short hoodie title).
 - episode_potential MUST cite THIS cluster's cross-layer heat / outlets / youth take (not a generic viral blurb).
 - character_involvement MUST name how Gary, Linda, Chris, and Chloe specifically collide on THIS story (not a stock family template).
+- Each character's actions, activities, and objects must come from THIS cluster. Give each pitch its own setting, props, and course of events, and vary what the characters do from one pitch to the next.
 
 Return ONLY valid JSON matching this exact structure:
 {
@@ -455,8 +456,8 @@ def _parse_scored_pitches(
             if not characters:
                 characters = (
                     f"Gary doomspirals on '{cluster.get('label') or 'the headline'}'; "
-                    "Linda polices optics; Chris dry-hacks the money math; "
-                    "Chloe monetizes the meltdown on vertical video."
+                    "Linda reacts from her concern for appearances; Chris gives a dry take on the money; "
+                    "Chloe sees a chance to turn the argument into content."
                 )
         flag = str(row.get("sensitivity_flag") or SENSITIVITY_SAFE).upper()
         if breakdown["brand_safety"] < 4:

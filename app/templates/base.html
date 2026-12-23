@@ -32,8 +32,8 @@
         <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
         <aside id="site-sidebar" class="site-sidebar" aria-label="App navigation">
-            <a class="brand" href="/" title="Crash Out Home" style="display: flex; justify-content: center; align-items: center; padding: 0.5rem 0.25rem 0.75rem; text-decoration: none;">
-                <div class="brand-logo-full" style="width: 100%; max-width: 140px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 2.5px solid var(--brand-hot); box-shadow: 0 0 0 2px #fff, 0 4px 16px rgba(255, 0, 127, 0.25), 0 0 0 5px rgba(255, 230, 0, 0.4); background: #0a0a0a; transition: transform 0.2s ease, box-shadow 0.2s ease;">
+            <a class="brand" href="/" title="Crash Out Home" style="display: flex; justify-content: center; align-items: center; text-decoration: none;">
+                <div class="brand-logo-full" style="width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 2.5px solid var(--brand-hot); box-shadow: 0 0 0 2px #fff, 0 4px 16px rgba(255, 0, 127, 0.25), 0 0 0 5px rgba(255, 230, 0, 0.4); background: #0a0a0a; transition: transform 0.2s ease, box-shadow 0.2s ease;">
                     <img src="/static/assets/brand/crash_out_badge.jpg" alt="Crash Out" style="width: 100%; height: 100%; object-fit: cover; display: block;">
                 </div>
             </a>
@@ -112,6 +112,16 @@
                         </svg>
                     </span>
                     <span class="nav-label">Characters Library</span>
+                </a>
+                <a class="nav-link {% if page == 'suggestions' %}active{% endif %}" href="/suggestions" title="Submissions from the website suggestion form">
+                    <span class="nav-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                            <path d="M8 9h8"></path>
+                            <path d="M8 13h5"></path>
+                        </svg>
+                    </span>
+                    <span class="nav-label">Suggestions</span>
                 </a>
                 <a class="nav-link {% if page == 'settings' %}active{% endif %}" href="/settings">
                     <span class="nav-icon" aria-hidden="true">

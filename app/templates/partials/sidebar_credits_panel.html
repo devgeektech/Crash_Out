@@ -7,17 +7,18 @@
 {% endif %}
 {% set _used = (total_credits_used if total_credits_used is defined else get_total_credits_used())|default(0) %}
 {% set _has_balance = _vidu_bal and _vidu_bal.available and _vidu_bal.remaining is not none %}
-{% set _is_loading = (not _has_balance) and _vidu_bal and ((_vidu_bal.mode|default('')) == 'loading' or (_vidu_bal.error|default('')) == 'loading') %}
-{% set _needs_poll = not _has_balance %}
+{% set _loaded = credits_loaded|default(false) %}
+{% set _is_loading = (not _loaded) and (not _has_balance) and _vidu_bal and (_vidu_bal.mode|default('')) == 'loading' %}
+{# Read Vidu once: on each dashboard load, or on the first page that has no reading yet. The returned panel never asks again. #}
+{% set _load_now = (not _loaded) and (page == 'dashboard' or _is_loading) %}
 <a
     id="sidebar-credits-panel"
     class="sidebar-credits-panel {% if page == 'credits' %}active{% endif %} {% if _vidu_bal and _vidu_bal.is_low %}is-low{% endif %}"
     href="/credits"
     title="Vidu balance and episode credit usage"
-    {% if _needs_poll %}
-    data-credits-pending="1"
-    hx-get="/ui/shell/credits-panel"
-    hx-trigger="load delay:600ms, every 2s"
+    {% if _load_now %}
+    hx-get="/ui/shell/credits-panel{% if page == 'credits' %}?page=credits{% endif %}"
+    hx-trigger="load"
     hx-swap="outerHTML"
     hx-select="#sidebar-credits-panel"
     {% endif %}
@@ -51,8 +52,8 @@
         Used {{ '%.0f'|format(_used) }}
         {% if _is_loading %}
         · Loading balance…
-        {% elif _vidu_bal and _vidu_bal.error %}
-        · Retrying…
+        {% else %}
+        · Balance unavailable
         {% endif %}
     </div>
     {% endif %}

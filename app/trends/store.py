@@ -552,8 +552,12 @@ def save_manual_brief(
     *,
     title: str = "",
     user_id: Optional[int] = None,
+    origin: str = "manual",
 ) -> Dict[str, Any]:
-    """Store a pasted topic brief as a research item and return it."""
+    """Store a pasted topic brief as a research item and return it.
+
+    ``origin`` is "manual" (Manual topic) or "suggestion" (website suggestion).
+    """
     import hashlib
     import uuid
 
@@ -577,6 +581,7 @@ def save_manual_brief(
         "url": f"manual://brief/{manual_id}",
         "manual": True,
         "manual_id": manual_id,
+        "origin": origin,
         "user_id": user_id,
         "score": 1,
         "fetched_at": time.time(),
@@ -585,12 +590,36 @@ def save_manual_brief(
     item["content_hash"] = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()[:16]
     _ensure_dir()
     items = [item] + load_manual_briefs()
-    items = items[:MANUAL_BRIEFS_LIMIT]
+    _write_manual_briefs(items[:MANUAL_BRIEFS_LIMIT])
+    return item
+
+
+def _write_manual_briefs(items: List[Dict[str, Any]]) -> None:
+    _ensure_dir()
     tmp = MANUAL_BRIEFS_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"items": items}, f, ensure_ascii=False)
     os.replace(tmp, MANUAL_BRIEFS_PATH)
-    return item
+
+
+def clear_manual_briefs_from_board(before: float) -> int:
+    """Hide pasted topics saved up to ``before`` from Trend Research.
+
+    The briefs and their pitches are kept; only the research board drops them.
+    """
+    items = load_manual_briefs()
+    changed = 0
+    for it in items:
+        if not it.get("cleared") and float(it.get("fetched_at") or 0) <= before:
+            it["cleared"] = True
+            changed += 1
+    if changed:
+        _write_manual_briefs(items)
+    return changed
+
+
+def cleared_brief_urls() -> set:
+    return {str(it.get("url")) for it in load_manual_briefs() if it.get("cleared")}
 
 
 def re_split_sentence(text: str) -> str:
