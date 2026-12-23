@@ -401,6 +401,37 @@ def _normalize_credits(engine: str, credits: float = 0.0) -> float:
     return value
 
 
+def render_costs(episodes) -> list:
+    """(episode, total_credits, by_scene) for each episode with video renders of its own.
+
+    A copied episode carries the original's cost ledger. Those rows were only spent
+    once, so they count on the oldest episode that has them.
+    """
+    seen = set()
+    rendered = []
+    for ep in sorted(episodes, key=lambda e: e.created_at or 0):
+        total = 0.0
+        by_scene: Dict[str, float] = {}
+        for row in ep.cost_ledger or []:
+            engine = str(row.get("engine") or "")
+            if engine.lower() == "openai":
+                continue
+            at = row.get("at")
+            if at:
+                key = (at, row.get("scene_id"), engine, row.get("credits"))
+                if key in seen:
+                    continue
+                seen.add(key)
+            used = _normalize_credits(engine, row.get("credits"))
+            total += used
+            sid = str(row.get("scene_id"))
+            if used and sid != "0":
+                by_scene[sid] = round(by_scene.get(sid, 0.0) + used, 2)
+        if total:
+            rendered.append((ep, total, by_scene))
+    return rendered
+
+
 def record_cost(
     ep: Episode,
     *,
