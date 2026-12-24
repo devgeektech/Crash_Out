@@ -222,7 +222,7 @@ CHARACTERS: Dict[str, Dict[str, Any]] = {
         },
         "catchphrases": [
             "The optics of this family are below median HOA threshold!",
-            "I am cleansed, I am light, I release judgment...",
+            "I am cleansed, I am light, I release judgment.",
             "Your abundance chakra is congested by this neighborhood dispute.",
         ],
         "relations": {

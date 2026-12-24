@@ -6605,28 +6605,35 @@ def ui_characters_page(
     )
 
 
-@router.post("/ui/characters/{char_id}/website", response_class=HTMLResponse)
-async def ui_characters_website(request: Request, char_id: str):
-    """Save the text of a character's page on the public website."""
-    from app.public_api.services import admin as website_admin
-
-    cid = (char_id or "").lower()
-    if not get_current_user(request) or not any(c["id"] == cid for c in list_characters()):
-        raise HTTPException(status_code=404, detail="Character not found")
-    form = await request.form()
-    dynamics = [
+def _character_dynamics(form: Any) -> List[Dict[str, str]]:
+    return [
         {"title": title, "accent": accent, "body": body}
         for title, accent, body in zip(
             form.getlist("dynamic_title"), form.getlist("dynamic_accent"), form.getlist("dynamic_body")
         )
     ]
-    note, kind = "Website profile saved", "ok"
+
+
+def _save_character_website(char_id: str, form: Any) -> None:
+    from app.public_api.services import admin as website_admin
+
+    website_admin.save_character_page(char_id, dict(form), _character_dynamics(form))
+
+
+@router.post("/ui/characters/{char_id}/website", response_class=HTMLResponse)
+async def ui_characters_website(request: Request, char_id: str):
+    """Save the text of a character's page on the public website."""
+    cid = (char_id or "").lower()
+    if not get_current_user(request) or not any(c["id"] == cid for c in list_characters()):
+        raise HTTPException(status_code=404, detail="Character not found")
+    form = await request.form()
+    note, kind = "Character saved", "ok"
     try:
-        website_admin.save_character_page(cid, dict(form), dynamics)
+        _save_character_website(cid, form)
     except ValueError as exc:
         note, kind = str(exc), "error"
     query = urlencode({"char_id": cid, "toast": note, "toast_kind": kind})
-    return RedirectResponse(url=f"/characters?{query}#website", status_code=303)
+    return RedirectResponse(url=f"/characters?{query}", status_code=303)
 
 
 @router.post("/ui/characters/height-ref", response_class=HTMLResponse)
@@ -6705,6 +6712,16 @@ async def ui_characters_create(
             voice_delivery=voice_delivery,
         )
         cid = new_char["id"]
+        try:
+            from app.public_api.services import admin as website_admin
+
+            website_admin.save_character_page(
+                cid,
+                {"bio": description, "is_visible": False, "stress_level": 50, "stress_accent": "pink"},
+                [],
+            )
+        except Exception:
+            logger.exception("Website text for new character %s was not saved", cid)
 
         import tempfile
         ext_img = os.path.splitext(image.filename)[1] or ".png"
@@ -6756,60 +6773,37 @@ def ui_characters_delete(request: Request, char_id: str):
 
 
 @router.post("/ui/characters/{char_id}/save", response_class=HTMLResponse)
-def ui_characters_save(
-    request: Request,
-    char_id: str,
-    name: str = Form(""),
-    role: str = Form(""),
-    archetype: str = Form(""),
-    description: str = Form(""),
-    personality: str = Form(""),
-    inner_conflict: str = Form(""),
-    style: str = Form(""),
-    relationships: str = Form(""),
-    visible_traits: str = Form(""),
-    lexicon: str = Form(""),
-    catchphrases: str = Form(""),
-    trigger: str = Form(""),
-    pacing: str = Form(""),
-    visual_prompt: str = Form(""),
-    voice_tone: str = Form(""),
-    voice_speed: str = Form(""),
-    voice_pitch: str = Form(""),
-    voice_delivery: str = Form(""),
-):
+async def ui_characters_save(request: Request, char_id: str):
+    form = await request.form()
+    personality = str(form.get("personality") or "")
+    voice_tone = str(form.get("voice_tone") or "")
+    note, kind = "Character saved", "ok"
     try:
         update_character(
             char_id,
             {
-                "name": name,
-                "role": role,
-                "archetype": archetype,
-                "description": description,
-                "psychological_profile": description,
+                "name": str(form.get("name") or ""),
+                "role": str(form.get("role") or ""),
+                "archetype": str(form.get("archetype") or ""),
                 "personality": personality,
                 "behavior": personality,
-                "inner_conflict": inner_conflict,
-                "style": style,
-                "relationships": relationships,
-                "visible_traits": visible_traits,
-                "lexicon": lexicon,
-                "catchphrases": catchphrases,
-                "trigger": trigger,
+                "inner_conflict": str(form.get("inner_conflict") or ""),
+                "visible_traits": str(form.get("visible_traits") or ""),
                 "tone": voice_tone,
-                "pacing": pacing,
-                "visual_prompt": visual_prompt,
+                "pacing": str(form.get("pacing") or ""),
                 "voice": {
                     "tone": voice_tone,
-                    "speed": format_speed_hint(voice_speed),
-                    "pitch": normalize_pitch_hint(voice_pitch),
-                    "delivery": voice_delivery,
+                    "speed": format_speed_hint(str(form.get("voice_speed") or "")),
+                    "pitch": normalize_pitch_hint(str(form.get("voice_pitch") or "")),
+                    "delivery": str(form.get("voice_delivery") or ""),
                 },
             },
         )
+        _save_character_website(char_id, form)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return RedirectResponse(url=f"/characters?char_id={char_id}", status_code=303)
+        note, kind = str(exc), "error"
+    query = urlencode({"char_id": char_id, "toast": note, "toast_kind": kind})
+    return RedirectResponse(url=f"/characters?{query}", status_code=303)
 
 
 @router.post("/ui/characters/{char_id}/image", response_class=HTMLResponse)
