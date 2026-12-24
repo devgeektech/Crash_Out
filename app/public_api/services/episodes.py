@@ -61,6 +61,53 @@ def public_video_path(slug: str) -> str:
     return f"{API_PREFIX}/episodes/{slug}/video.mp4"
 
 
+_YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_YOUTUBE_URL = re.compile(
+    r"(?:youtube\.com/(?:shorts/|embed/)|youtu\.be/|youtube\.com/watch\?(?:[^#]*&)?v=)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
+)
+
+
+def _youtube_id_from(value: Any) -> str:
+    text = str(value or "").strip()
+    if _YOUTUBE_ID.fullmatch(text):
+        return text
+    match = _YOUTUBE_URL.search(text)
+    return match.group(1) if match else ""
+
+
+def youtube_video_id_of(ep: Any) -> str:
+    """YouTube ID from the Gate 4 publish result, else the publish_jobs row."""
+    results = getattr(ep, "publish_results", None) or {}
+    if isinstance(results, dict):
+        for key in ("youtube_shorts", "youtube"):
+            result = results.get(key)
+            if not isinstance(result, dict):
+                continue
+            status = str(result.get("status") or "").strip().lower()
+            if status and status != "published":
+                continue
+            for field in ("video_id", "id", "publish_id", "url"):
+                found = _youtube_id_from(result.get(field))
+                if found:
+                    return found
+            raw = result.get("raw")
+            if isinstance(raw, dict):
+                found = _youtube_id_from(raw.get("id"))
+                if found:
+                    return found
+    episode_id = str(getattr(ep, "id", "") or "")
+    if not episode_id:
+        return ""
+    try:
+        row = repository.latest_youtube_publish(episode_id)
+    except Exception:
+        logger.exception("Could not read the YouTube publish job for %s", episode_id)
+        return ""
+    if not row:
+        return ""
+    return _youtube_id_from(row.get("external_media_id")) or _youtube_id_from(row.get("external_url"))
+
+
 def _has_video(ep: Any) -> bool:
     from app.infra.storage import video_exists
 
@@ -253,6 +300,7 @@ def episode_item(
         "published_at": iso(record["published_at"]),
         "view_count": int(record["view_count"] or 0),
         "duration_label": duration_label(record["duration_sec"]),
+        "youtube_video_id": youtube_video_id_of(ep),
         "featured_characters": [{"id": c, "name": names[c]} for c in featured_ids(record, ep) if c in names],
     }
     badge = list_badge(record)
@@ -264,13 +312,15 @@ def episode_item(
     return item
 
 
-def episode_link(request: Request, record: Dict[str, Any]) -> Dict[str, Any]:
+def episode_link(request: Request, record: Dict[str, Any], ep: Any) -> Dict[str, Any]:
     return {
+        "id": f"ep-{record['number']:02d}",
         "slug": record["slug"],
         "title": record["title"],
         "thumbnail_url": poster_url(request, record),
         "view_count": int(record["view_count"] or 0),
         "duration_label": duration_label(record["duration_sec"]),
+        "youtube_video_id": youtube_video_id_of(ep),
     }
 
 
@@ -288,16 +338,16 @@ def episode_detail(request: Request, published: List[Published], index: int) -> 
         }
 
     # "Next" is the next one down the newest-first list, wrapping to the newest.
-    following = published[(index + 1) % len(published)][0] if len(published) > 1 else None
+    following = published[(index + 1) % len(published)] if len(published) > 1 else None
     if following:
-        item["next_episode"] = episode_link(request, following)
+        item["next_episode"] = episode_link(request, following[0], following[1])
 
     mine = set(featured_ids(record, ep))
-    skip = {record["episode_id"], following["episode_id"] if following else None}
+    skip = {record["episode_id"], following[0]["episode_id"] if following else None}
     others = [(r, e) for r, e in published if r["episode_id"] not in skip]
     others.sort(
         key=lambda pair: (pair[0]["category"] == record["category"], len(mine & set(featured_ids(*pair)))),
         reverse=True,
     )
-    item["more_like_this"] = [episode_link(request, r) for r, _e in others[:4]]
+    item["more_like_this"] = [episode_link(request, r, e) for r, e in others[:4]]
     return item
