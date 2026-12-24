@@ -10,6 +10,13 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `5933d64` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-24 16:34 — Suggestions form: required consent_accepted
+- `POST /api/public/suggestions` now requires `consent_accepted: true`. Missing, `false`, or a non-boolean is `422` with `errors.consent_accepted`. Accepted rows store `consent_accepted`, server-side `consent_accepted_at`, and `consent_policy_version` (`2026-12-24`, or `SUGGESTION_CONSENT_POLICY_VERSION`).
+- Existing suggestions keep `consent_accepted = false` with no timestamp. The website Next.js form already sends the boolean.
+- Files: `app/public_api/routes/suggestions.py`, `app/infra/suggestions.py`, `migrations/006_suggestion_consent.sql`, `docs/PUBLIC_API.md`, `.env.example`.
+- Validation: local TestClient against Postgres. Missing/`false`/`"true"` returned 422; `true` returned 201 and stored consent, timestamp, and policy version. Test row deleted.
+- Local only. Not committed, not deployed.
+
 ### 2026-12-24 14:05 — Public API: YouTube video IDs for website playback
 - Homepage `latest_episodes`, the episodes list, episode detail, `next_episode`, `more_like_this`, and character `highlight_episodes` now include `youtube_video_id`. Existing fields stay, including `video_url` and `view_count`. Homepage cards also include `thumbnail_url` (same image as `poster_url`). Nested next/more cards also include `id`.
 - The ID comes from the episode's YouTube publish result (`video_id` or Shorts URL), then from a published `publish_jobs` row. It is `""` when that episode has no recorded YouTube upload. Django does not fetch YouTube view counts.

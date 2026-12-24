@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from app.infra.suggestions import (
+    CONSENT_POLICY_VERSION,
     MAX_CATEGORY_CHARS,
     MAX_EMAIL_CHARS,
     MAX_MESSAGE_CHARS,
@@ -37,13 +38,25 @@ class SuggestionIn(BaseModel):
     message: str = ""
     # Spam trap: the website keeps this hidden and empty.
     hp_field: str = ""
+    # Required. The website checkbox sends true; missing or false is rejected.
+    # Any is used so a wrong JSON type still returns the form's 422 shape.
+    consent_accepted: Any = None
+
+
+def _consent_accepted(value: Any) -> Optional[bool]:
+    """JSON true/false, or None when the field is missing or not a boolean."""
+    if value is True or value is False:
+        return value
+    return None
 
 
 @router.post("/suggestions", status_code=201)
 def submit_suggestion(payload: SuggestionIn, request: Request):
     """Save one "What made you crash out today?" submission."""
+    data = payload.model_dump()
+    consent = _consent_accepted(data.pop("consent_accepted", None))
     # PostgreSQL text cannot hold NUL characters.
-    clean = {k: str(v).replace("\x00", "").strip() for k, v in payload.model_dump().items()}
+    clean = {k: str(v).replace("\x00", "").strip() for k, v in data.items()}
     if clean["hp_field"]:
         return {"success": True, "message": _THANKS}
 
@@ -65,6 +78,10 @@ def submit_suggestion(payload: SuggestionIn, request: Request):
             errors[field] = f"{label} must be {limit} characters or fewer."
     if "email" not in errors and not EMAIL_RE.match(email):
         errors["email"] = "Enter a valid email address."
+    if consent is not True:
+        errors["consent_accepted"] = (
+            "Consent is required." if consent is None else "You must accept the consent terms to submit."
+        )
     if errors:
         return error(422, "Please correct the highlighted fields.", errors)
 
@@ -74,7 +91,14 @@ def submit_suggestion(payload: SuggestionIn, request: Request):
         return error(429, "Too many submissions. Please try again in a few minutes.")
 
     try:
-        suggestion_id = create_suggestion(name=name, email=email, category=category, message=message)
+        suggestion_id = create_suggestion(
+            name=name,
+            email=email,
+            category=category,
+            message=message,
+            consent_accepted=True,
+            consent_policy_version=CONSENT_POLICY_VERSION,
+        )
     except Exception:
         logger.exception("Saving a website suggestion failed")
         return error(503, "We could not save your submission. Please try again.")
