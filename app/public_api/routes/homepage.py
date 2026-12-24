@@ -67,9 +67,11 @@ def homepage(request: Request) -> Dict[str, Any]:
             "title": record["title"],
             "synopsis": record["synopsis"],
             "poster_url": catalog.poster_url(request, record),
+            "thumbnail_url": catalog.poster_url(request, record),
             "published_at": catalog.iso(record["published_at"]),
             "view_count": int(record["view_count"] or 0),
             "duration_label": catalog.duration_label(record["duration_sec"]),
+            "youtube_video_id": catalog.youtube_video_id_of(ep),
             "home_filter_id": f"{catalog.lead_of(record, ep, names)}-fails",
         }
         badge = catalog.list_badge(record)
