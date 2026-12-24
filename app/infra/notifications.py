@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.request
 import urllib.error
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import unquote
 
 from app.db import get_conn
 
@@ -300,8 +302,100 @@ def create_notification(
         return None
 
 
+_GATE_IN_TITLE_RE = re.compile(r"Gate\s+(\d+)", re.IGNORECASE)
+_EPISODE_IN_LINK_RE = re.compile(r"[?&]episode=([^&]+)")
+
+
+def _notification_metadata(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _hitl_gateway_num(title: str, metadata: Dict[str, Any]) -> Optional[int]:
+    raw = metadata.get("gateway_num")
+    try:
+        if raw is not None and str(raw).strip():
+            return int(raw)
+    except (TypeError, ValueError):
+        pass
+    match = _GATE_IN_TITLE_RE.search(title or "")
+    return int(match.group(1)) if match else None
+
+
+def _hitl_episode_id(episode_id: Any, metadata: Dict[str, Any], deep_link: str) -> str:
+    for candidate in (episode_id, metadata.get("episode_id")):
+        text = str(candidate or "").strip()
+        if text:
+            return text
+    match = _EPISODE_IN_LINK_RE.search(deep_link or "")
+    return unquote(match.group(1)).strip() if match else ""
+
+
+def _hitl_notification_is_stale(episode_id: str, gateway_num: Optional[int]) -> bool:
+    """True when the episode has already passed this gate, or is published."""
+    if not episode_id:
+        return False
+    try:
+        from app.state import state_manager
+        from app.studio.generation import is_final_episode
+    except Exception:
+        return False
+    episode = state_manager.episodes.get(episode_id)
+    if episode is None:
+        return False
+    if is_final_episode(episode):
+        return True
+    if gateway_num is None:
+        return False
+    current = int(getattr(episode, "current_gateway", 1) or 1)
+    return current > gateway_num
+
+
+def resolve_stale_hitl_notifications() -> int:
+    """
+    Mark leftover HITL alerts as read once that episode has moved past the gate
+    or reached Episode Management. Existing published episodes are cleaned on
+    the next notifications load.
+    """
+    marked = 0
+    try:
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, deep_link, metadata, episode_id
+                FROM notifications
+                WHERE LOWER(category) = 'hitl' AND is_read = FALSE
+                """
+            ).fetchall()
+            stale_ids = []
+            for row in rows:
+                item = dict(row)
+                metadata = _notification_metadata(item.get("metadata"))
+                episode_id = _hitl_episode_id(item.get("episode_id"), metadata, str(item.get("deep_link") or ""))
+                gateway_num = _hitl_gateway_num(str(item.get("title") or ""), metadata)
+                if _hitl_notification_is_stale(episode_id, gateway_num):
+                    stale_ids.append(int(item["id"]))
+            for notification_id in stale_ids:
+                conn.execute(
+                    "UPDATE notifications SET is_read = TRUE WHERE id = ?",
+                    (notification_id,),
+                )
+                marked += 1
+    except Exception as exc:
+        logger.warning("Could not resolve stale HITL notifications: %s", exc)
+    return marked
+
+
 def get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     """Return count of unread notifications for a user (or system-wide if user_id is None)."""
+    resolve_stale_hitl_notifications()
     try:
         with get_conn() as conn:
             if user_id:
@@ -327,6 +421,7 @@ def list_notifications(
     page_size: int = 20,
 ) -> Dict[str, Any]:
     """Retrieve paginated notifications with category filtering and unread count."""
+    resolve_stale_hitl_notifications()
     page = max(1, int(page or 1))
     page_size = max(1, min(100, int(page_size or 20)))
     offset = (page - 1) * page_size

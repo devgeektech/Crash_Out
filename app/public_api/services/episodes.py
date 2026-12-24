@@ -56,6 +56,11 @@ def video_url_of(ep: Any) -> str:
     return str(ep.merged_video_url or ep.video_url or "")
 
 
+def public_video_path(slug: str) -> str:
+    """Website video path. The slug keeps internal episode folder names private."""
+    return f"{API_PREFIX}/episodes/{slug}/video.mp4"
+
+
 def _has_video(ep: Any) -> bool:
     from app.infra.storage import video_exists
 
@@ -272,7 +277,7 @@ def episode_link(request: Request, record: Dict[str, Any]) -> Dict[str, Any]:
 def episode_detail(request: Request, published: List[Published], index: int) -> Dict[str, Any]:
     record, ep = published[index]
     item = episode_item(request, record, ep, character_names())
-    item["video_url"] = absolute(request, video_url_of(ep))
+    item["video_url"] = absolute(request, public_video_path(record["slug"]))
     item["trending_tag"] = CATEGORIES[record["category"]]
 
     if "shop_href" in item:
