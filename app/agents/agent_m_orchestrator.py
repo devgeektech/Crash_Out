@@ -485,9 +485,9 @@ class AgentMOrchestrator:
         episode.updated_at = time.time()
         state_manager.save()
         try:
-            from app.infra.notifications import resolve_stale_hitl_notifications
+            from app.infra.notifications import resolve_stale_notifications
 
-            resolve_stale_hitl_notifications()
+            resolve_stale_notifications()
         except Exception as n_err:
             logger.warning("Could not clear finished HITL notifications: %s", n_err)
 

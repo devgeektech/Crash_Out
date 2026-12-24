@@ -4597,6 +4597,12 @@ def ui_delete_catalog_video(request: Request, catalog_id: str):
         state_manager.active_episode_id = nxt.id if nxt else next(iter(state_manager.episodes), None)
     state_manager.save()
     _ensure_episode(user_id=user_id)
+    try:
+        from app.infra.notifications import resolve_stale_notifications
+
+        resolve_stale_notifications()
+    except Exception:
+        pass
 
     return render(
         request,
