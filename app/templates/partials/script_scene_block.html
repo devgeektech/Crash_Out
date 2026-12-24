@@ -1,7 +1,7 @@
 {% set active_tab = script_scene|default(1)|int %}
 {% set clip_ready = active_script_clip_ready|default(false) %}
 <div id="script-scene-block">
-    <div class="scene-tabs" role="tablist" aria-label="Script scenes">
+    <div class="scene-tabs" role="tablist" aria-label="Script clips">
         {% for sc in (ep.script.scenes if ep.script else []) or [] %}
         {% set sid = sc.scene_id|default(loop.index)|int %}
         <button
@@ -63,7 +63,7 @@
                             id="scene-prompt-textarea"
                             class="script-prompt-editor"
                             name="source_prompt"
-                            placeholder="Enter full scene script, visual action, camera cues, and character dialogue..."
+                            placeholder="Enter full clip script, visual action, camera cues, and character dialogue..."
                             data-live-char-count="#prompt-char-badge"
                             hx-post="/ui/script/scene/{{ active_script_scene.scene_id }}/save"
                             hx-trigger="keyup changed delay:500ms"
@@ -86,11 +86,11 @@
                                     hx-include="closest form"
                                     hx-indicator="#busy"
                                     hx-timeout="900000"
-                                    hx-confirm="{% if video_started %}Regenerate Scene {{ active_script_scene.scene_id }} from the prompt above?{% else %}Generate a single clip for Scene {{ active_script_scene.scene_id }} from the prompt above?{% endif %}"
+                                    hx-confirm="{% if video_started %}Regenerate Clip {{ active_script_scene.scene_id }} from the prompt above?{% else %}Generate Clip {{ active_script_scene.scene_id }} from the prompt above?{% endif %}"
                                     style="font-size: var(--fs-control); padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;"
-                                    title="{% if video_started %}Regenerate this scene clip{% else %}Render only this scene clip{% endif %}"
+                                    title="{% if video_started %}Regenerate this clip{% else %}Render only this clip{% endif %}"
                                 >
-                                    <span>{% if video_started %}Regenerate Scene{% else %}Generate scene{% endif %}</span>
+                                    <span>{% if video_started %}Regenerate Clip{% else %}Generate clip{% endif %}</span>
                                 </button>
                                 <button
                                     type="button"
@@ -139,7 +139,7 @@
                     {% endif %}
                     {% if active_script_scene.scene_action %}
                     <div style="font-size: var(--fs-card); line-height: 1.5; color: var(--text); margin-bottom: 0.4rem;">
-                        <strong style="color: var(--brand); font-weight: 700;">Scene Action &amp; Blocking:</strong> {{ active_script_scene.scene_action }}
+                        <strong style="color: var(--brand); font-weight: 700;">Action &amp; Blocking:</strong> {{ active_script_scene.scene_action }}
                         <span style="font-size: var(--fs-control); color: var(--muted); font-weight: 400; display: block; margin-top: 0.15rem;">(The physical staging, character movements, and prop interactions across the ~10-second clip)</span>
                     </div>
                     {% endif %}
@@ -148,7 +148,7 @@
                         <span><strong style="color: var(--text);">🎥 Master Camera:</strong> {{ active_script_scene.camera_cue }}</span>
                         {% endif %}
                         {% if active_script_scene.sfx %}
-                        <span><strong style="color: var(--text);">🔊 Scene SFX & Ambience:</strong> {{ active_script_scene.sfx }}</span>
+                        <span><strong style="color: var(--text);">🔊 SFX & Ambience:</strong> {{ active_script_scene.sfx }}</span>
                         {% endif %}
                     </div>
                 </div>
@@ -216,7 +216,7 @@
                 {% endif %}
             </form>
         {% else %}
-        <div class="empty-state">Scene not found in the script package.</div>
+        <div class="empty-state">Clip not found in the script package.</div>
         {% endif %}
     </div>
 

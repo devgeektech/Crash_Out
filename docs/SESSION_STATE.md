@@ -10,6 +10,11 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-24 12:28 — Local admin: hide Test Copy; remaining clip labels
+- Dashboard titles drop a trailing `(Test Copy)` / `(copy)` marker. The stored episode name is unchanged. Episode Management, Task & Schedule, Studio, Agent M, and the episode record now show `Portrait of a Bad Hair Day`.
+- Remaining admin labels that still said scene now say clip: Scriptwriter Generate/Regenerate, Action & Blocking, SFX, Credits empty states, episode-record empty state, Agent M metrics, and Task & Schedule stitch copy.
+- Local only. Not committed, not deployed.
+
 ### 2026-12-24 11:51 — Characters Library: one form
 - Characters Library is one save form. Website copy (show on site, tagline, role line, quotes, bio, stress, family dynamics) sits with the library fields. The separate Website profile section is gone.
 - Dropped from the editor because the scriptwriter, Vidu, and the public character page do not use them: psychological profile, style, relationship dynamics, lexicon, catchphrases, crash-out trigger, and the visual prompt helper. The portrait PNG stays the look. Bio is the website text. Stored library values for the dropped fields stay in the file.

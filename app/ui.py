@@ -710,11 +710,11 @@ FAMILY = [
 ]
 
 SCENE_BOUNDS = [
-    {"id": 1, "start": 0, "label": "Scene 1"},
-    {"id": 2, "start": 11, "label": "Scene 2"},
-    {"id": 3, "start": 22, "label": "Scene 3"},
-    {"id": 4, "start": 33, "label": "Scene 4"},
-    {"id": 5, "start": 44, "label": "Scene 5"},
+    {"id": 1, "start": 0, "label": "Clip 1"},
+    {"id": 2, "start": 11, "label": "Clip 2"},
+    {"id": 3, "start": 22, "label": "Clip 3"},
+    {"id": 4, "start": 33, "label": "Clip 4"},
+    {"id": 5, "start": 44, "label": "Clip 5"},
 ]
 
 
@@ -991,7 +991,7 @@ def _scene_bounds_for_ep(ep: Episode) -> list:
         return SCENE_BOUNDS
     bounds = []
     for sc in scenes:
-        title = str(sc.get("title") or f"Scene {sc.get('scene_id')}")
+        title = str(sc.get("title") or f"Clip {sc.get('scene_id')}")
         # Prefer "Clip 1" / first two tokens so Q4 titles stay readable in tabs.
         parts = title.split()
         label = " ".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else f"S{sc.get('scene_id')}")
@@ -3180,7 +3180,7 @@ async def ui_agent_m_test_incident(
         event_type="INCIDENT_VIDU_RENDER_TIMEOUT",
         actor=actor,
         details={
-            "task_name": "Scene 3 Vidu Q4 Video Render",
+            "task_name": "Clip 3 Vidu Q4 Video Render",
             "category": "Vidu Q4 Preview API",
             "error": "HTTP 504 Gateway Timeout during frame interpolation (retry limit exceeded)",
             "retry_count": 2,
@@ -4965,18 +4965,18 @@ def ui_generate_script_scene_clip(
         if job.get("recovered_from_backup"):
             orchestrator.log(
                 ep.id,
-                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+                f"Clip {scene_id} restored from caption backup · no Vidu credits used",
             )
         elif job.get("resume_task_id") and not has_clip:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"Queued Clip {scene_id} resume · task={job.get('resume_task_id')} "
                 f"(no new create credits)",
             )
         else:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} from Scriptwriter · job={job.get('id')}",
+                f"Queued Clip {scene_id} from Scriptwriter · job={job.get('id')}",
             )
         state_manager.save()
     except ValueError as exc:
@@ -5002,7 +5002,7 @@ def ui_generate_script_scene_clip(
         "partials/htmx_workspace.html",
         viewing_stage=3,
         script_scene=scene_id,
-        toast=f"Scene {scene_id} queued",
+        toast=f"Clip {scene_id} queued",
         toast_kind="ok",
     )
     response.headers["HX-Push-Url"] = f"/studio?stage=3&episode={ep.id}"
@@ -5022,7 +5022,7 @@ def ui_save_script_scene(
     scenes = (ep.script or {}).get("scenes") or []
     scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
     if not scene:
-        return HTMLResponse('<span class="badge badge-warn">Scene not found</span>', status_code=404)
+        return HTMLResponse('<span class="badge badge-warn">Clip not found</span>', status_code=404)
 
     from app.core.prompts import (
         build_scene_prompt,
@@ -5107,7 +5107,7 @@ def ui_save_script_scene(
         update_custom_scene_prompt(str(ep.catalog_id), scene_id, clean_prompt)
 
     state_manager.save()
-    orchestrator.log(ep.id, f"Script scene {scene_id} prompt updated ({len(clean_prompt)} chars).")
+    orchestrator.log(ep.id, f"Script clip {scene_id} prompt updated ({len(clean_prompt)} chars).")
 
     hx_target = (request.headers.get("hx-target") or "").lstrip("#")
     if hx_target == "script-save-status":
@@ -5533,7 +5533,7 @@ def ui_approve_gateway_2(request: Request):
         orchestrator.log(
             ep.id,
             f"Gateway 2 approved · Generate Video via {engine_display_name()} "
-            f"({len(scenes)} scene(s); skip existing clips)",
+            f"({len(scenes)} clip(s); skip existing clips)",
         )
         queue_result = enqueue_missing_scene_clips(ep)
         state_manager.save()
@@ -5561,7 +5561,7 @@ def ui_approve_gateway_2(request: Request):
     elif skipped_n:
         toast = f"All {skipped_n} clips already rendered — nothing queued"
     else:
-        toast = "No scenes to render"
+        toast = "No clips to render"
 
     from app.studio import artwork_store
 
@@ -5596,7 +5596,7 @@ def ui_video_scene_card(request: Request, scene_id: int):
     _remember_studio_ui(ep, 3, persist=False)
     card = _scene_card_or_none(ep, scene_id)
     if not card:
-        raise HTTPException(status_code=404, detail=f"Scene {scene_id} not found")
+        raise HTTPException(status_code=404, detail=f"Clip {scene_id} not found")
     response = render(
         request,
         "partials/scene_video_card.html",
@@ -5740,7 +5740,7 @@ def ui_generate_all_scenes(request: Request):
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            error="No script scenes to render.",
+            error="No script clips to render.",
         )
     scrub = sanitize_foreign_scene_media(ep)
     if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
@@ -5748,7 +5748,7 @@ def ui_generate_all_scenes(request: Request):
     orchestrator.log(
         ep.id,
         f"Generate all · via {engine_display_name()} "
-        f"({len(scenes)} scene(s); skip existing clips)",
+        f"({len(scenes)} clip(s); skip existing clips)",
     )
     result = enqueue_missing_scene_clips(ep)
     state_manager.save()
@@ -5761,7 +5761,7 @@ def ui_generate_all_scenes(request: Request):
     elif skipped:
         toast = f"All {skipped} clips already rendered — nothing queued"
     else:
-        toast = "No scenes to render"
+        toast = "No clips to render"
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -5794,18 +5794,18 @@ def ui_generate_scene(request: Request, scene_id: int):
         if job.get("recovered_from_backup"):
             orchestrator.log(
                 ep.id,
-                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+                f"Clip {scene_id} restored from caption backup · no Vidu credits used",
             )
         elif job.get("resume_task_id") and not has_clip:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"Queued Clip {scene_id} resume · task={job.get('resume_task_id')} "
                 f"(no new create credits)",
             )
         else:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} regenerate · job={job.get('id')}",
+                f"Queued Clip {scene_id} regenerate · job={job.get('id')}",
             )
         state_manager.save()
     except ValueError as exc:
@@ -5829,7 +5829,7 @@ def ui_generate_scene(request: Request, scene_id: int):
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            toast=f"Scene {scene_id} queued",
+            toast=f"Clip {scene_id} queued",
             toast_kind="ok",
         )
     # OOB toast so the single-card swap can still show feedback.
@@ -5838,7 +5838,7 @@ def ui_generate_scene(request: Request, scene_id: int):
         "partials/scene_video_card_with_toast.html",
         viewing_stage=3,
         card=card,
-        toast=f"Scene {scene_id} queued",
+        toast=f"Clip {scene_id} queued",
         toast_kind="ok",
     )
 
@@ -5943,7 +5943,7 @@ def ui_approve_gateway_3(request: Request):
                 request,
                 "partials/htmx_workspace.html",
                 viewing_stage=3,
-                error="Finish generating all scene clips (and the merged episode) before approving video.",
+                error="Finish generating all clips (and the merged episode) before approving video.",
             )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
         orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
@@ -6564,7 +6564,7 @@ def ui_job_retry(request: Request, job_id: str):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Retried scene {scene_id}",
+        toast=f"Retried clip {scene_id}",
         toast_kind="ok",
     )
 
@@ -6917,7 +6917,7 @@ def ui_script_line_save(
     scenes = (ep.script or {}).get("scenes") or []
     scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
     if not scene:
-        return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Scene not found")
+        return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Clip not found")
     lines = list(scene.get("dialogue") or [])
     if line_index < 0 or line_index >= len(lines):
         return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Line not found")
@@ -6975,7 +6975,7 @@ def ui_templates_apply(
         "partials/htmx_workspace.html",
         viewing_stage=2,
         script_scene=int(scene_id),
-        toast="Template applied to scene prompt",
+        toast="Template applied to clip prompt",
         toast_kind="ok",
     )
 
@@ -7023,7 +7023,7 @@ def ui_clip_restore(request: Request, scene_id: int, version: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Restored scene {scene_id} v{version}",
+        toast=f"Restored clip {scene_id} v{version}",
         toast_kind="ok",
     )
 
@@ -7049,7 +7049,7 @@ def ui_jobs_enqueue(request: Request, scene_id: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Scene {scene_id} queued in background",
+        toast=f"Clip {scene_id} queued in background",
         toast_kind="ok",
     )
 
@@ -7178,7 +7178,7 @@ def ui_continuity_extract(request: Request, scene_id: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Last frame saved for scene {scene_id}",
+        toast=f"Last frame saved for clip {scene_id}",
         toast_kind="ok",
     )
 
