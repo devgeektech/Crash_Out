@@ -10,6 +10,12 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-24 19:31 — Episode Management Show/Hide restored
+- Episode Management again has a Website column with Shown / Hidden and Hide / Show. Hide takes the episode off the public website list; Show puts it back. YouTube playback is unchanged: the Next.js site still lists whatever the public API returns and plays that record's `youtube_video_id`.
+- The Shopify branch had dropped the column and the `web_records` context. The hide/show backend was still in place.
+- Files: `app/ui.py`, `app/templates/episodes.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
 ### 2026-12-24 18:51 — Credits OpenAI opens on 7d and loads on arrival
 - Credits Usage now opens the OpenAI card on the 7-day window. Opening `/credits` fetches that window automatically, so the spend and token totals appear without clicking a chip.
 - Files: `app/ui.py`, `app/templates/credits.html`, `app/templates/partials/credits_openai_card.html`, `app/templates/partials/page_skeletons.html`.

@@ -9641,6 +9641,7 @@ div.artwork-blank {
 .episodes-col-id { width: 80px; }
 .episodes-col-date { width: 130px; }
 .episodes-col-status { width: 140px; }
+.episodes-col-website { width: 190px; }
 .episodes-col-actions { width: 220px; }
 .episodes-date { white-space: nowrap; }
 .episodes-actions { white-space: nowrap; }

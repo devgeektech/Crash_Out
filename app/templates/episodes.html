@@ -35,6 +35,7 @@
                     <th>Title</th>
                     <th class="episodes-col-date">Date</th>
                     <th class="col-center episodes-col-status">Status</th>
+                    <th class="col-center episodes-col-website">Website</th>
                     <th class="col-center episodes-col-actions">Actions</th>
                 </tr>
             </thead>
@@ -48,6 +49,14 @@
                     </td>
                     <td class="episodes-date">{{ ep.title|episode_date(ep.created_at) or '—' }}</td>
                     <td class="col-center"><span class="badge">{{ ep.production_status|default('published')|title }}</span></td>
+                    <td class="col-center">
+                        {% if web_records is not none %}
+                        {% set web_record = web_records.get(ep.id) %}
+                        {% include "partials/episode_visibility.html" %}
+                        {% else %}
+                        <span class="muted">Unavailable</span>
+                        {% endif %}
+                    </td>
                     <td class="col-center episodes-actions">
                         <div class="episodes-action-row">
                             <button
@@ -64,7 +73,7 @@
                 </tr>
                 {% else %}
                 <tr id="noEpisodesFallback">
-                    <td colspan="5" class="muted">
+                    <td colspan="6" class="muted">
                         No finished episodes yet. Create and run shows in
                         <a href="/studio?stage=0">AI Production Studio</a> — they appear here after all gateways are approved.
                     </td>

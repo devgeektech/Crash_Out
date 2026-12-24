@@ -6565,6 +6565,13 @@ def ui_episodes_page(request: Request):
     user = get_current_user(request)
     user_id = user.id if user else None
     _ensure_episode(user_id=user_id)
+    try:
+        from app.public_api.services import admin as website_admin
+
+        web_records = website_admin.episode_records()
+    except Exception:
+        logger.exception("Website details are unavailable")
+        web_records = None
     return templates.TemplateResponse(
         request,
         "episodes.html",
@@ -6573,6 +6580,7 @@ def ui_episodes_page(request: Request):
             "episodes",
             episodes=list_final_episodes_sorted(user_id=user_id),
             active_id=state_manager.active_episode_id,
+            web_records=web_records,
         ),
     )
 
