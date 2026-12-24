@@ -95,7 +95,7 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
 | --- | --- | --- |
 | `page` | 1, 2, ... | 1 |
 | `page_size` | 1 to 50 | 12 |
-| `category` | `tech-burnout`, `family-chaos`, `wellness-scams`, `economy` | all |
+| `category` | `Tech Burnout`, `Work Drama`, `School Stress`, `Family Chaos`, `Dating & Relationships`, `Roommate Wars`, `Neighbor & HOA Beef`, `Money Problems`, `Customer Service`, `Everything Else` | all |
 | `character` | `gary`, `linda`, `chris`, `chloe` | all |
 | `search` | text in title, synopsis or description | none |
 | `ordering` | `published_at`, `view_count`, `title`; prefix `-` for descending | newest first |
@@ -112,7 +112,7 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
       "title": "Portrait of a Bad Hair Day",
       "synopsis": "A school portrait retake spirals when Linda’s hair experiment meets the family’s competing opinions.",
       "description": "Linda takes over the prep station for a hair routine, while Chloe stages a makeover challenge and Chris tallies the cost. Gary objects to the camera—until the family’s hair debate becomes impossible to ignore.",
-      "category": "family-chaos",
+      "category": "Family Chaos",
       "thumbnail_url": "https://admin.crashout.tv/api/v1/public/media/portrait-of-a-bad-hair-day-poster-1798022611.webp",
       "published_at": "2026-12-22T09:39:24.000Z",
       "view_count": 0,

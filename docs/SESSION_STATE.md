@@ -8,14 +8,111 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `5933d64` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-24 18:51 — Credits OpenAI opens on 7d and loads on arrival
+- Credits Usage now opens the OpenAI card on the 7-day window. Opening `/credits` fetches that window automatically, so the spend and token totals appear without clicking a chip.
+- Files: `app/ui.py`, `app/templates/credits.html`, `app/templates/partials/credits_openai_card.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:49 — Page loading layouts aligned with the live admin pages
+- Agent M loading now uses the same hero, KPI tiles, jump bar, HITL cards, log board, Temporal block, and agent roster as the live board. At desktop width those blocks land on the same positions as the loaded page.
+- The other admin loading placeholders were checked against their live pages and corrected where the layout jumped: Dashboard, Trend Research, Studio history and stages, Episode Management, episode records, Characters, Suggestions, Settings, Credits, and Notifications. Scriptwriter, Animation, Characters, Settings, and Notifications now match the live section heights.
+- Files: `app/templates/partials/page_skeletons.html`, `app/templates/partials/skeleton_macros.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:28 — Task loading layout aligned with the live page
+- The Task & Schedule loading placeholder now uses the same banner, wrapping subtitle, four metric tiles, pill filters, Completed table columns, and three-column Today / Upcoming Tasks cards as the live page. At desktop width the banner, filters, completed card, and queue cards land on the same positions as the loaded page.
+- Files: `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:05 — Task loading skeleton matches the live page
+- The Task & Schedule loading layout now follows the live page: banner title and actions on one row, four metric tiles, agent filter pills, the Completed table card, and the three-column Today and Upcoming Tasks cards.
+- Files: `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:57 — Queue cards fill the row and timing sits at the bottom
+- Today and Upcoming Tasks headings now use the dark body color. Cadence and time lines, including Continuous Real-Time and Continuous 24/7 Heartbeat, sit at the bottom of each card in bold. The queue grid uses three wide columns so six cards fill two complete rows.
+- Files: `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:53 — Live queue renamed and timing text darkened
+- The queue section is now titled Live queue and Upcoming Tasks. Next is labeled Upcoming Tasks, with a little extra space above that group. Cadence lines such as Continuous Real-Time, and time windows such as Tomorrow 06:00 EST (America/New_York), now use the dark body color.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:46 — Live queue items render as cards
+- Live queue & next runs now shows each Today and Next item as its own card, with the agent, status, task, target, and cadence or time window. Agent filters and paging still refresh the same section.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:42 — Task page drops the section heading and stats
+- Task & Schedule no longer shows the Per-Agent heading, its short line, the Completed and Success Rate cards, or “Showing real completed executions with final status.” Agent selection now sits above the Completed and Live queue cards and still refreshes both.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:40 — Task heading and stats sit above the cards
+- The Task & Schedule heading, its short line, and the Completed and Success Rate stats now sit above the cards. The Completed and Live queue cards start below that header. Agent filters stay on the Completed card and still refresh both cards.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:38 — Last 24 hours and live queue are separate cards
+- Task & Schedule now keeps Completed (Last 24 Hours) in its own card and Live queue & next runs in a second card. Agent filters still refresh both cards together.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:36 — Task queue is one card
+- Task & Schedule now shows one “Live queue & next runs” card instead of the separate Today and Tomorrow cards. Today lists the live agent, task, target, and status. Next lists the upcoming run, time window, and status. Pagination stays on each group when there is more than one page.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:32 — Agent M, Tasks, and Settings helper lines stay on one row
+- Agent M and the Settings publishing and Telegram notes now use the full panel width so each highlighted description sits on one row on a wide desktop. The Task & Schedule banner line is shorter: “A0 to A4 studio flow, plus Agent M. Last 24 hours, today, and tomorrow.” The publishing note is shorter so it fits that same row.
+- Files: `app/templates/agent_m.html`, `app/templates/tasks_schedule.html`, `app/templates/settings.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:26 — Website details helper copy stays on one row
+- Gate 4 Website details now shows one helper line: visitors see the episode after it reaches Episode Management, and a title change still renames it everywhere except merch text and posts already published. The line uses the full panel width so it stays on a single row on a wide desktop.
+- Files: `app/templates/partials/episode_website_form.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:21 — Removed the Website details “Not live yet” tag
+- Website details no longer shows the orange “Not live yet” badge on Gate 4 or the episode record. The note that the episode goes on the website once it reaches Episode Management is unchanged.
+- Files: `app/templates/partials/episode_website_form.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:14 — Website details categories match the suggestion form
+- Website details now uses the same ten categories as `POST /api/public/suggestions`: Tech Burnout, Work Drama, School Stress, Family Chaos, Dating & Relationships, Roommate Wars, Neighbor & HOA Beef, Money Problems, Customer Service, Everything Else. Old episode slugs map onto those labels. The public episode `category` field and filter use the same labels; legacy slug filters still work.
+- Files: `app/public_api/services/episodes.py`, `app/public_api/services/admin.py`, `app/public_api/services/sync.py`, `app/public_api/routes/episodes.py`, `migrations/007_website_suggestion_categories.sql`, `docs/PUBLIC_API.md`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:08 — Gate 4 Reset sits before Approve all
+- Social platforms now has a Reset button immediately before Approve all. Reset clears YouTube, TikTok, and Instagram approvals, puts those cards back to Approve, and keeps the current scroll position. Published cards stay Published. Shopify approval is unchanged.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/ui.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:02 — Gate 4 Approve stays put and flips to Approved at once
+- Clicking Approve YouTube, TikTok, Instagram, Shopify, or Approve all now marks the card Approved immediately and keeps the current scroll position. The save no longer rebuilds the whole Studio workspace.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/js/ui.js`, `app/ui.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 16:42 — Removed Merch Drops from the sidebar
+- The admin sidebar no longer lists Merch Drops. `/merch` is still reachable from Gate 4 and the dashboard.
+- Files: `app/templates/base.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 16:38 — Live: pulled master `097405f`
+- Fast-forwarded `/var/www/Crash_Out` from `3a55372` to `097405f` and restarted `crashout.service`. Login, public homepage, episodes, and characters returned 200.
+- This brings live the required `consent_accepted` field on `POST /api/public/suggestions`. Missing/`false` returned 422. A verification submit with `true` stored consent, timestamp, and policy version `2026-12-24`, then the test row was deleted. Migration `006_suggestion_consent.sql` applied.
+- Backup: `~/deploy-backups/20261224_110825-pull-master/` (`db.sql`, `.env`, `git_head.txt`).
+- Local session note only. Not committed.
 
 ### 2026-12-24 16:34 — Suggestions form: required consent_accepted
 - `POST /api/public/suggestions` now requires `consent_accepted: true`. Missing, `false`, or a non-boolean is `422` with `errors.consent_accepted`. Accepted rows store `consent_accepted`, server-side `consent_accepted_at`, and `consent_policy_version` (`2026-12-24`, or `SUGGESTION_CONSENT_POLICY_VERSION`).
 - Existing suggestions keep `consent_accepted = false` with no timestamp. The website Next.js form already sends the boolean.
 - Files: `app/public_api/routes/suggestions.py`, `app/infra/suggestions.py`, `migrations/006_suggestion_consent.sql`, `docs/PUBLIC_API.md`, `.env.example`.
 - Validation: local TestClient against Postgres. Missing/`false`/`"true"` returned 422; `true` returned 201 and stored consent, timestamp, and policy version. Test row deleted.
-- Local only. Not committed, not deployed.
+- Live as of the `097405f` pull above.
 
 ### 2026-12-24 14:05 — Public API: YouTube video IDs for website playback
 - Homepage `latest_episodes`, the episodes list, episode detail, `next_episode`, `more_like_this`, and character `highlight_episodes` now include `youtube_video_id`. Existing fields stay, including `video_url` and `view_count`. Homepage cards also include `thumbnail_url` (same image as `poster_url`). Nested next/more cards also include `id`.

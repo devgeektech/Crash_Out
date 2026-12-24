@@ -2,14 +2,14 @@
     id="openai-usage-card"
     class="panel credits-usage-card"
     aria-labelledby="openai-usage-heading"
-    data-window-days="{{ credits_window_days|default(30) }}"
+    data-window-days="{{ credits_window_days|default(7) }}"
 >
     <div class="credits-usage-card-head">
         <div>
             <h2 id="openai-usage-heading">OpenAI Usage</h2>
             <p class="credits-card-sub">Selected window spend and token totals</p>
             <div class="credits-window-chips" role="group" aria-label="OpenAI usage window">
-                {% set active_days = (credits_window_days|default(30))|int %}
+                {% set active_days = (credits_window_days|default(7))|int %}
                 {% for opt in credits_window_options|default([1, 7, 30, 90]) %}
                 {% set opt_i = opt|int %}
                 <a

@@ -706,6 +706,21 @@ def _parse_publish_tags(raw: Any) -> List[str]:
     return [part.strip() for part in str(raw or "").split(",") if part.strip()]
 
 
+def _wants_json(request: Request) -> bool:
+    accept = str(request.headers.get("accept") or "").lower()
+    return "application/json" in accept
+
+
+def _publish_approval_payload(ep: Episode, message: str) -> Dict[str, Any]:
+    approvals = _ensure_publish_approvals(ep)
+    return {
+        "ok": True,
+        "message": message,
+        "approvals": {key: bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS},
+        "social_all_approved": _all_publish_channels_approved(ep),
+    }
+
+
 def _apply_social_form(ep: Episode, form: Any) -> None:
     """Save Gate 4 social copy from the editable platform cards."""
     if form is None:
@@ -2263,14 +2278,14 @@ def _studio_push_url(
     return url
 
 
-def _parse_credits_window(request: Request, days: int = 30) -> int:
+def _parse_credits_window(request: Request, days: int = 7) -> int:
     from app.infra.openai_usage import normalize_usage_window
 
     raw_days = request.query_params.get("days", days)
     try:
         raw_days_int = int(float(str(raw_days).strip()))
     except (TypeError, ValueError):
-        raw_days_int = 30
+        raw_days_int = 7
     return int(normalize_usage_window(raw_days_int))
 
 
@@ -2293,7 +2308,7 @@ def _credits_openai_payload(*, user_id: Optional[int], window_days: int) -> Dict
 
 
 @router.get("/credits", response_class=HTMLResponse)
-def ui_credits_page(request: Request, days: int = 30, page: int = 1, q: str = ""):
+def ui_credits_page(request: Request, days: int = 7, page: int = 1, q: str = ""):
     """Episode-by-episode credits usage and Video Generations details."""
     from urllib.parse import quote
 
@@ -2380,7 +2395,7 @@ def ui_shell_credits_panel(request: Request, page: str = ""):
 
 
 @router.get("/ui/credits/openai-panel", response_class=HTMLResponse)
-def ui_credits_openai_panel(request: Request, days: int = 30):
+def ui_credits_openai_panel(request: Request, days: int = 7):
     """HTMX partial: OpenAI Usage card with live Admin spend for the selected window."""
     user = get_current_user(request)
     if not user:
@@ -6065,14 +6080,17 @@ async def ui_save_publish_social(request: Request):
     return JSONResponse({"ok": True})
 
 
-@router.post("/ui/publish/approve/{channel}", response_class=HTMLResponse)
+@router.post("/ui/publish/approve/{channel}")
 async def ui_approve_publish_channel(request: Request, channel: str):
     """Mark one social platform or Shopify listing as approved for Gate 4."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     key = str(channel or "").strip().lower()
+    wants_json = _wants_json(request)
     if key not in PUBLISH_APPROVAL_KEYS:
+        if wants_json:
+            return JSONResponse({"ok": False, "error": "Unknown publish channel."}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6081,27 +6099,33 @@ async def ui_approve_publish_channel(request: Request, channel: str):
             error="Unknown publish channel.",
         )
     if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=4,
             publish_tab="shopify" if key == "shopify" else "social",
-            error="Publish package is not ready yet. Approve the master video first.",
+            error=message,
         )
     form = await request.form()
     _apply_social_form(ep, form)
     approvals = _ensure_publish_approvals(ep)
     approvals[key] = True
     ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
     orchestrator.log(ep.id, f"Gate 4 channel approved: {PUBLISH_CHANNEL_LABELS.get(key, key)}")
-    state_manager.save()
+    label = PUBLISH_CHANNEL_LABELS.get(key, key)
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, f"{label} approved"))
     tab = "shopify" if key == "shopify" else "social"
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=4,
         publish_tab=tab,
-        toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} approved",
+        toast=f"{label} approved",
         toast_kind="ok",
     )
 
@@ -6202,20 +6226,26 @@ def ui_publish_single_channel(request: Request, channel: str):
     )
 
 
-@router.post("/ui/publish/approve-social-all", response_class=HTMLResponse)
+@router.post("/ui/publish/approve-social-all")
 async def ui_approve_all_social_channels(request: Request):
     """Approve YouTube Shorts, TikTok, and Instagram Reels together."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
+    wants_json = _wants_json(request)
     if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=4,
-            error="Publish package is not ready yet. Approve the master video first.",
+            error=message,
         )
     if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        if wants_json:
+            return JSONResponse(_publish_approval_payload(ep, "Publish already authorized"))
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6229,14 +6259,61 @@ async def ui_approve_all_social_channels(request: Request):
     for key in SOCIAL_PUBLISH_KEYS:
         approvals[key] = True
     ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
     orchestrator.log(ep.id, "Gate 4 social channels approved (YouTube, TikTok, Instagram)")
-    state_manager.save()
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, "YouTube, TikTok & Instagram approved"))
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=4,
         toast="YouTube, TikTok & Instagram approved",
         toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/reset-social")
+async def ui_reset_social_approvals(request: Request):
+    """Clear YouTube, TikTok, and Instagram approvals so Gate 4 cards can be approved again."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    wants_json = _wants_json(request)
+    if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=message,
+        )
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        message = "Publish is already authorized."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast=message,
+            toast_kind="info",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    for key in SOCIAL_PUBLISH_KEYS:
+        approvals[key] = False
+    ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
+    orchestrator.log(ep.id, "Gate 4 social approvals reset")
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, "Social approvals reset"))
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="Social approvals reset",
+        toast_kind="info",
     )
 
 

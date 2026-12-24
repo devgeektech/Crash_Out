@@ -1749,6 +1749,240 @@
         shopify: { step: "shopify", label: "Shopify listing" },
     };
 
+    const SOCIAL_APPROVE_FIELDS = {
+        youtube_shorts: "#publish-yt-title",
+        tiktok: "#publish-tt-caption",
+        instagram_reels: "#publish-ig-caption",
+    };
+
+    function socialApproveCard(channel) {
+        const selector = SOCIAL_APPROVE_FIELDS[channel];
+        const field = selector ? document.querySelector(selector) : null;
+        return field ? field.closest(".publish-platform-card") : null;
+    }
+
+    const SOCIAL_APPROVE_LABELS = {
+        youtube_shorts: "Approve YouTube",
+        tiktok: "Approve TikTok",
+        instagram_reels: "Approve Instagram",
+    };
+
+    function approvedActionButton() {
+        const button = document.createElement("button");
+        button.className = "btn btn-ghost";
+        button.type = "button";
+        button.disabled = true;
+        button.textContent = "Approved";
+        return button;
+    }
+
+    function approveActionButton(channel) {
+        const button = document.createElement("button");
+        button.className = "btn btn-primary";
+        button.type = "button";
+        button.setAttribute("data-publish-approve", channel);
+        button.textContent = SOCIAL_APPROVE_LABELS[channel] || "Approve";
+        return button;
+    }
+
+    function ensureApprovedBadge(card) {
+        const head = card && card.querySelector(".publish-platform-head");
+        if (!head || head.querySelector(".badge.badge-ok")) return;
+        const badge = document.createElement("span");
+        badge.className = "badge badge-ok";
+        badge.textContent = "Approved";
+        head.appendChild(badge);
+    }
+
+    function markSocialChannelApproved(channel) {
+        const card = socialApproveCard(channel);
+        if (!card) return;
+        card.classList.add("is-approved");
+        ensureApprovedBadge(card);
+        const approveBtn = card.querySelector(`[data-publish-approve="${channel}"]`);
+        if (approveBtn) approveBtn.replaceWith(approvedActionButton());
+    }
+
+    function markShopifyApproved() {
+        const card = document.querySelector(".publish-shopify-card");
+        if (card) {
+            const approveBtn = card.querySelector('[data-publish-approve="shopify"]');
+            if (approveBtn) approveBtn.replaceWith(approvedActionButton());
+        }
+        const section = card ? card.closest(".stage-card") : null;
+        const head = section ? section.querySelector(".section-head") : null;
+        if (head && !head.querySelector(".badge.badge-ok")) {
+            const badge = document.createElement("span");
+            badge.className = "badge badge-ok";
+            badge.textContent = "Approved";
+            head.appendChild(badge);
+        }
+        const authorize = document.getElementById("authorize-publish-btn");
+        if (authorize) authorize.setAttribute("data-shopify-approved", "1");
+    }
+
+    function socialChannelSettled(channel) {
+        const card = socialApproveCard(channel);
+        if (!card) return false;
+        if (card.classList.contains("is-approved") || card.classList.contains("is-published")) return true;
+        return !card.querySelector(`[data-publish-approve="${channel}"]`);
+    }
+
+    function socialChannelsApproved() {
+        return Object.keys(SOCIAL_APPROVE_FIELDS).every(socialChannelSettled);
+    }
+
+    function syncSocialApproveChrome() {
+        if (!socialChannelsApproved()) return;
+        const approveAll = document.querySelector("[data-publish-approve-all]");
+        if (approveAll) {
+            const done = document.createElement("span");
+            done.className = "btn btn-ghost disabled publish-all-approved-label";
+            done.textContent = "All approved";
+            approveAll.replaceWith(done);
+        }
+        const authorize = document.getElementById("authorize-publish-btn");
+        if (!authorize) return;
+        authorize.disabled = false;
+        authorize.removeAttribute("title");
+        authorize.onclick = function () {
+            return window.startPublishAuthorize && window.startPublishAuthorize(this);
+        };
+    }
+
+    function resetSocialChannelApproval(channel) {
+        const card = socialApproveCard(channel);
+        if (!card || card.classList.contains("is-published")) return;
+        card.classList.remove("is-approved");
+        const badge = card.querySelector(".publish-platform-head .badge.badge-ok");
+        if (badge && badge.textContent.trim() === "Approved") badge.remove();
+        const approvedBtn = Array.from(card.querySelectorAll(".publish-platform-actions button")).find(
+            (button) => button.disabled && button.textContent.trim() === "Approved"
+        );
+        if (approvedBtn) approvedBtn.replaceWith(approveActionButton(channel));
+    }
+
+    function restoreApproveAllButton() {
+        const host = document.getElementById("publish-social-head-actions");
+        if (!host || host.querySelector("[data-publish-approve-all]")) return;
+        const approvedLabel = host.querySelector(".publish-all-approved-label");
+        const button = document.createElement("button");
+        button.className = "btn btn-primary publish-approve-all-btn";
+        button.type = "button";
+        button.setAttribute("data-publish-approve-all", "");
+        button.textContent = "Approve all";
+        if (approvedLabel) approvedLabel.replaceWith(button);
+        else host.appendChild(button);
+    }
+
+    function disableAuthorizePublish() {
+        const authorize = document.getElementById("authorize-publish-btn");
+        if (!authorize) return;
+        authorize.disabled = true;
+        authorize.setAttribute("title", "Approve YouTube, TikTok, and Instagram first");
+        authorize.onclick = null;
+    }
+
+    function socialApproveFormData() {
+        const form = document.getElementById("publish-social-form");
+        return form ? new FormData(form) : new FormData();
+    }
+
+    async function postPublishApproval(url) {
+        const response = await fetch(url, {
+            method: "POST",
+            body: socialApproveFormData(),
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        });
+        let payload = {};
+        try {
+            payload = await response.json();
+        } catch (_) {
+            payload = {};
+        }
+        if (!response.ok || payload.ok === false) {
+            throw new Error(payload.error || "Could not save the approval.");
+        }
+        return payload;
+    }
+
+    async function approvePublishChannel(channel, btn) {
+        if (!channel || (btn && btn.dataset.busy === "1")) return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        if (channel === "shopify") markShopifyApproved();
+        else {
+            markSocialChannelApproved(channel);
+            syncSocialApproveChrome();
+        }
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval(`/ui/publish/approve/${encodeURIComponent(channel)}`);
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not save the approval.", "error", 4000);
+            }
+            window.location.reload();
+        }
+    }
+
+    async function approveAllSocialChannels(btn) {
+        if (btn && btn.dataset.busy === "1") return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        Object.keys(SOCIAL_APPROVE_FIELDS).forEach(markSocialChannelApproved);
+        syncSocialApproveChrome();
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval("/ui/publish/approve-social-all");
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not save the approval.", "error", 4000);
+            }
+            window.location.reload();
+        }
+    }
+
+    async function resetSocialApprovals(btn) {
+        if (btn && btn.dataset.busy === "1") return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        Object.keys(SOCIAL_APPROVE_FIELDS).forEach(resetSocialChannelApproval);
+        restoreApproveAllButton();
+        disableAuthorizePublish();
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval("/ui/publish/reset-social");
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not reset approvals.", "error", 4000);
+            }
+            window.location.reload();
+        } finally {
+            if (btn) btn.dataset.busy = "0";
+        }
+    }
+
+    document.body.addEventListener("click", (event) => {
+        const resetBtn = event.target.closest && event.target.closest("[data-publish-reset-social]");
+        if (resetBtn) {
+            event.preventDefault();
+            resetSocialApprovals(resetBtn);
+            return;
+        }
+        const approveAll = event.target.closest && event.target.closest("[data-publish-approve-all]");
+        if (approveAll) {
+            event.preventDefault();
+            approveAllSocialChannels(approveAll);
+            return;
+        }
+        const approveBtn = event.target.closest && event.target.closest("[data-publish-approve]");
+        if (!approveBtn) return;
+        event.preventDefault();
+        approvePublishChannel(approveBtn.getAttribute("data-publish-approve"), approveBtn);
+    });
+
     /** Publish one approved card (YouTube/TikTok = live APIs). */
     window.startPublishChannel = async function (channel, btn, options) {
         const resumed = Boolean(options && options.resumed);
@@ -2024,7 +2258,7 @@ window.dashboardMetricsLoadFailed = function (section) {
         "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
         "/suggestions": "suggestions", "/newsletter": "newsletter", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
     };
-    const STUDIO_STAGES = { 1: "studio-script", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
+        const STUDIO_STAGES = { 1: "studio-pitch", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
     const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };
     let timer = null;
     let restore = null;

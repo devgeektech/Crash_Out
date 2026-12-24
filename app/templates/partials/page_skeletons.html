@@ -6,14 +6,15 @@
 {% from "partials/skeleton_macros.html" import bar, circle, button, table, research_cards %}
 
 {% macro stepper(active) %}
-<nav class="stepper-bar">
+<nav class="stepper-bar" aria-label="Pipeline stages">
     <div class="stepper">
         {% for title in ['Approved Pitches', 'Scriptwriter', 'Animation & Rendering', 'Publishing & Merchandising', 'Community & Promotion'] %}
-        <span class="step-item{% if loop.index0 == active %} active{% endif %}">
+        {% set sub = 'Current stage' if loop.index0 == active else ('Soon' if loop.last else ('Approved' if loop.index0 < active else 'Pending approval')) %}
+        {% if not loop.first %}<span class="step-connector{% if loop.index0 <= active %} is-hot{% endif %}" aria-hidden="true"></span>{% endif %}
+        <button class="step-item{% if loop.index0 == active %} active{% elif loop.index0 < active %} completed{% else %} is-disabled is-locked{% endif %}" type="button" disabled>
             <span class="step-num">A{{ loop.index0 }}</span>
-            <span class="step-info"><span class="step-title">{{ title }}</span>{{ bar('3.5rem', '0.55rem') }}</span>
-        </span>
-        {% if not loop.last %}<span class="step-connector"></span>{% endif %}
+            <span class="step-info"><span class="step-title">{{ title }}</span><span class="step-sub{% if loop.index0 == active %} step-sub-current{% elif loop.index0 < active %} step-sub-ok{% endif %}">{{ sub }}</span></span>
+        </button>
         {% endfor %}
     </div>
 </nav>
@@ -31,7 +32,7 @@
 
 <template id="skeleton-dashboard">
     <section class="page-shell dashboard-page">
-        <div class="brand-hero">
+        <div class="brand-hero" aria-label="Crash Out Studio">
             <img class="brand-hero-img" src="/static/assets/brand/crash_out_family.png" alt="">
             <div class="brand-hero-shade"></div>
             <div class="brand-hero-copy">
@@ -40,29 +41,107 @@
                 <span class="btn btn-primary">AI Production Studio</span>
             </div>
         </div>
-        <div class="panel">
-            <div class="sk-head"><span class="sk-col"><h2>Agent Workflow &amp; Task Monitoring</h2>{{ bar('26rem') }}</span><span class="sk-row">{{ button('8rem') }}{{ button('6rem') }}</span></div>
-            <div class="sk-grid" style="--sk-min: 220px;">
+        <div class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.65rem;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 0.55rem;">
+                        <span style="display: inline-flex; height: 10px; width: 10px; border-radius: 50%; background: #10b981;"></span>
+                        <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Agent Workflow &amp; Task Monitoring</h2>
+                    </div>
+                    <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0;">Live tracking of autonomous agent pipelines and items awaiting human intervention.</p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.6rem;">
+                    <span class="dashboard-skeleton" style="width: 7.4rem; height: 1.7rem; border-radius: 999px;"></span>
+                    <span class="dashboard-skeleton" style="width: 5.6rem; height: 1.7rem; border-radius: 999px;"></span>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.55rem;">
                 {% for i in range(4) %}
-                <article class="sk-box">
-                    <div class="sk-head">{{ bar('7rem') }}{{ circle('32px') }}</div>
-                    {{ bar('3rem', '1.9rem') }}{{ bar('45%') }}{{ bar('65%', '1.4rem') }}{{ bar('85%', '0.65rem') }}
+                <article style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.65rem; min-height: 194px; box-sizing: border-box;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                            {{ bar('6.4rem', '1.35rem') }}
+                            <span class="dashboard-skeleton" style="width: 32px; height: 32px; border-radius: 8px;"></span>
+                        </div>
+                        <div style="margin: 0.3rem 0 0.1rem;">{{ bar('2.4rem', '1.7rem') }}</div>
+                        {{ bar('6.5rem') }}
+                    </div>
+                    <div>
+                        <div style="margin-bottom: 0.45rem;">{{ bar('8.2rem', '1.45rem') }}</div>
+                        <div style="border-top: 1px dashed var(--border); padding-top: 0.45rem;">{{ bar('70%', '0.8rem') }}</div>
+                    </div>
                 </article>
                 {% endfor %}
             </div>
         </div>
-        <section class="panel">
-            <div class="sk-head"><span class="sk-col"><h2>Channel Performance &amp; Social Growth</h2>{{ bar('30rem') }}</span>{{ button('7rem') }}</div>
-            <div class="sk-grid" style="--sk-min: 285px;">
-                {% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}
-                <article class="sk-box">
-                    <div class="sk-head"><span class="sk-row">{{ circle('2.2rem') }}<span class="sk-col"><strong>{{ name }}</strong>{{ bar('9rem', '0.6rem') }}</span></span>{{ button('5rem') }}</div>
-                    <div class="sk-row">{% for i in range(3) %}<span class="sk-col sk-grow">{{ bar('70%', '0.6rem') }}{{ bar('40%', '1.4rem') }}</span>{% endfor %}</div>
-                    {{ bar('100%') }}{{ bar('85%') }}{{ bar('70%') }}
-                </article>
-                {% endfor %}
-            </div>
-        </section>
+        <div style="display: flex; flex-direction: column; gap: 0.65rem;">
+            <section class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.55rem;">
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.55rem;">
+                            <span class="dashboard-skeleton" style="width: 30px; height: 30px; border-radius: 8px;"></span>
+                            <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Channel Performance &amp; Social Growth</h2>
+                        </div>
+                        <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body); font-weight: 400;">Live audience tracking, total views, subscribers/followers, and growth deltas across distributed micro-drama channels.</p>
+                    </div>
+                    <span class="dashboard-skeleton" style="width: 8.4rem; height: 1.7rem; border-radius: 999px;"></span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 0.85rem;">
+                    {% for name, audience in [('YouTube Shorts', 'Subscribers'), ('TikTok', 'Followers'), ('Instagram Reels', 'Followers')] %}
+                    <article class="dashboard-metric-card is-loading" style="background: linear-gradient(170deg, #ffffff 0%, #fdf8fb 100%); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.95rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.65rem; min-height: 225px; box-sizing: border-box;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 0.65rem;">
+                                <span class="dashboard-skeleton" style="width: 34px; height: 34px; border-radius: 8px;"></span>
+                                <div>
+                                    <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); line-height: 1.2;">{{ name }}</h3>
+                                    <span class="muted" style="font-size: var(--fs-control); font-weight: 400;">Loading metrics…</span>
+                                </div>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem; margin-top: 0.85rem; padding: 0.65rem 0.75rem; border-radius: 8px; background: var(--surface-2, #fbf7fa); border: 1px solid var(--border);">
+                                {% for label in ['Total Views', 'Total Likes', audience] %}
+                                <div>
+                                    <span class="muted" style="font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; display: block; margin-bottom: 0.35rem;">{{ label }}</span>
+                                    <span class="dashboard-skeleton" style="width: 3.2rem; height: 1.45rem;"></span>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+                            <span class="dashboard-skeleton" style="width: 100%; height: 0.8rem;"></span>
+                            <span class="dashboard-skeleton" style="width: 85%; height: 0.8rem;"></span>
+                            <span class="dashboard-skeleton" style="width: 70%; height: 0.8rem;"></span>
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+            </section>
+            <section class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(40, 8, 28, 0.04);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.95rem; flex-wrap: wrap; gap: 0.55rem;">
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.55rem;">
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: #fff1f2; border: 1px solid #fecdd3; font-size: 0.95rem;">👕</span>
+                            <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Merchandising &amp; Store Integration</h2>
+                        </div>
+                        <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">Printify and Shopify Drop status. Episode publishing does not wait on merch.</p>
+                    </div>
+                    <span class="btn btn-sm btn-ghost">Open Merch Drops</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem;">
+                    {% for i in range(3) %}
+                    <div style="background: linear-gradient(170deg, #ffffff 0%, #fcf7fa 100%); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 0.95rem; display: flex; flex-direction: column; justify-content: space-between; min-height: 185px; box-sizing: border-box;">
+                        <div>
+                            <div style="display: flex; justify-content: space-between; align-items: center;">
+                                <span class="sk-row"><span class="dashboard-skeleton" style="width: 32px; height: 32px; border-radius: 8px;"></span><span class="sk-col">{{ bar('7rem') }}{{ bar('6rem', '0.7rem') }}</span></span>
+                                {{ bar('4.6rem', '1.3rem') }}
+                            </div>
+                            <div style="margin: 0.9rem 0 0.4rem;">{{ bar('8rem', '1.6rem') }}</div>
+                        </div>
+                        <div style="padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">{{ bar('80%') }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+        </div>
     </section>
 </template>
 
@@ -81,7 +160,7 @@
                         </div>
                         <div class="agent0-hero-actions sk-row">{{ button('7rem') }}{{ button('7.5rem') }}</div>
                     </div>
-                    <div class="research-layout">{{ research_cards() }}</div>
+                    <div class="research-layout" style="min-height: 922px;">{{ research_cards() }}</div>
                 </section>
             </div>
         </main>
@@ -99,9 +178,65 @@
                             <div class="agent0-title-row"><h1 class="panel-title">Approved Pitches</h1></div>
                             <p class="panel-desc">Every episode with an approved pitch — view the pitch or open it to continue production.</p>
                         </div>
-                        <div class="agent0-hero-actions"><span class="dashboard-skeleton sk-search"></span></div>
+                        <div class="agent0-hero-actions"><div class="work-history-search"><span class="dashboard-skeleton" style="width: 220px; height: 40px; border-radius: var(--radius-sm);"></span></div></div>
                     </div>
-                    <div class="table-card">{{ table([('ID', '80px'), ('Title', 'auto'), ('Date', '130px'), ('Pitch', '140px'), ('Status', '220px'), ('Actions', '180px')], 8) }}</div>
+                    <div class="stage-queue stage-history work-history-body">
+                    <div class="table-card" style="min-height: 801px; box-sizing: border-box;">
+                        <table class="data-table studio-skel-table" style="width: 100%;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 80px;">ID</th>
+                                    <th>Title</th>
+                                    <th style="width: 130px;">Date</th>
+                                    <th style="width: 140px;">Pitch</th>
+                                    <th style="width: 220px;">Status</th>
+                                    <th style="width: 180px;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for i in range(10) %}
+                                <tr>
+                                    <td>{{ bar('2.2rem') }}</td>
+                                    <td><div class="sk-col">{{ bar('70%') }}{{ bar('40%', '0.65rem') }}</div></td>
+                                    <td>{{ bar('5.5rem') }}</td>
+                                    <td>{{ bar('3.4rem', '1.3rem') }}</td>
+                                    <td>{{ bar('7rem', '1.3rem') }}</td>
+                                    <td>{{ bar('8rem', '1.6rem') }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.95rem; border-top: 1px solid var(--border); background: var(--surface-2); min-height: 55px; box-sizing: border-box;">
+                            {{ bar('14rem', '0.9rem') }}
+                            <span class="sk-row">{{ button('5.2rem') }}{{ button('2rem') }}{{ button('2rem') }}{{ button('2rem') }}{{ button('3.6rem') }}</span>
+                        </div>
+                    </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</template>
+
+<template id="skeleton-studio-pitch">
+    <div class="workspace">
+        {{ stepper(0) }}
+        <main class="main-wrapper main-wrapper-single">
+            <div class="center-content">
+                <section class="panel stage-card stage-agent0">
+                    <div class="panel-header panel-header-compact agent0-header" style="align-items: center; padding-bottom: 0.65rem; margin-bottom: 0.35rem; min-height: 78px; box-sizing: border-box;">
+                        <div style="flex: 1; min-width: 0;">
+                            <h1 class="panel-title" style="margin: 0;">{{ bar('16rem', '1.35rem') }}</h1>
+                            <p class="panel-desc muted" style="margin: 0.15rem 0 0;">{{ bar('28rem') }}</p>
+                        </div>
+                        <span class="dashboard-skeleton" style="width: 8.6rem; height: 2.15rem; border-radius: 8px;"></span>
+                    </div>
+                    <div class="concept-grid concept-grid-3">
+                        <article class="concept-card" style="min-height: 1194px; box-sizing: border-box;">
+                            <div class="sk-row" style="margin-bottom: 0.75rem;">{{ bar('2.4rem', '1.3rem') }}{{ bar('3.6rem', '1.3rem') }}{{ bar('3.2rem', '1.3rem') }}{{ bar('5.2rem', '1.3rem') }}</div>
+                            {% for width in ['92%', '78%', '96%', '70%', '88%', '64%', '90%', '74%', '82%', '58%'] %}{{ bar(width, '1.1rem') }}{% endfor %}
+                        </article>
+                    </div>
                 </section>
             </div>
         </main>
@@ -114,12 +249,55 @@
         <main class="main-wrapper main-wrapper-single">
             <div class="center-content">
                 <section class="panel stage-card">
-                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Scriptwriter</h2>{{ bar('26rem') }}</span>{{ button('8rem') }}</div>
-                    <div class="sk-box">{{ bar('18rem', '1.1rem') }}<div class="sk-row">{% for i in range(6) %}{{ bar('9rem', '1.3rem') }}{% endfor %}</div></div>
-                    <div class="sk-grid sk-grid-5">{% for i in range(5) %}<span class="sk-box sk-center">{{ bar('3rem') }}{{ bar('6rem', '0.6rem') }}</span>{% endfor %}</div>
-                    <div class="sk-box">
-                        <div class="sk-head">{{ bar('20rem', '0.95rem') }}{{ button('7rem') }}</div>
-                        {% for width in ['96%', '88%', '92%', '60%', '94%', '82%', '90%', '45%'] %}{{ bar(width) }}{% endfor %}
+                    <div class="panel-header">
+                        <div>
+                            <h1 class="panel-title">Scriptwriter</h1>
+                            <p class="panel-desc">Scriptwriter · Review the ~11s clips (~55s total), then approve for video and poster generation.</p>
+                        </div>
+                        <div class="panel-actions"><span class="dashboard-skeleton" style="width: 10.4rem; height: 2.25rem; border-radius: 8px;"></span></div>
+                    </div>
+                    <div class="merch-box merch-box--script" style="min-height: 128px; box-sizing: border-box;">
+                        <div class="merch-box-main" style="flex: 1; min-width: 0;">
+                            {{ bar('18rem', '1.5rem') }}
+                            <div class="sk-row" style="margin-top: 0.55rem;">{% for i in range(6) %}{{ bar('7.4rem', '1.35rem') }}{% endfor %}</div>
+                        </div>
+                    </div>
+                    <div id="script-scene-block">
+                    <div class="scene-tabs" role="tablist" aria-label="Script clips">
+                        {% for i in range(5) %}
+                        <span class="scene-tab{% if loop.first %} active{% endif %}" style="justify-content: center; text-align: center; flex-direction: column; gap: 0.15rem; padding: 0.45rem 0.35rem;">
+                            <span class="scene-tab-num" style="font-size: var(--fs-control); font-weight: 700; height: auto; padding: 0.15rem 0.5rem;">Clip {{ i + 1 }}</span>
+                            <span style="font-size: var(--fs-meta); color: var(--muted); max-width: 100%; font-weight: 500;">11s · 00:00–00:11</span>
+                        </span>
+                        {% endfor %}
+                    </div>
+                    <div class="script-scene-panel" role="tabpanel">
+                    <div class="script-edit-form">
+                    <div class="vidu-prompt-card" style="min-height: 817px; box-sizing: border-box; margin-bottom: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                        <div style="padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+                            <strong>Vidu Q4 Video Prompt &amp; Character References</strong>
+                            <span class="sk-row">{{ bar('4.2rem', '1.3rem') }}{{ bar('4.6rem', '1.3rem') }}{{ button('6.4rem') }}</span>
+                        </div>
+                        <div style="padding: 0.65rem;">
+                            <span class="dashboard-skeleton" style="width: 100%; height: 701px; border-radius: var(--radius-sm);"></span>
+                            <div style="margin-top: 0.65rem; display: flex; justify-content: flex-end; gap: 0.5rem;">{{ button('7.4rem') }}{{ button('8.2rem') }}</div>
+                        </div>
+                    </div>
+                    <div class="script-scene-meta script-edit-meta" style="min-height: 25px;"><h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0;">Dialogue Review</h2></div>
+                    <div class="scene-direction-card" style="min-height: 180px; box-sizing: border-box; margin-bottom: 0.55rem; padding: 0.7rem 0.65rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                        {{ bar('12rem') }}{{ bar('96%') }}{{ bar('84%') }}{{ bar('70%') }}
+                    </div>
+                    <div class="screenplay-dialogue-block" style="margin-bottom: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; min-height: 538px;">
+                        <div style="font-size: var(--fs-body); font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; margin-bottom: 0.15rem;">Screenplay Dialogue &amp; Staging Details</div>
+                        {% for i in range(3) %}
+                        <div class="dialogue-line-card" style="display: flex; gap: 0.85rem; padding: 0.95rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); min-height: 159px; box-sizing: border-box;">
+                            <span class="dashboard-skeleton" style="width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto;"></span>
+                            <span class="sk-col sk-grow">{{ bar('8rem') }}{{ bar('92%') }}{{ bar('78%') }}{{ bar('64%', '2.2rem') }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    </div>
+                    </div>
                     </div>
                 </section>
             </div>
@@ -133,9 +311,52 @@
         <main class="main-wrapper main-wrapper-single">
             <div class="center-content">
                 <section class="panel stage-card">
-                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Animation &amp; Rendering</h2>{{ bar('30rem') }}</span>{{ button('8rem') }}</div>
-                    {{ bar('18rem', '1.1rem') }}
-                    <div class="sk-grid" style="--sk-min: 220px;">{% for i in range(5) %}<span class="sk-box"><span class="sk-head">{{ bar('3rem') }}{{ bar('4rem') }}</span><span class="dashboard-skeleton sk-video"></span></span>{% endfor %}</div>
+                    <div class="panel-header">
+                        <div>
+                            <h1 class="panel-title">Animation &amp; Rendering</h1>
+                            <p class="panel-desc">Animation &amp; Rendering · Episode clips and the full episode assemble here after Generate Video/Poster.</p>
+                        </div>
+                        <div class="panel-actions"><span class="dashboard-skeleton" style="width: 7.6rem; height: 2.25rem; border-radius: 8px;"></span></div>
+                    </div>
+                    <div class="section-block">
+                        <div class="section-head">
+                            <div>
+                                <h3 style="min-height: 26px;">{{ bar('14rem', '1.15rem') }}</h3>
+                                <p>Each clip is a standalone vertical render.</p>
+                            </div>
+                        </div>
+                        <div class="scene-videos-grid">
+                            {% for i in range(5) %}
+                            <article class="scene-video-card" style="min-height: 607px; box-sizing: border-box;">
+                                <div class="scene-video-head"><strong>Clip {{ i + 1 }}</strong>{{ bar('2.4rem', '1.2rem') }}</div>
+                                <div class="scene-video-frame" style="min-height: 490px;"><span class="dashboard-skeleton" style="width: 100%; height: 100%; min-height: 490px;"></span></div>
+                                <span class="dashboard-skeleton sk-button" style="width: 6.4rem; height: 33px;"></span>
+                            </article>
+                            {% endfor %}
+                            <div class="artwork-slot artwork-slot-3">
+                                <div class="artwork-panel">
+                                    <div class="section-head"><div><h3>Website artwork</h3></div></div>
+                                    <div class="artwork-grid">
+                                        <figure class="artwork-item artwork-hero"><span class="dashboard-skeleton artwork-blank"></span></figure>
+                                        <figure class="artwork-item artwork-poster"><span class="dashboard-skeleton artwork-blank"></span></figure>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="section-block">
+                        <div class="section-head">
+                            <div>
+                                <h3>Full episode</h3>
+                                <p>~11s clips concatenated into one ~55s broadcast file.</p>
+                            </div>
+                        </div>
+                        <div class="master-merged-wrapper">
+                            <div class="master-merged-player-box">
+                                <div class="scene-video-frame master-video-frame"><span class="dashboard-skeleton" style="width: 100%; height: 100%; min-height: 520px;"></span></div>
+                            </div>
+                        </div>
+                    </div>
                 </section>
             </div>
         </main>
@@ -148,15 +369,73 @@
         <main class="main-wrapper main-wrapper-single">
             <div class="center-content">
                 <div class="stage-publish">
-                <section class="panel stage-card">
-                    <div class="panel-header"><span class="sk-col"><h2 class="panel-title">Publishing &amp; Merchandising</h2>{{ bar('30rem') }}</span>{{ button('8rem') }}</div>
-                    <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('60%') }}</div>
-                    <div class="sk-grid" style="--sk-min: 200px;">{% for name in ['YouTube', 'TikTok', 'Instagram', 'Shopify'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('5rem', '1.3rem') }}</span>{% endfor %}</div>
-                </section>
-                <section class="panel stage-card">
-                    <h2>Social platforms</h2>
-                    <div class="sk-grid" style="--sk-min: 285px;">{% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}<span class="sk-box"><strong>{{ name }}</strong>{{ bar('30%') }}{{ bar('90%') }}{{ bar('30%') }}{{ bar('95%') }}{{ bar('80%') }}{{ bar('65%') }}</span>{% endfor %}</div>
-                </section>
+                    <section class="panel stage-card" style="min-height: 295px; box-sizing: border-box;">
+                        <div class="panel-header">
+                            <div>
+                                <h1 class="panel-title">Publishing &amp; Merchandising</h1>
+                                <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three. Merch Drops are optional.</p>
+                            </div>
+                            <div class="panel-actions"><span class="badge badge-ok">Publish complete</span></div>
+                        </div>
+                        <div class="publish-complete-banner" role="status">
+                            <div class="publish-complete-icon" aria-hidden="true">✓</div>
+                            <div>
+                                <h3>Publish complete</h3>
+                                <p>YouTube Shorts, TikTok, and Instagram Reels were signed off. Community seeding drafts are ready when Agent 4 unlocks.</p>
+                            </div>
+                        </div>
+                        <div class="publish-status-tabs">
+                            {% for name in ['YouTube', 'TikTok', 'Instagram', 'Shopify'] %}
+                            <div class="publish-status-tab"><div class="publish-status-tab-head"><span class="publish-status-tab-name">{{ name }}</span></div>{{ bar('5.4rem', '1.2rem') }}</div>
+                            {% endfor %}
+                        </div>
+                    </section>
+                    <section class="panel stage-card" style="min-height: 532px; box-sizing: border-box;">
+                        <div class="section-head">
+                            <div>
+                                <h3>Social platforms</h3>
+                                <p>Edit each card, then approve it. Approve all marks YouTube, TikTok, and Instagram Approved.</p>
+                            </div>
+                        </div>
+                        <div class="publish-platform-grid">
+                            {% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels'] %}
+                            <article class="publish-platform-card" style="min-height: 440px; box-sizing: border-box;">
+                                <div class="publish-platform-head"><h4>{{ name }}</h4>{{ bar('4.6rem', '1.2rem') }}</div>
+                                <div class="publish-platform-body sk-col">{{ bar('4rem', '0.7rem') }}<span class="dashboard-skeleton sk-field"></span>{{ bar('5rem', '0.7rem') }}<span class="dashboard-skeleton sk-field sk-field-tall"></span>{{ bar('3.4rem', '0.7rem') }}<span class="dashboard-skeleton sk-field"></span></div>
+                                <div class="publish-platform-actions">{{ button('6.4rem') }}</div>
+                            </article>
+                            {% endfor %}
+                        </div>
+                    </section>
+                    <section class="panel stage-card" style="min-height: 458px; box-sizing: border-box;">
+                        <div class="section-head">
+                            <div>
+                                <h3>Merch Drop</h3>
+                                <p>Optional. Review the Drop, then approve Shopify if this episode has merch ready. Episode publishing can continue without Shopify.</p>
+                            </div>
+                        </div>
+                        <article class="publish-platform-card publish-shopify-card" style="min-height: 367px; box-sizing: border-box;">
+                            <div class="publish-platform-head">{{ bar('16rem', '1.2rem') }}{{ bar('4rem', '1.2rem') }}</div>
+                            <div class="publish-platform-body"><span class="dashboard-skeleton" style="width: 100%; height: 180px; border-radius: 8px;"></span></div>
+                            <div class="publish-platform-actions">{{ button('8.4rem') }}</div>
+                        </article>
+                    </section>
+                    <section class="panel stage-card website-panel" style="min-height: 567px; box-sizing: border-box;">
+                        <div class="section-head website-panel-head">
+                            <div>
+                                <h3>Website details</h3>
+                                <p class="website-panel-copy">What visitors see on the website. Changing the title renames the episode everywhere, except merch text and posts already published.</p>
+                            </div>
+                        </div>
+                        <div class="form-grid">
+                            <label>Title<span class="dashboard-skeleton sk-field"></span></label>
+                            <label>Category<span class="dashboard-skeleton sk-field"></span></label>
+                            <label class="full">Web address<span class="dashboard-skeleton sk-field"></span></label>
+                            <label class="full">Short synopsis<span class="dashboard-skeleton sk-field"></span></label>
+                            <label class="full">Description<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                            <div class="full">{{ button('10rem') }}</div>
+                        </div>
+                    </section>
                 </div>
             </div>
         </main>
@@ -166,61 +445,438 @@
 <template id="skeleton-agent-m">
     <section class="page-shell agent-m-page">
         <div class="panel agent-m-hero">
+            <div class="agent-m-hero-glow" aria-hidden="true"></div>
             <div class="agent-m-hero-top">
-                <div class="agent-m-hero-copy sk-col"><h1 style="color: #fff;">Agent M — Master Supervisor &amp; Orchestration Board</h1>{{ bar('90%') }}{{ bar('60%') }}</div>
-                <div class="agent-m-hero-actions sk-row">{{ button('8rem') }}{{ button('6rem') }}</div>
+                <div class="agent-m-hero-copy">
+                    <div class="agent-m-hero-title-row">
+                        <span class="dashboard-skeleton" style="width: 28px; height: 28px; border-radius: 6px; flex: 0 0 auto;"></span>
+                        <h1 class="agent-m-hero-title">Agent M — Master Supervisor &amp; Orchestration Board</h1>
+                    </div>
+                </div>
+                <div class="agent-m-hero-actions">
+                    <span class="dashboard-skeleton" style="width: 144px; height: 35px; border-radius: 999px;"></span>
+                    <span class="dashboard-skeleton" style="width: 102px; height: 37px; border-radius: 8px;"></span>
+                </div>
             </div>
-            <div class="agent-m-kpi-grid">{% for i in range(4) %}<div class="sk-col">{{ bar('60%', '0.6rem') }}{{ bar('45%', '1.3rem') }}{{ bar('70%', '0.6rem') }}</div>{% endfor %}</div>
+            <p class="agent-m-hero-desc">Central supervisor panel overseeing autonomous agents (0–5), Temporal workflows, pending HITL approval gates, and the system incident recovery board.</p>
+            <div class="agent-m-kpi-grid">
+                {% for i in range(4) %}
+                <div>
+                    <div class="agent-m-kpi-label" style="min-height: 20px;">{{ bar('7.2rem', '0.85rem') }}</div>
+                    <div class="agent-m-kpi-value" style="min-height: 29px;">{{ bar('8.4rem', '1.2rem') }}</div>
+                    <div class="agent-m-kpi-sub" style="min-height: 19px;">{{ bar('9rem', '0.75rem') }}</div>
+                </div>
+                {% endfor %}
+            </div>
         </div>
-        <div class="agent-m-jump-bar">{% for label in ['HITL Assignments', 'Log Board', 'Temporal', 'Agent Roster', 'Task & Schedule'] %}<span class="agent-m-jump">{{ label }}</span>{% endfor %}</div>
-        <div class="panel">
-            <div class="sk-head"><span class="sk-col"><h2>HITL Assignments — What is Waiting for My Approval</h2>{{ bar('34rem') }}</span>{{ button('10rem') }}</div>
-            {% for i in range(3) %}
-            <article class="sk-box">
-                <div class="sk-head"><span class="sk-row">{{ bar('13rem', '1.4rem') }}{{ bar('10rem') }}</span>{{ bar('9rem', '1.3rem') }}</div>
-                {{ bar('22rem', '0.95rem') }}{{ bar('16rem') }}
-                <div class="sk-row sk-end-row">{{ button('12rem') }}{{ button('11rem') }}</div>
-            </article>
+        <div class="agent-m-jump-bar">
+            {% for label, count in [('HITL Assignments', true), ('Log Board', true), ('Temporal', false), ('Agent Roster', false), ('Task & Schedule', false)] %}
+            <span class="agent-m-jump">
+                <span class="dashboard-skeleton" style="width: 14px; height: 14px; border-radius: 3px;"></span>
+                <span>{{ label }}</span>
+                {% if count %}<span class="agent-m-jump-count">{{ bar('0.7rem', '0.7rem') }}</span>{% endif %}
+            </span>
             {% endfor %}
+        </div>
+        <div id="agent-m-telemetry-container">
+            <div style="display: flex; flex-direction: column; gap: 0.65rem;">
+                <div class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.8rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.95rem; flex-wrap: wrap; gap: 0.55rem;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                                <span class="dashboard-skeleton" style="width: 24px; height: 24px; border-radius: 6px;"></span>
+                                <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">HITL Assignments — What is Waiting for My Approval</h2>
+                            </div>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0; font-weight: 400;">Human-in-the-Loop approval gates requiring sign-off. Downstream agents pause until you review and authorize.</p>
+                        </div>
+                        <span class="dashboard-skeleton" style="width: 8.6rem; height: 1.7rem; border-radius: 999px;"></span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+                        {% for i in range(3) %}
+                        <article style="background: var(--surface-2, #fbf7fa); border: 1.5px solid var(--border); border-radius: 10px; padding: 0.75rem 0.85rem; display: flex; flex-direction: column; gap: 0.55rem; min-height: 159px; box-sizing: border-box;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.55rem; min-height: 30px;">
+                                <span class="sk-row">{{ bar('13.5rem', '1.45rem') }}{{ bar('9rem') }}</span>
+                                <span class="sk-row">{{ bar('7.5rem') }}{{ bar('8.2rem', '1.35rem') }}</span>
+                            </div>
+                            <div>
+                                <div style="display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.3rem;">{{ bar('3.2rem') }}{{ bar('14rem', '1.05rem') }}</div>
+                                <p style="margin: 0 0 0.55rem;">{{ bar('72%') }}</p>
+                                <div style="display: flex; justify-content: flex-end; gap: 0.65rem;">
+                                    <span class="dashboard-skeleton" style="width: 12.4rem; height: 2.05rem; border-radius: 8px;"></span>
+                                    <span class="dashboard-skeleton" style="width: 12.8rem; height: 2.05rem; border-radius: 8px;"></span>
+                                </div>
+                            </div>
+                        </article>
+                        {% endfor %}
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.95rem; border-top: 1px solid var(--border); padding-top: 0.7rem; min-height: 44px; box-sizing: border-box;">
+                        {{ bar('16rem', '0.95rem') }}
+                        <span class="sk-row">{{ button('4.2rem') }}{{ button('2rem') }}{{ button('2rem') }}{{ button('2rem') }}{{ button('4.4rem') }}</span>
+                    </div>
+                </div>
+                <div class="panel agent-m-section">
+                    <div class="agent-m-section-head">
+                        <div class="agent-m-section-copy">
+                            <div class="agent-m-section-title-row">
+                                <span class="dashboard-skeleton" style="width: 24px; height: 24px; border-radius: 6px;"></span>
+                                <h2 class="agent-m-section-title">System Error &amp; Incident Log Board</h2>
+                            </div>
+                            <p class="muted agent-m-section-desc">Live telemetry across external APIs (Vidu, OpenAI), FFmpeg stitchers, and worker tasks with manual retry recovery.</p>
+                        </div>
+                        <div class="agent-m-section-actions">
+                            <span class="dashboard-skeleton" style="width: 8.4rem; height: 2.05rem; border-radius: 8px;"></span>
+                            <span class="dashboard-skeleton" style="width: 5.4rem; height: 1.7rem; border-radius: 999px;"></span>
+                        </div>
+                    </div>
+                    <div class="agent-m-empty-ok">
+                        <span class="dashboard-skeleton" style="width: 2.2rem; height: 2.2rem; border-radius: 999px;"></span>
+                        <div>
+                            <h3>Zero System Errors &amp; API Incidents</h3>
+                            <p>All Vidu generation jobs, FFmpeg stitches, and external API requests have executed successfully.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.8rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.95rem; flex-wrap: wrap; gap: 0.55rem;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                                <span class="dashboard-skeleton" style="width: 24px; height: 24px; border-radius: 6px;"></span>
+                                <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Temporal Workflow Engine &amp; Production Queue Telemetry</h2>
+                            </div>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0; font-weight: 400;">Durable state machine orchestration powering daily scheduled Agent 0 runs and episodic pipelines.</p>
+                        </div>
+                        <span class="dashboard-skeleton" style="width: 8.5rem; height: 1.7rem; border-radius: 999px;"></span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.55rem;">
+                        {% for rows in [3, 5] %}
+                        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 0.95rem; min-height: 208px; box-sizing: border-box;">
+                            {{ bar('9rem', '0.75rem') }}
+                            <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.55rem;">
+                                {% for i in range(rows) %}
+                                <div style="display: flex; justify-content: space-between; gap: 0.75rem;">{{ bar('6.5rem') }}{{ bar('8rem') }}</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <div style="margin-top: 0.95rem;">
+                        <div style="font-size: var(--fs-control); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 0.65rem; min-height: 20px;">Active Workflow Executions</div>
+                        <div style="border: 1px solid var(--border); border-radius: 8px; overflow: hidden;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: var(--fs-body);">
+                                <thead>
+                                    <tr style="background: var(--surface-2); border-bottom: 1px solid var(--border); height: 42px;">
+                                        <th style="padding: 0.65rem 0.7rem; text-align: left; font-weight: 600;">Workflow ID</th>
+                                        <th style="padding: 0.65rem 0.7rem; text-align: left; font-weight: 600;">Type</th>
+                                        <th style="padding: 0.65rem 0.7rem; text-align: left; font-weight: 600;">Run ID</th>
+                                        <th style="padding: 0.65rem 0.7rem; text-align: left; font-weight: 600;">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr style="height: 47px;">
+                                        <td style="padding: 0.65rem 0.7rem; vertical-align: middle;">{{ bar('10rem') }}</td>
+                                        <td style="padding: 0.65rem 0.7rem; vertical-align: middle;">{{ bar('7rem') }}</td>
+                                        <td style="padding: 0.65rem 0.7rem; vertical-align: middle;">{{ bar('8rem') }}</td>
+                                        <td style="padding: 0.65rem 0.7rem; vertical-align: middle;">{{ bar('5.5rem', '1.35rem') }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.8rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.95rem; flex-wrap: wrap; gap: 0.55rem;">
+                        <div>
+                            <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Per-Agent Supervision Roster (Agent M + Agents 0–5)</h2>
+                            <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0; font-weight: 400;">Individual agent health, operational roles, and execution schedules across the studio lifecycle.</p>
+                        </div>
+                        <span class="dashboard-skeleton" style="width: 13.2rem; height: 2.15rem; border-radius: 8px;"></span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0.75rem;">
+                        {% for i in range(6) %}
+                        <div style="background: var(--surface-2); border: 1.5px solid var(--border); border-radius: 10px; padding: 0.85rem 0.95rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.55rem; min-height: {{ '286px' if i >= 3 else '265px' }}; box-sizing: border-box;">
+                            <div>
+                                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.35rem;">{{ bar('7rem') }}{{ bar('5.4rem', '1.25rem') }}</div>
+                                <div style="margin: 0 0 0.35rem;">{{ bar('70%', '1.05rem') }}</div>
+                                {{ bar('96%') }}{{ bar('78%') }}
+                                <div style="margin-top: 0.45rem;">{{ bar('62%', '1.35rem') }}</div>
+                            </div>
+                            <div style="border-top: 1px dashed var(--border); padding-top: 0.55rem; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;">{{ bar('8rem') }}{{ bar('6.2rem', '1.45rem') }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 </template>
 
 <template id="skeleton-tasks">
     <section class="page-shell tasks-schedule-page">
-        <div class="panel" style="background: linear-gradient(135deg, #161224 0%, #251633 50%, #150f21 100%); border: 1.5px solid #3c264f; padding: 0.75rem 0.85rem; color: #fff;">
-            <div class="sk-col"><h1 style="color: #fff;">Per-Agent Task Transparency &amp; Production Schedule</h1>{{ bar('75%') }}{{ bar('55%') }}<div class="sk-row">{{ button('8rem') }}{{ button('10rem') }}{{ button('6rem') }}</div></div>
-            <div class="sk-grid" style="--sk-min: 200px;">{% for i in range(4) %}<span class="sk-col">{{ bar('55%', '0.6rem') }}{{ bar('35%', '1.3rem') }}{{ bar('65%', '0.6rem') }}</span>{% endfor %}</div>
-        </div>
-        <div class="panel sk-col">
-            <h2>Per-Agent Task Transparency &amp; Schedule</h2>{{ bar('36rem') }}
-            <div class="sk-row">{{ bar('6rem', '2.4rem') }}{{ bar('6rem', '2.4rem') }}</div>
-            <div class="sk-row">{% for i in range(7) %}{{ button('7.5rem') }}{% endfor %}</div>
-            <h3>Completed (Last 24 Hours)</h3>
-            <div class="table-card">{{ table([('Agent', '150px'), ('What the Agent Executed', 'auto'), ('Target Episode / Scope', 'auto'), ('Execution Time', '200px'), ('Final Status', '130px')], 6) }}</div>
-            <div class="sk-grid" style="--sk-min: 380px;">
-                {% for title in ['Active & Upcoming (Today)', 'Scheduled (Tomorrow)'] %}
-                <div class="sk-box"><h3>{{ title }}</h3>{% for i in range(3) %}<span class="sk-box">{{ bar('6rem') }}{{ bar('75%') }}{{ bar('55%', '0.65rem') }}</span>{% endfor %}</div>
+        <div class="panel" style="background: linear-gradient(135deg, #161224 0%, #251633 50%, #150f21 100%); border: 1.5px solid #3c264f; border-radius: var(--radius, 12px); padding: 0.75rem 0.85rem; color: #ffffff; box-shadow: 0 10px 30px rgba(18, 10, 28, 0.25); position: relative; overflow: hidden;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.95rem; position: relative; z-index: 1;">
+                <div style="min-width: 0; flex: 1 1 280px;">
+                    <div style="display: flex; align-items: center; gap: 0.65rem; margin-bottom: 0.45rem;">
+                        <span class="dashboard-skeleton" style="width: 30px; height: 30px; border-radius: 8px; flex: 0 0 auto;"></span>
+                        <h1 style="margin: 0; font-size: var(--fs-title); font-weight: 700; color: #ffffff !important; letter-spacing: -0.02em;">
+                            Per-Agent Task Transparency &amp; Production Schedule
+                        </h1>
+                    </div>
+                    <p style="margin: 0; font-size: var(--fs-body); color: #d6cadb; line-height: 1.5; font-weight: 400;">
+                        A0 to A4 studio flow, plus Agent M. Last 24 hours, today, and tomorrow.
+                    </p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+                    <span class="dashboard-skeleton" style="width: 140px; height: 37px; border-radius: 8px;"></span>
+                    <span class="dashboard-skeleton" style="width: 186px; height: 37px; border-radius: 8px;"></span>
+                    <span class="dashboard-skeleton" style="width: 115px; height: 37px; border-radius: 8px;"></span>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; margin-top: 1rem; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 0.95rem;">
+                {% for i in range(4) %}
+                <div>
+                    <div style="font-size: var(--fs-meta); font-weight: 600; line-height: 1.3;">{{ bar('7.4rem', '0.8rem') }}</div>
+                    <div style="font-size: var(--fs-section); font-weight: 700; margin-top: 0.15rem; line-height: 1.3;">{{ bar('5.6rem', '1.2rem') }}</div>
+                    <div style="font-size: var(--fs-control); margin-top: 0.1rem; line-height: 1.3;">{{ bar('8.4rem', '0.85rem') }}</div>
+                </div>
                 {% endfor %}
             </div>
+        </div>
+        <div class="tasks-section-stack">
+            <div class="tasks-agent-filters" style="display: flex; align-items: center; gap: 0.5rem; overflow-x: auto; padding: 0.25rem 0;">
+                {% for width in ['10.75rem', '9.15rem', '9.4rem', '9.2rem', '9.45rem', '9.2rem', '9.2rem'] %}
+                <span class="tasks-skel-pill" style="width: {{ width }};">
+                    <span class="dashboard-skeleton" style="width: 62%; height: 0.8rem;"></span>
+                </span>
+                {% endfor %}
+            </div>
+            <section class="panel tasks-completed-card">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
+                        <div style="display: flex; align-items: center; gap: 0.45rem; min-width: 0; flex-wrap: wrap;">
+                            <span class="dashboard-skeleton" style="width: 24px; height: 24px; border-radius: 6px;"></span>
+                            <h3 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em;">Completed (Last 24 Hours)</h3>
+                            <span style="display: inline-flex; align-items: center; min-height: 26px; font-size: var(--fs-meta); font-weight: 600; background: var(--surface-2); padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); box-sizing: border-box;">{{ bar('5.2rem', '0.8rem') }}</span>
+                        </div>
+                    </div>
+                    <div style="border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface);">
+                        <table class="tasks-skel-table" style="width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body); text-align: left;">
+                            <colgroup>
+                                <col style="width: 140px;">
+                                <col>
+                                <col style="width: 201px;">
+                                <col style="width: 263px;">
+                                <col style="width: 120px;">
+                            </colgroup>
+                            <thead>
+                                <tr style="background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--muted);">
+                                    <th style="padding: 0.55rem 0.75rem; width: 140px; font-weight: 600;">Agent</th>
+                                    <th style="padding: 0.55rem 0.75rem; font-weight: 600;">What the Agent Executed</th>
+                                    <th style="padding: 0.55rem 0.75rem; font-weight: 600;">Target Episode / Scope</th>
+                                    <th style="padding: 0.55rem 0.75rem; width: 180px; font-weight: 600; white-space: nowrap;">Execution Time</th>
+                                    <th style="padding: 0.55rem 0.75rem; width: 120px; text-align: center; font-weight: 600;">Final Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for i in range(6) %}
+                                <tr style="border-bottom: 1px solid var(--border);">
+                                    <td style="padding: 0.65rem 0.75rem;">
+                                        <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
+                                            <span class="dashboard-skeleton" style="width: 1.25rem; height: 1.25rem; border-radius: 999px;"></span>
+                                            {{ bar('4.4rem') }}
+                                        </span>
+                                        <div style="margin-top: 0.2rem; font-size: var(--fs-meta); line-height: 1.3;">{{ bar('4.8rem', '0.7rem') }}</div>
+                                    </td>
+                                    <td style="padding: 0.65rem 0.75rem;">
+                                        <div style="margin-bottom: 0.2rem; font-size: var(--fs-body); line-height: 1.35;">{% if loop.first %}{{ bar('78%') }}{% else %}{{ bar('96%') }}{{ bar('62%') }}{% endif %}</div>
+                                        <div style="font-size: var(--fs-control); line-height: 1.35;">{{ bar('100%', '0.75rem') }}{% if loop.index in [2, 4, 6] %}{{ bar('74%', '0.75rem') }}{% endif %}</div>
+                                    </td>
+                                    <td style="padding: 0.65rem 0.75rem;">{{ bar('70%') }}</td>
+                                    <td style="padding: 0.65rem 0.75rem; white-space: nowrap; font-family: var(--font-mono, monospace);">{{ bar('13.6rem') }}</td>
+                                    <td style="padding: 0.65rem 0.75rem; text-align: center;">{{ bar('4.6rem', '1.35rem') }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.65rem; flex-wrap: wrap; gap: 0.65rem; min-height: 35px;">
+                        {{ bar('16rem', '0.95rem') }}
+                        <span style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+                            <span class="dashboard-skeleton" style="width: 3.6rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 4.4rem; height: 2.05rem; border-radius: 6px;"></span>
+                        </span>
+                    </div>
+                </div>
+            </section>
+            <section class="panel task-queue-card">
+                <div class="task-queue-head">
+                    <div class="task-queue-title-row">
+                        <span class="dashboard-skeleton" style="width: 24px; height: 24px; border-radius: 6px;"></span>
+                        <h3>Live queue and Upcoming Tasks</h3>
+                    </div>
+                    <div class="task-queue-counts">
+                        <span>{{ bar('4.1rem', '0.75rem') }}</span>
+                        <span>{{ bar('5.1rem', '0.75rem') }}</span>
+                    </div>
+                </div>
+                <div class="task-queue-group">
+                    <h4>Today</h4>
+                    <ul class="task-queue-grid">
+                        {% for i in range(6) %}
+                        <li class="task-queue-item">
+                            <div class="task-queue-item-top">
+                                <span class="task-queue-agent">{{ bar('5.6rem', '1.15rem') }}</span>
+                                {{ bar('5.2rem', '1.35rem') }}
+                            </div>
+                            <p class="task-queue-task">{{ bar('88%', '1.2rem') }}{{ bar('64%', '1.2rem') }}</p>
+                            <p class="task-queue-meta">{{ bar('62%', '1.05rem') }}</p>
+                            <p class="task-queue-time">{{ bar('7.5rem', '1.05rem') }}</p>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 0.2rem; flex-wrap: wrap; gap: 0.65rem; min-height: 35px;">
+                        {{ bar('16rem', '0.95rem') }}
+                        <span style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+                            <span class="dashboard-skeleton" style="width: 3.6rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 2.05rem; height: 2.05rem; border-radius: 6px;"></span>
+                            <span class="dashboard-skeleton" style="width: 4.4rem; height: 2.05rem; border-radius: 6px;"></span>
+                        </span>
+                    </div>
+                </div>
+                <div class="task-queue-group task-queue-upcoming">
+                    <h4>Upcoming Tasks</h4>
+                    <ul class="task-queue-grid">
+                        {% for i in range(6) %}
+                        <li class="task-queue-item">
+                            <div class="task-queue-item-top">
+                                <span class="task-queue-agent">{{ bar('5.6rem', '1.15rem') }}</span>
+                                {{ bar('5.2rem', '1.35rem') }}
+                            </div>
+                            <p class="task-queue-task">{{ bar('88%', '1.2rem') }}{{ bar('64%', '1.2rem') }}</p>
+                            <p class="task-queue-meta">{{ bar('62%', '1.05rem') }}</p>
+                            <p class="task-queue-time">{{ bar('8.5rem', '1.05rem') }}</p>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </section>
         </div>
     </section>
 </template>
 
 <template id="skeleton-episodes">
     <section class="page-shell">
-        {% call page_head('Episode Management') %}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
-        <div class="table-card">{{ table([('ID', '90px'), ('Title', 'auto'), ('Date', '130px'), ('Status', '140px'), ('Actions', '220px')], 5) }}</div>
+        <div class="page-head">
+            <div>
+                <h1>Episode Management</h1>
+                <p class="muted">Finished shows that cleared every Studio gateway.</p>
+            </div>
+            <div class="page-head-actions">
+                <div class="episodes-search">
+                    <span class="dashboard-skeleton" style="width: 100%; height: 41px; border-radius: var(--radius-sm);"></span>
+                    <span class="dashboard-skeleton" style="width: 4.4rem; height: 33px; border-radius: var(--radius-sm); flex: 0 0 auto;"></span>
+                </div>
+            </div>
+        </div>
+        <div class="table-card">
+            <table class="data-table episodes-skel-table">
+                <thead>
+                    <tr>
+                        <th class="episodes-col-id">ID</th>
+                        <th>Title</th>
+                        <th class="episodes-col-date">Date</th>
+                        <th class="col-center episodes-col-status">Status</th>
+                        <th class="col-center episodes-col-actions">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>{{ bar('1.4rem') }}</td>
+                        <td><div class="sk-col">{{ bar('16rem') }}{{ bar('9rem', '0.65rem') }}</div></td>
+                        <td>{{ bar('6rem') }}</td>
+                        <td class="col-center">{{ bar('5.4rem', '1.3rem') }}</td>
+                        <td class="col-center">{{ bar('9rem', '1.7rem') }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
     </section>
 </template>
 
 <template id="skeleton-record">
-    <section class="page-shell">
-        <div class="page-head"><span class="sk-row">{{ circle('2rem') }}{{ bar('26rem', '1.5rem') }}</span>{{ button('9rem') }}</div>
-        <section class="panel stage-card sk-col">
-            <div class="sk-grid sk-grid-5">{% for i in range(5) %}<span class="sk-box sk-center">{{ bar('3rem') }}{{ bar('6rem', '0.6rem') }}</span>{% endfor %}</div>
-            <div class="sk-box">{{ bar('12rem', '1rem') }}{{ bar('92%') }}{{ bar('78%') }}</div>
-            {% for i in range(3) %}<div class="sk-box"><div class="sk-row">{{ circle('2.4rem') }}<span class="sk-col sk-grow">{{ bar('10rem') }}{{ bar('60%') }}</span></div></div>{% endfor %}
+    <section class="page-shell episode-record-page">
+        <div class="page-head">
+            <div class="episode-record-title-row">
+                <span class="episode-record-back" aria-hidden="true">←</span>
+                <div>
+                    <h1 style="min-height: 32px; margin: 0;">{{ bar('18rem', '1.45rem') }}</h1>
+                    <p class="muted" style="min-height: 20px; margin: 0;">{{ bar('6.5rem', '0.85rem') }}</p>
+                </div>
+            </div>
+            <div class="page-head-actions">
+                <span class="btn btn-ghost">Website details</span>
+                <span class="btn btn-primary">Download MP4</span>
+            </div>
+        </div>
+        <section class="panel stage-card" style="margin-bottom: 1.1rem; min-height: 702px; box-sizing: border-box;">
+            <div class="scene-tabs">
+                {% for i in range(5) %}
+                <span class="scene-tab{% if loop.first %} active{% endif %}" style="justify-content: center; text-align: center; flex-direction: column; gap: 0.15rem; padding: 0.45rem 0.35rem;">
+                    <span class="scene-tab-num">Clip {{ i + 1 }}</span>
+                    <span style="font-size: var(--fs-meta); color: var(--muted);">11s</span>
+                </span>
+                {% endfor %}
+            </div>
+            <div class="script-scene-panel record-clip-panel" style="min-height: 602px;">
+                <div class="script-scene-meta" style="margin-bottom: 0.65rem;">
+                    <h2 class="script-scene-title">{{ bar('16rem', '1.15rem') }}</h2>
+                    <p class="panel-desc muted">{{ bar('14rem') }}</p>
+                </div>
+                <div class="scene-direction-card" style="min-height: 120px; margin-bottom: 0.75rem; padding: 0.65rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);">{{ bar('90%') }}{{ bar('76%') }}</div>
+                {% for i in range(3) %}
+                <div class="dialogue-line-card" style="display: flex; gap: 0.85rem; padding: 0.85rem 1rem; margin-bottom: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                    <span class="dashboard-skeleton" style="width: 42px; height: 42px; border-radius: 50%;"></span>
+                    <span class="sk-col sk-grow">{{ bar('7rem') }}{{ bar('88%') }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        <section class="panel stage-card" style="min-height: 1978px; box-sizing: border-box;">
+            <div class="section-block">
+                <div class="section-head"><div><h3>Video Clips</h3><p>Read-only archive of each vertical render.</p></div></div>
+                <div class="scene-videos-grid">
+                    {% for i in range(5) %}
+                    <article class="scene-video-card">
+                        <div class="scene-video-head"><strong>Clip {{ i + 1 }}</strong>{{ bar('2.2rem', '1.15rem') }}</div>
+                        <span class="dashboard-skeleton sk-video"></span>
+                    </article>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="section-block">
+                <div class="section-head"><div><h3>Full episode</h3><p>Merged master from Studio.</p></div></div>
+                <div class="master-merged-wrapper"><div class="master-merged-player-box"><span class="dashboard-skeleton" style="width: 100%; min-height: 520px; border-radius: 8px;"></span></div></div>
+            </div>
+        </section>
+        <section class="panel stage-card website-panel" style="min-height: 562px; box-sizing: border-box;">
+            <div class="section-head website-panel-head">
+                <div>
+                    <h3>Website details</h3>
+                    <p class="website-panel-copy">What visitors see on the website. Changing the title renames the episode everywhere, except merch text and posts already published.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <label>Title<span class="dashboard-skeleton sk-field"></span></label>
+                <label>Category<span class="dashboard-skeleton sk-field"></span></label>
+                <label class="full">Web address<span class="dashboard-skeleton sk-field"></span></label>
+                <label class="full">Short synopsis<span class="dashboard-skeleton sk-field"></span></label>
+                <label class="full">Description<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                <div class="full">{{ button('10rem') }}</div>
+            </div>
         </section>
     </section>
 </template>
@@ -229,16 +885,76 @@
     <section class="page-shell">
         <div class="page-head"><div><h1>Characters Library</h1></div></div>
         <div class="characters-layout">
-            <aside class="char-nav panel sk-col">
-                <strong>Cast Roster</strong>{{ bar('80%') }}
-                <span class="dashboard-skeleton sk-cta"></span>
-                {% for i in range(4) %}<div class="sk-row">{{ circle('2.8rem') }}{{ bar('50%') }}</div>{% endfor %}
+            <aside class="char-nav panel">
+                <div class="char-roster-head">
+                    <h3>Cast Roster</h3>
+                    <span class="dashboard-skeleton" style="width: 1.4rem; height: 1.4rem; border-radius: 6px;"></span>
+                </div>
+                <p class="muted" style="font-size: var(--fs-body); margin-bottom: 0.65rem;">Select character to edit</p>
+                <span class="dashboard-skeleton sk-cta" style="margin-bottom: 0.85rem;"></span>
+                <div class="char-list">
+                    {% for i in range(4) %}
+                    <div class="char-list-item{% if loop.first %} active{% endif %}">
+                        <span class="dashboard-skeleton" style="width: 2.6rem; height: 2.6rem; border-radius: 8px;"></span>
+                        <span class="char-item-name">{{ bar('4.5rem') }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
             </aside>
-            <div class="panel char-editor sk-col">
-                <div class="sk-head"><span class="sk-row">{{ circle('4rem') }}<span class="sk-col">{{ bar('8rem', '1.2rem') }}{{ bar('22rem') }}{{ bar('18rem', '2rem') }}</span></span>{{ circle('2rem') }}</div>
-                <div class="sk-grid" style="--sk-min: 300px;">{% for i in range(2) %}<div class="sk-row">{{ button('12rem') }}{{ button('8rem') }}</div>{% endfor %}</div>
-                <div class="sk-grid" style="--sk-min: 300px;">{% for i in range(2) %}<div class="sk-col">{{ bar('5rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span></div>{% endfor %}</div>
-                {% for i in range(4) %}<div class="sk-col">{{ bar('8rem', '0.65rem') }}<span class="dashboard-skeleton sk-field{% if i > 0 %} sk-field-tall{% endif %}"></span></div>{% endfor %}
+            <div class="panel char-editor">
+                <div class="char-editor-head" style="min-height: 199px;">
+                    <div class="char-preview-frame"><span class="dashboard-skeleton" style="width: 100%; height: 100%;"></span></div>
+                    <div class="char-editor-meta">
+                        <h1 style="min-height: 32px;">{{ bar('5rem', '1.35rem') }}</h1>
+                        <p class="muted" style="min-height: 40px;">{{ bar('22rem') }}</p>
+                        <span class="dashboard-skeleton" style="width: 18rem; height: 2.4rem; border-radius: 8px;"></span>
+                    </div>
+                    <div class="char-editor-delete-box"><span class="dashboard-skeleton" style="width: 2rem; height: 2rem; border-radius: 8px;"></span></div>
+                </div>
+                <div class="char-media-row" style="min-height: 53px;">
+                    <div class="char-media-box"><span class="dashboard-skeleton" style="flex: 1; height: 24px; border-radius: 6px;"></span><span class="dashboard-skeleton sk-button" style="width: 7.4rem; height: 33px;"></span></div>
+                    <div class="char-media-box"><span class="dashboard-skeleton" style="flex: 1; height: 24px; border-radius: 6px;"></span><span class="dashboard-skeleton sk-button" style="width: 7.2rem; height: 33px;"></span></div>
+                </div>
+                <div class="form-grid" style="min-height: 1464px;">
+                    <label>Name<span class="dashboard-skeleton sk-field"></span></label>
+                    <label>Role<span class="dashboard-skeleton sk-field"></span></label>
+                    <div class="full"><label class="check-row"><span class="dashboard-skeleton" style="width: 1rem; height: 1rem; border-radius: 3px;"></span> Show on website</label></div>
+                    <label class="full">Archetype<span class="dashboard-skeleton sk-field"></span></label>
+                    <label>Tagline<span class="dashboard-skeleton sk-field"></span></label>
+                    <label>Role line<span class="dashboard-skeleton sk-field"></span></label>
+                    <label class="full">Signature quote<span class="dashboard-skeleton sk-field"></span></label>
+                    <label class="full">Bio<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                    <label class="full">Inner conflict<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                    <label class="full">Behavior / mannerisms<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                    <label class="full">On-screen visible traits<span class="dashboard-skeleton sk-field sk-field-tall"></span></label>
+                    <label class="full">Voice line quote<span class="dashboard-skeleton sk-field"></span></label>
+                    {% for label in ['Tone', 'Pacing', 'Speed hint', 'Pitch hint'] %}
+                    <label>{{ label }}<span class="dashboard-skeleton sk-field"></span></label>
+                    {% endfor %}
+                    <label class="full">Audio tag<span class="dashboard-skeleton sk-field"></span></label>
+                    {% for label in ['Stress level (0 to 100)', 'Stress label', 'Stress caption', 'Stress colour'] %}
+                    <label>{{ label }}<span class="dashboard-skeleton sk-field"></span></label>
+                    {% endfor %}
+                    <fieldset class="full dynamics-group">
+                        <legend>Family dynamics</legend>
+                        <p class="muted form-hint">Rows need a title and text. Clear both to remove a row. Save to get another blank row.</p>
+                        {% for i in range(4) %}
+                        <div class="dynamics-row">
+                            <span class="dashboard-skeleton sk-field"></span>
+                            <span class="dashboard-skeleton sk-field"></span>
+                            <span class="dashboard-skeleton sk-field"></span>
+                        </div>
+                        {% endfor %}
+                    </fieldset>
+                    <div class="full">{{ button('8.4rem') }}</div>
+                </div>
+                <div class="section-head char-episodes-head">
+                    <div>
+                        <h3>Episodes featuring this character</h3>
+                        <p class="muted">Finished episodes. Change who appears from the episode's Website details.</p>
+                    </div>
+                </div>
+                <ul class="char-episodes" style="min-height: 41px;"><li>{{ bar('16rem', '1.2rem') }}</li></ul>
             </div>
         </div>
     </section>
@@ -246,8 +962,46 @@
 
 <template id="skeleton-suggestions">
     <section class="page-shell suggestions-page">
-        {% call page_head('Suggestions', '20rem') %}{{ button('11rem') }}{{ button('9rem') }}<span class="dashboard-skeleton sk-search"></span>{{ button('5rem') }}{% endcall %}
-        <div class="table-card">{{ table([('ID', '60px'), ('From', '190px'), ('Category', '130px'), ('What made them crash out', 'auto'), ('Submitted Date', '160px'), ('Status', '110px'), ('Actions', '140px')], 6) }}</div>
+        <div class="page-head">
+            <div>
+                <h1>Suggestions</h1>
+                <p class="muted">What website visitors say made them crash out.</p>
+            </div>
+            <div class="page-head-actions suggestions-filters">
+                <span class="dashboard-skeleton" style="width: 202px; height: 38px; border-radius: var(--radius-sm);"></span>
+                <span class="dashboard-skeleton" style="width: 126px; height: 38px; border-radius: var(--radius-sm);"></span>
+                <span class="dashboard-skeleton" style="width: 272px; height: 38px; border-radius: var(--radius-sm);"></span>
+                <span class="dashboard-skeleton" style="width: 70px; height: 33px; border-radius: var(--radius-sm);"></span>
+            </div>
+        </div>
+        <div class="table-card">
+            <table class="data-table suggestions-table suggestions-skel-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>From</th>
+                        <th>Category</th>
+                        <th>What made them crash out</th>
+                        <th>Submitted Date</th>
+                        <th class="suggestion-center">Status</th>
+                        <th class="suggestion-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for height in ['193px', '171px'] %}
+                    <tr style="height: {{ height }};">
+                        <td>{{ bar('1.4rem') }}</td>
+                        <td><div class="sk-col">{{ bar('6rem') }}{{ bar('8rem', '0.7rem') }}</div></td>
+                        <td>{{ bar('5.4rem', '1.3rem') }}</td>
+                        <td>{{ bar('92%') }}{{ bar('78%') }}{{ bar('64%') }}</td>
+                        <td><div class="sk-col">{{ bar('6rem') }}{{ bar('4.4rem', '0.7rem') }}</div></td>
+                        <td class="suggestion-center">{{ bar('3.6rem', '1.3rem') }}</td>
+                        <td>{{ bar('6.4rem', '1.6rem') }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </section>
 </template>
 
@@ -260,67 +1014,219 @@
 
 <template id="skeleton-settings">
     <section class="page-shell settings-page">
-        {% call page_head('Settings', '32rem') %}{% endcall %}
+        <div class="page-head">
+            <div>
+                <h1>Settings</h1>
+                <p class="muted">Profile, password, AI models (OpenAI, Vidu), publishing connections, and mobile push alerts.</p>
+            </div>
+        </div>
         <div class="settings-grid">
-            <article class="panel settings-panel sk-col">
-                <h2>Profile</h2>
-                {% for i in range(2) %}{{ bar('7rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
-                {{ button('8rem') }}
+            <article class="panel settings-panel" style="min-height: 357px; box-sizing: border-box;">
+                <header class="panel-header"><h2>Profile</h2></header>
+                <div class="settings-form">
+                    <label class="field"><span class="field-label">Display name</span><span class="dashboard-skeleton sk-field"></span></label>
+                    <label class="field"><span class="field-label">Email</span><span class="dashboard-skeleton sk-field"></span></label>
+                    <div class="settings-actions">{{ button('7.4rem') }}</div>
+                </div>
             </article>
-            <article class="panel settings-panel sk-col">
-                <h2>Password</h2>
-                {% for i in range(3) %}{{ bar('9rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
-                {{ button('10rem') }}
+            <article class="panel settings-panel" style="min-height: 357px; box-sizing: border-box;">
+                <header class="panel-header"><h2>Password</h2></header>
+                <div class="settings-form">
+                    {% for label in ['Current password', 'New password', 'Confirm new password'] %}
+                    <label class="field"><span class="field-label">{{ label }}</span><span class="dashboard-skeleton sk-field"></span></label>
+                    {% endfor %}
+                    <div class="settings-actions">{{ button('9.2rem') }}</div>
+                </div>
             </article>
-            {% for title in ['Vidu API', 'OpenAI API'] %}
-            <article class="panel settings-panel settings-panel-wide sk-col">
-                <h2>{{ title }}</h2>{{ bar('32rem') }}
-                <div class="sk-row">{{ bar('6rem', '1.4rem') }}{{ bar('22rem') }}{{ button('9rem') }}</div>
-                {{ bar('8rem', '0.65rem') }}<span class="dashboard-skeleton sk-field"></span>
-                {{ button('10rem') }}
+            <article class="panel settings-panel settings-panel-wide" style="min-height: 357px; box-sizing: border-box;">
+                <header class="panel-header">
+                    <div>
+                        <h2>Vidu API</h2>
+                        <p class="muted settings-secure-note">API keys are encrypted at rest (Fernet / AES). Passwords are hashed with bcrypt and never stored in plain text.</p>
+                    </div>
+                </header>
+                <div class="settings-form">
+                    <div class="settings-key-status">{{ bar('6rem', '1.4rem') }}{{ bar('12rem') }}{{ button('8.4rem') }}</div>
+                    <label class="field"><span class="field-label">New Vidu API key</span><span class="dashboard-skeleton sk-field"></span></label>
+                    <div class="field-row settings-vidu-row">
+                        <label class="field"><span class="field-label">Vidu account email</span><span class="dashboard-skeleton sk-field"></span></label>
+                        <label class="field"><span class="field-label">Resolution</span><span class="dashboard-skeleton sk-field"></span></label>
+                    </div>
+                    <div class="settings-actions">{{ button('9.6rem') }}</div>
+                </div>
             </article>
-            {% endfor %}
+            <article class="panel settings-panel settings-panel-wide" style="min-height: 306px; box-sizing: border-box;">
+                <header class="panel-header"><h2>OpenAI API Credentials</h2></header>
+                <div class="settings-form">
+                    <div class="settings-key-status">{{ bar('6rem', '1.4rem') }}{{ bar('12rem') }}{{ button('8.4rem') }}</div>
+                    <label class="field"><span class="field-label">OpenAI API Key</span><span class="dashboard-skeleton sk-field"></span></label>
+                    <div class="settings-actions">{{ button('8.8rem') }}</div>
+                </div>
+            </article>
+            <article class="panel settings-panel settings-panel-wide" style="min-height: 605px; box-sizing: border-box;">
+                <header class="panel-header">
+                    <div>
+                        <h2>Publishing connections</h2>
+                        <p class="muted settings-secure-note">Connect YouTube, TikTok, and Instagram here. Credentials stay encrypted. Shopify and Printify use the merch form below.</p>
+                    </div>
+                </header>
+                <div class="settings-publish-grid">
+                    {% for name in ['YouTube Shorts', 'TikTok', 'Instagram Reels', 'Shopify'] %}
+                    <div class="settings-publish-card">
+                        <div class="settings-publish-card-head"><h3>{{ name }}</h3>{{ bar('5.4rem', '1.3rem') }}</div>
+                        {{ bar('80%') }}
+                        {% if name == 'Instagram Reels' or name == 'Shopify' %}
+                        {% for i in range(3) %}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
+                        {% endif %}
+                        <div class="settings-publish-actions">{{ button('6.4rem') }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </article>
+            <article class="panel settings-panel settings-panel-wide" style="min-height: 624px; box-sizing: border-box;">
+                <header class="panel-header">
+                    <div>
+                        <h2>Real-Time Mobile Push &amp; Telegram Notifications</h2>
+                        <p class="muted settings-secure-note">Instant mobile alerts with direct deep-links back to admin.crashout.tv for HITL approval gates, critical errors, and live publishing.</p>
+                    </div>
+                </header>
+                <div class="settings-form">
+                    <div class="settings-telegram-status-row">{{ bar('7rem', '1.4rem') }}{{ bar('10rem') }}{{ bar('6rem', '1.4rem') }}</div>
+                    <span class="dashboard-skeleton" style="width: 100%; height: 4.4rem; border-radius: 8px;"></span>
+                    <div class="settings-telegram-inputs-row">
+                        <label class="field settings-telegram-input-col"><span class="field-label">New Telegram Bot Token</span><span class="dashboard-skeleton sk-field"></span></label>
+                        <label class="field settings-telegram-input-col"><span class="field-label">Chat ID(s)</span><span class="dashboard-skeleton sk-field"></span></label>
+                    </div>
+                    {% for i in range(3) %}<span class="dashboard-skeleton" style="width: 100%; height: 3.4rem; border-radius: 8px;"></span>{% endfor %}
+                    <div class="settings-actions">{{ button('5rem') }}{{ button('12rem') }}{{ button('14rem') }}</div>
+                </div>
+            </article>
         </div>
     </section>
 </template>
 
 <template id="skeleton-credits">
     <section class="page-shell">
-        {% call page_head('Credits Usage', '30rem') %}{% endcall %}
-        <div class="credits-usage-grid">
-            {% for title, tiles in [('Vidu Usage', 4), ('OpenAI Usage', 6)] %}
-            <section class="panel credits-usage-card sk-col">
-                <h2>{{ title }}</h2>{{ bar('60%') }}
-                <span class="dashboard-skeleton sk-field sk-field-tall"></span>
-                <div class="sk-grid" style="--sk-min: 160px;">{% for i in range(tiles) %}<span class="sk-box">{{ bar('55%', '0.6rem') }}{{ bar('35%', '1.1rem') }}</span>{% endfor %}</div>
-            </section>
-            {% endfor %}
+        <div class="page-head credits-page-head" style="margin-bottom: 0.55rem; align-items: flex-start;">
+            <div>
+                <h1 style="font-size: var(--fs-title); font-weight: 700; margin: 0 0 0.2rem; line-height: 1.2;">Credits Usage</h1>
+                <p class="muted" style="font-size: var(--fs-body); margin: 0; line-height: 1.35;">Vidu credits, OpenAI spend, and episode-by-episode generation breakdown.</p>
+            </div>
         </div>
-        <div class="table-card">
-            <div class="sk-head sk-pad"><span class="sk-col"><h2>Episode breakdown</h2>{{ bar('22rem') }}</span><span class="dashboard-skeleton sk-search"></span></div>
-            {{ table([('Sr. No.', '70px'), ('Episode Title', 'auto'), ('Date', '130px'), ('Status', '100px'), ('Credits by Clip', '320px'), ('Vidu Credits', '110px'), ('OpenAI Tokens', '110px'), ('Actions', '150px')], 5) }}
+        <div id="vidu-low-alert"></div>
+        <div class="credits-usage-grid">
+            <section class="panel credits-usage-card credits-usage-card-vidu" style="min-height: 341px; box-sizing: border-box;">
+                <div class="credits-usage-card-head">
+                    <div>
+                        <h2>Vidu Usage</h2>
+                        <p class="credits-card-sub">Live account balance and episode render credits</p>
+                    </div>
+                </div>
+                <div class="vidu-avail-banner">
+                    <div class="vidu-avail-copy">
+                        <span class="vidu-avail-label">Available credits</span>
+                        <p class="vidu-avail-note">{{ bar('12rem', '0.8rem') }}</p>
+                    </div>
+                    <strong class="vidu-avail-value">{{ bar('5.4rem', '1.6rem') }}</strong>
+                </div>
+                <div class="credits-usage-stats credits-usage-stats-vidu">
+                    {% for label in ['Credits used', 'Episodes rendered', 'Active engine', 'Balance status'] %}
+                    <article class="credits-usage-stat"><span class="credits-stat-label">{{ label }}</span>{{ bar('3.4rem', '1.2rem') }}{{ bar('5rem', '0.7rem') }}</article>
+                    {% endfor %}
+                </div>
+            </section>
+            <section class="panel credits-usage-card credits-usage-card-loading" style="min-height: 341px; box-sizing: border-box;">
+                <div class="credits-usage-card-head">
+                    <div>
+                        <h2>OpenAI Usage</h2>
+                        <p class="credits-card-sub">Selected window spend and token totals</p>
+                        <div class="credits-window-chips">{% for label in ['1d', '7d', '30d', '90d'] %}<span class="credits-window-chip{% if label == '7d' %} is-active{% endif %}">{{ label }}</span>{% endfor %}</div>
+                    </div>
+                    <div class="credits-usage-hero"><span class="muted">Total spend</span><strong class="is-muted">…</strong></div>
+                </div>
+                <div class="credits-usage-stats">
+                    {% for label in ['Input tokens', 'Output tokens', 'Total tokens', 'Model requests', 'Avg daily spend', 'Local ledger'] %}
+                    <article class="credits-usage-stat"><span class="muted">{{ label }}</span><strong class="is-muted">…</strong></article>
+                    {% endfor %}
+                </div>
+            </section>
+        </div>
+        <div class="table-card credits-episodes-card">
+            <div class="credits-episodes-toolbar">
+                <div>
+                    <h2>Episode breakdown</h2>
+                    <p class="muted">Vidu clip credits and OpenAI tokens for episodes with video renders</p>
+                </div>
+                <div class="credits-episodes-search">
+                    <span class="dashboard-skeleton" style="width: 100%; height: 2.1rem; border-radius: var(--radius-sm);"></span>
+                    {{ button('4.4rem') }}
+                </div>
+            </div>
+            <table class="data-table credits-skel-table">
+                <thead>
+                    <tr>
+                        <th>Sr. No.</th>
+                        <th>Episode Title</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Credits by Clip</th>
+                        <th class="col-vidu">Vidu Credits</th>
+                        <th class="col-openai">OpenAI Tokens</th>
+                        <th class="col-actions">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for i in range(10) %}
+                    <tr>
+                        <td>{{ bar('1.2rem') }}</td>
+                        <td><div class="sk-col">{{ bar('12rem') }}{{ bar('8rem', '0.65rem') }}</div></td>
+                        <td>{{ bar('5.5rem') }}</td>
+                        <td>{{ bar('4.4rem', '1.25rem') }}</td>
+                        <td>{{ bar('10rem', '1.25rem') }}</td>
+                        <td>{{ bar('2.4rem') }}</td>
+                        <td>{{ bar('3.2rem') }}</td>
+                        <td>{{ bar('7.2rem', '1.7rem') }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div class="notif-pager">
+                {{ bar('16rem') }}
+                <span class="sk-row">{{ button('4.2rem') }}{{ button('2.2rem') }}{{ button('2.2rem') }}{{ button('4.6rem') }}</span>
+            </div>
         </div>
     </section>
 </template>
 
 <template id="skeleton-notifications">
     <section class="page-shell notifications-page">
-        {% call page_head('Notifications & Alerts', '36rem') %}{{ button('13rem') }}{{ button('9rem') }}{% endcall %}
-        <div class="panel" style="padding: 0.75rem 1rem;">
-            <div class="sk-head">
-                <span class="sk-row">{% for label in ['All Notifications', 'HITL Approvals', 'Critical Errors & SLA', 'Published Episodes'] %}<span class="btn btn-sm {{ 'btn-primary' if loop.first else 'btn-outline' }}">{{ label }}</span>{% endfor %}</span>
-                <span class="btn btn-sm btn-outline">Filter Unread Only</span>
+        <div class="page-head" style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.55rem;">
+            <div>
+                <h1 style="margin: 0; font-weight: 700;">Notifications &amp; Alerts</h1>
+                <p class="muted" style="margin-top: 0.25rem;">Real-time activity log for Human-in-the-Loop approvals, critical system incidents, and live publishing confirmations.</p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                <span class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-control);"><span>📱</span><span>Configure Telegram Push</span></span>
             </div>
         </div>
-        <div class="panel" style="padding: 0; overflow: hidden;">
+        <div class="panel" style="padding: 0.75rem 1rem; margin-bottom: 0.95rem; border-radius: var(--radius-sm, 8px);">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                {% for label in ['All Notifications', 'HITL Approvals', 'Critical Errors & SLA', 'Published Episodes'] %}
+                <span class="btn btn-sm {{ 'btn-primary' if loop.first else 'btn-outline' }}">{{ label }}</span>
+                {% endfor %}
+                <div style="margin-left: auto;"><span class="btn btn-sm btn-outline">○ Filter Unread Only</span></div>
+            </div>
+        </div>
+        <div class="panel" style="padding: 0; overflow: hidden; border-radius: var(--radius, 12px);">
             {% for i in range(6) %}
             <article class="notif-item">
                 {{ circle('2.5rem') }}
                 <div class="notif-body sk-col">
                     <div class="sk-row">{{ bar('4.5rem', '1.1rem') }}{{ bar(loop.cycle('24rem', '20rem', '22rem'), '0.95rem') }}</div>
-                    {{ bar(loop.cycle('92%', '80%', '86%')) }}{{ bar('35%') }}{{ bar('9rem', '0.6rem') }}
+                    {{ bar(loop.cycle('92%', '80%', '86%')) }}
+                    {{ bar('9rem', '0.6rem') }}
                 </div>
-                <div class="notif-actions">{{ button('13rem') }}<span class="notif-state">{{ bar('3rem', '1.2rem') }}</span></div>
+                <div class="notif-actions">{{ button('13rem') }}<span class="notif-state">{{ bar('4.6rem', '1.2rem') }}</span></div>
             </article>
             {% endfor %}
             <div class="notif-pager">{{ bar('16rem') }}<span class="sk-row">{% for i in range(5) %}{{ button('2.2rem') }}{% endfor %}</span></div>

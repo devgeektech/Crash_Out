@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Request
 
+from app.infra.suggestions import CATEGORIES as SUGGESTION_CATEGORIES
 from app.paths import abspath_from_public
 from app.public_api import repository
 from app.public_api.common import API_PREFIX, FALLBACK_IMAGE, absolute, shop_base_url
@@ -31,18 +32,49 @@ from app.studio.episode_info import (  # noqa: F401  (re-exported for the routes
 
 logger = logging.getLogger("app.public_api.episodes")
 
-CATEGORIES = {
+# Same labels as the public suggestion form.
+CATEGORIES = {label: label for label in SUGGESTION_CATEGORIES}
+
+_LEGACY_CATEGORIES = {
     "tech-burnout": "Tech Burnout",
     "family-chaos": "Family Chaos",
-    "wellness-scams": "Wellness Scams",
-    "economy": "Economy",
+    "wellness-scams": "Everything Else",
+    "economy": "Money Problems",
 }
 
 _CATEGORY_WORDS = {
-    "tech-burnout": "app phone wifi wi-fi ai smart algorithm software screen device online crypto robot password email zoom",
-    "economy": "price prices rent money mortgage tariff inflation fee fees cost costs bank job layoff budget pay paycheck debt",
-    "wellness-scams": "wellness detox diet skincare hair routine supplement therapy health cleanse glow beauty workout",
+    "Tech Burnout": "app phone wifi wi-fi ai smart algorithm software screen device online crypto robot password email zoom",
+    "Work Drama": "boss coworker office meeting hr workplace manager deadline",
+    "School Stress": "school teacher homework exam class principal campus student",
+    "Family Chaos": "family mom dad kids sibling parent home dinner",
+    "Dating & Relationships": "date dating boyfriend girlfriend crush wedding marriage",
+    "Roommate Wars": "roommate apartment lease dishes chore chores",
+    "Neighbor & HOA Beef": "neighbor hoa fence lawn yard",
+    "Money Problems": "price prices rent money mortgage tariff inflation fee fees cost costs bank job layoff budget pay paycheck debt",
+    "Customer Service": "refund cashier store receipt customer complaint support",
 }
+
+
+def canonical_category(value: Any) -> Optional[str]:
+    """Return a suggestion-form label when the value is known, else None."""
+    raw = " ".join(str(value or "").split())
+    if raw in CATEGORIES:
+        return raw
+    lowered = raw.lower()
+    if lowered in _LEGACY_CATEGORIES:
+        return _LEGACY_CATEGORIES[lowered]
+    for label in CATEGORIES:
+        if label.lower() == lowered:
+            return label
+    return None
+
+
+def normalize_category(value: Any) -> str:
+    """Map a stored or queried category onto the suggestion-form labels."""
+    known = canonical_category(value)
+    if known:
+        return known
+    return "Everything Else" if str(value or "").strip() else "Family Chaos"
 
 _sync_lock = threading.Lock()
 
@@ -135,7 +167,7 @@ def _guess_category(text: str) -> str:
         for category, keywords in _CATEGORY_WORDS.items()
     }
     best = max(scores, key=scores.get)
-    return best if scores[best] else "family-chaos"
+    return best if scores[best] else "Family Chaos"
 
 
 def _published_at(ep: Any) -> datetime:
@@ -295,7 +327,7 @@ def episode_item(
         "title": record["title"],
         "synopsis": record["synopsis"],
         "description": record["description"],
-        "category": record["category"],
+        "category": normalize_category(record["category"]),
         "thumbnail_url": poster_url(request, record),
         "published_at": iso(record["published_at"]),
         "view_count": int(record["view_count"] or 0),
@@ -328,7 +360,7 @@ def episode_detail(request: Request, published: List[Published], index: int) -> 
     record, ep = published[index]
     item = episode_item(request, record, ep, character_names())
     item["video_url"] = absolute(request, public_video_path(record["slug"]))
-    item["trending_tag"] = CATEGORIES[record["category"]]
+    item["trending_tag"] = normalize_category(record["category"])
 
     if "shop_href" in item:
         listing = ep.merch_listing or {}
@@ -346,7 +378,7 @@ def episode_detail(request: Request, published: List[Published], index: int) -> 
     skip = {record["episode_id"], following[0]["episode_id"] if following else None}
     others = [(r, e) for r, e in published if r["episode_id"] not in skip]
     others.sort(
-        key=lambda pair: (pair[0]["category"] == record["category"], len(mine & set(featured_ids(*pair)))),
+        key=lambda pair: (normalize_category(pair[0]["category"]) == normalize_category(record["category"]), len(mine & set(featured_ids(*pair)))),
         reverse=True,
     )
     item["more_like_this"] = [episode_link(request, r, e) for r, e in others[:4]]

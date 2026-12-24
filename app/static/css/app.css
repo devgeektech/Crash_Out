@@ -2751,6 +2751,13 @@ a {
     align-self: flex-start;
 }
 
+.publish-social-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+
 .publish-backend-bar {
     display: flex;
     flex-wrap: wrap;
@@ -4453,6 +4460,174 @@ body.publish-run-open {
     padding: 0.75rem 0.8rem;
 }
 
+.tasks-section-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gap, 0.85rem);
+}
+
+.tasks-completed-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.task-queue-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.task-queue-head,
+.task-queue-title-row,
+.task-queue-counts {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.task-queue-head {
+    justify-content: space-between;
+}
+
+.task-queue-title-row h3,
+.task-queue-group h4 {
+    margin: 0;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.task-queue-title-row h3 {
+    font-size: var(--fs-card);
+}
+
+.task-queue-counts span,
+.task-queue-group h4 {
+    font-size: var(--fs-meta);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.task-queue-counts span {
+    color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.15rem 0.5rem;
+}
+
+.task-queue-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.task-queue-group h4 {
+    color: var(--text);
+}
+
+.task-queue-upcoming {
+    margin-top: 0.55rem;
+}
+
+.task-queue-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+}
+
+.task-queue-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+    height: 100%;
+    padding: 0.75rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+}
+
+.task-queue-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.task-queue-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    font-size: var(--fs-control);
+    font-weight: 400;
+    color: var(--text);
+}
+
+.task-queue-task,
+.task-queue-meta,
+.task-queue-time,
+.task-queue-empty {
+    margin: 0;
+    font-weight: 400;
+}
+
+.task-queue-task {
+    font-size: var(--fs-body);
+    color: var(--text);
+    line-height: 1.35;
+}
+
+.task-queue-meta,
+.task-queue-empty {
+    font-size: var(--fs-control);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.task-queue-time {
+    margin-top: auto;
+    padding-top: 0.35rem;
+    font-size: var(--fs-control);
+    font-weight: 700;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.task-queue-status {
+    flex: 0 0 auto;
+    font-size: var(--fs-meta);
+    font-weight: 700;
+    white-space: nowrap;
+    padding: 0.15rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+@media (max-width: 980px) {
+    .task-queue-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 720px) {
+    .task-queue-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .task-queue-item-top {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+}
+
 .dashboard-page,
 .tasks-schedule-page,
 .notifications-page,
@@ -5688,10 +5863,15 @@ textarea {
     font-size: var(--fs-section);
 }
 
+.settings-panel .panel-header > div {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
 .settings-secure-note {
     margin: 0.35rem 0 0;
     font-size: var(--fs-body);
-    max-width: 42rem;
+    max-width: none;
 }
 
 .settings-form .field {
@@ -8048,7 +8228,9 @@ a.research-social-pill:hover {
 }
 
 .agent-m-hero-desc {
-    margin: 0;
+    position: relative;
+    z-index: 1;
+    margin: 0.15rem 0 0;
     font-size: var(--fs-body);
     color: #d1c5d6;
     line-height: 1.5;
@@ -8495,8 +8677,107 @@ a.research-social-pill:hover {
 
 .sk-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
-.page-loading .panel.sk-col,
-.page-loading .stage-card:not(.stage-agent0) { display: flex; flex-direction: column; gap: 0.65rem; }
+.page-loading .panel.sk-col { display: flex; flex-direction: column; gap: 0.65rem; }
+
+.page-loading .tasks-schedule-page > .panel > div:last-child > div {
+    min-height: 72px;
+}
+
+.page-loading .agent-m-jump-count {
+    display: inline-flex;
+    align-items: center;
+    min-height: 23px;
+    box-sizing: border-box;
+}
+
+.page-loading .agent-m-jump-count .dashboard-skeleton {
+    min-height: 0;
+    height: 0.7rem;
+}
+
+.page-loading .settings-form .sk-field { height: 41px; }
+.page-loading .settings-page .sk-button { height: 40px; }
+.page-loading .settings-key-status .sk-button { height: 33px; }
+.page-loading .studio-skel-table tbody tr { height: 70px; }
+.page-loading .studio-skel-table tbody tr:first-child { height: 71px; }
+.page-loading .episodes-skel-table tbody tr { height: 60px; }
+.page-loading .credits-skel-table tbody tr { height: 59px; }
+.page-loading .credits-skel-table tbody tr:first-child { height: 60px; }
+.page-loading .suggestions-skel-table tbody td { vertical-align: top; }
+.page-loading .notifications-page .notif-item {
+    min-height: 130px;
+    box-sizing: border-box;
+}
+.page-loading .notifications-page .page-head + .panel {
+    min-height: 59px;
+    box-sizing: border-box;
+}
+.page-loading .notifications-page .notif-pager {
+    height: 57px;
+    min-height: 57px;
+    box-sizing: border-box;
+}
+.page-loading .notifications-page .panel:has(.notif-item) {
+    min-height: 842px;
+    box-sizing: border-box;
+}
+
+.page-loading .tasks-skel-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    height: 37px;
+    padding: 0.45rem 0.95rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    box-sizing: border-box;
+}
+
+.page-loading .task-queue-task .dashboard-skeleton + .dashboard-skeleton,
+.page-loading .tasks-skel-table .dashboard-skeleton + .dashboard-skeleton {
+    margin-top: 0.25rem;
+}
+
+@media (min-width: 1281px) {
+    .page-loading .task-queue-item { min-height: 9.55rem; }
+    .page-loading .tasks-skel-table tbody tr:nth-child(1) { height: 66px; }
+    .page-loading .tasks-skel-table tbody tr:nth-child(2),
+    .page-loading .tasks-skel-table tbody tr:nth-child(6) { height: 85px; }
+    .page-loading .tasks-skel-table tbody tr:nth-child(3),
+    .page-loading .tasks-skel-table tbody tr:nth-child(5) { height: 81px; }
+    .page-loading .tasks-skel-table tbody tr:nth-child(4) { height: 87px; }
+}
+
+.page-loading .tasks-skel-table th,
+.page-loading .tasks-skel-table td {
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    vertical-align: middle;
+}
+
+.page-loading .tasks-skel-table th {
+    font-weight: 600;
+    background: var(--surface-2);
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+}
+
+.page-loading .task-queue-counts > span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    box-sizing: border-box;
+}
+
+.page-loading .task-queue-counts > span .dashboard-skeleton {
+    display: block;
+    height: 0.75rem;
+    min-height: 0;
+    align-self: center;
+}
 
 .sk-detail { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.85rem 1rem; }
 
@@ -8844,8 +9125,8 @@ html, body {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    #agent-tasks-section {
-        padding: 0.75rem !important;
+    #agent-tasks-section .panel {
+        padding: 0.75rem;
     }
 
     #agent-tasks-section table {
@@ -9164,6 +9445,11 @@ div.artwork-blank {
     align-items: flex-start;
     flex-wrap: wrap;
     gap: 0.75rem;
+}
+
+.website-panel-head > div {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .char-website {

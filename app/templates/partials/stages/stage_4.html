@@ -145,19 +145,22 @@
                 <p>Edit each card, then approve it. Approve all marks YouTube, TikTok, and Instagram Approved.</p>
             </div>
             {% if not gate_done %}
-            {% if social_all_approved %}
-            <span class="btn btn-ghost disabled">All approved</span>
-            {% else %}
-            <button
-                class="btn btn-primary publish-approve-all-btn"
-                type="button"
-                hx-post="/ui/publish/approve-social-all"
-                hx-include="#publish-social-form"
-                hx-target="#workspace"
-                hx-swap="outerHTML"
-                hx-indicator="#busy"
-            >Approve all</button>
-            {% endif %}
+            <div class="publish-social-head-actions" id="publish-social-head-actions">
+                <button
+                    class="btn btn-ghost"
+                    type="button"
+                    data-publish-reset-social
+                >Reset</button>
+                {% if social_all_approved %}
+                <span class="btn btn-ghost disabled publish-all-approved-label">All approved</span>
+                {% else %}
+                <button
+                    class="btn btn-primary publish-approve-all-btn"
+                    type="button"
+                    data-publish-approve-all
+                >Approve all</button>
+                {% endif %}
+            </div>
             {% endif %}
         </div>
 
@@ -201,11 +204,7 @@
                     <button
                         class="btn btn-primary"
                         type="button"
-                        hx-post="/ui/publish/approve/youtube_shorts"
-                        hx-include="#publish-social-form"
-                        hx-target="#workspace"
-                        hx-swap="outerHTML"
-                        hx-indicator="#busy"
+                        data-publish-approve="youtube_shorts"
                     >Approve YouTube</button>
                     {% endif %}
                     {% set yt_res = results.get('youtube_shorts', {}) or {} %}
@@ -249,11 +248,7 @@
                     <button
                         class="btn btn-primary"
                         type="button"
-                        hx-post="/ui/publish/approve/tiktok"
-                        hx-include="#publish-social-form"
-                        hx-target="#workspace"
-                        hx-swap="outerHTML"
-                        hx-indicator="#busy"
+                        data-publish-approve="tiktok"
                     >Approve TikTok</button>
                     {% endif %}
                     {% set tt_res = results.get('tiktok', {}) or {} %}
@@ -296,11 +291,7 @@
                     <button
                         class="btn btn-primary"
                         type="button"
-                        hx-post="/ui/publish/approve/instagram_reels"
-                        hx-include="#publish-social-form"
-                        hx-target="#workspace"
-                        hx-swap="outerHTML"
-                        hx-indicator="#busy"
+                        data-publish-approve="instagram_reels"
                     >Approve Instagram</button>
                     {% endif %}
                     {% set ig_res = results.get('instagram_reels', {}) or {} %}
@@ -401,10 +392,7 @@
                 <button
                     class="btn btn-primary"
                     type="button"
-                    hx-post="/ui/publish/approve/shopify"
-                    hx-target="#workspace"
-                    hx-swap="outerHTML"
-                    hx-indicator="#busy"
+                    data-publish-approve="shopify"
                 >Approve Shopify</button>
                 {% endif %}
             </div>

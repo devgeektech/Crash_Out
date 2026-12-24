@@ -5,14 +5,8 @@
     <div class="section-head website-panel-head">
         <div>
             <h3>Website details</h3>
-            <p>What visitors see on the website. Changing the title renames the episode everywhere, except merch text and posts already published.</p>
-            {% if not_live %}
-            <p class="muted">The episode goes on the website once it reaches Episode Management.{% if not record.ai_copy %} The automatic text may still be on its way; reload in a minute to see it.{% endif %}</p>
-            {% endif %}
+            <p class="website-panel-copy">{% if not_live %}What visitors see on the website once the episode reaches Episode Management. Changing the title renames the episode everywhere, except merch text and posts already published.{% else %}What visitors see on the website. Changing the title renames the episode everywhere, except merch text and posts already published.{% endif %}{% if not_live and not record.ai_copy %} The automatic text may still be on its way; reload in a minute to see it.{% endif %}</p>
         </div>
-        {% if not_live %}
-        <span class="badge badge-warn">Not live yet</span>
-        {% endif %}
     </div>
 
     <form method="post" action="/episodes/{{ ep.id }}/website" class="form-grid"
