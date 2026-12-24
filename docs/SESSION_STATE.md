@@ -10,30 +10,12 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `5933d64` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
-### 2026-12-24 16:50 — Episode Management: readable pitch popup, Website toggle removed
-- The Episode Management Pitch popup now uses a separate dimmed backdrop and a solid white panel, so the approved pitch text stays readable.
-- Removed the Website Shown/Hidden control from Episode Management and website details. Public playback comes from YouTube, so that toggle did not change the site.
-- Files: `app/templates/episodes.html`, `app/templates/partials/episode_website_form.html`, `app/templates/partials/page_skeletons.html`, `app/ui.py`, `app/static/css/app.css`.
+### 2026-12-24 16:34 — Suggestions form: required consent_accepted
+- `POST /api/public/suggestions` now requires `consent_accepted: true`. Missing, `false`, or a non-boolean is `422` with `errors.consent_accepted`. Accepted rows store `consent_accepted`, server-side `consent_accepted_at`, and `consent_policy_version` (`2026-12-24`, or `SUGGESTION_CONSENT_POLICY_VERSION`).
+- Existing suggestions keep `consent_accepted = false` with no timestamp. The website Next.js form already sends the boolean.
+- Files: `app/public_api/routes/suggestions.py`, `app/infra/suggestions.py`, `migrations/006_suggestion_consent.sql`, `docs/PUBLIC_API.md`, `.env.example`.
+- Validation: local TestClient against Postgres. Missing/`false`/`"true"` returned 422; `true` returned 201 and stored consent, timestamp, and policy version. Test row deleted.
 - Local only. Not committed, not deployed.
-
-### 2026-12-24 16:45 — Gate 4: editable social cards and one Authorize publish
-- YouTube, TikTok, and Instagram cards are editable. YouTube title is the episode name only; hashtags stay in the description and tags.
-- Approve YouTube / TikTok / Instagram, or Approve all, changes those buttons to Approved. The reset approvals button is removed.
-- Authorize publish unlocks after the three social cards are approved, then posts the episode to all three after a themed Confirm / Cancel dialog.
-- If Shopify is not approved, the dialog says so and asks whether to proceed. If Shopify is approved, the dialog asks to check every platform carefully first.
-- Files: `app/templates/partials/stages/stage_4.html`, `app/ui.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/agents/agent_3_publisher.py`, `app/publish/youtube.py`, `app/studio/naming.py`.
-- Local only. Not committed, not deployed.
-
-### 2026-12-24 16:40 — Admin merch pipeline: Printify Drops, Gate 4 unblocked
-- Episode Gate 4 now signs off after YouTube, TikTok, and Instagram. Shopify/merch is optional and no longer blocks publishing.
-- Added `/merch` for punchline review, theme blanks, optional merch poses, and multi-product Drop design. One approved punchline creates a Drop with every enabled blank.
-- Settings → Shopify now stores Dev Dashboard Client ID/secret plus Printify token/shop ID, then tests both APIs. Live publish stays local until those credentials are saved.
-- Printify upload/create/publish and Shopify collection/metafield writeback are wired. Dashboard merch cards show real connection and live Drop counts.
-- Character portraits are the temporary pose until a merch pose pack is uploaded.
-- Files: `app/merch/*`, `migrations/006_merch_pipeline.sql`, `app/templates/merch.html`, `app/templates/merch_drop.html`, `app/ui.py`, `app/main.py`, `app/templates/settings.html`, `app/templates/partials/stages/stage_4.html`, `app/templates/dashboard.html`, `app/templates/base.html`, `app/publish/service.py`, `app/publish/credentials.py`, `app/paths.py`, `docs/ARCHITECTURE.md`.
-- Local only. Not committed, not deployed. Restart `python run.py` so `/merch` loads.
-- Publish now fails immediately with a Settings prompt when Shopify or Printify credentials are missing. Shopify Connected status follows the merch connection test, not an old stub flag.
-- `/merch` only lists episodes owned by the signed-in user.
 
 ### 2026-12-24 14:05 — Public API: YouTube video IDs for website playback
 - Homepage `latest_episodes`, the episodes list, episode detail, `next_episode`, `more_like_this`, and character `highlight_episodes` now include `youtube_video_id`. Existing fields stay, including `video_url` and `view_count`. Homepage cards also include `thumbnail_url` (same image as `poster_url`). Nested next/more cards also include `id`.
