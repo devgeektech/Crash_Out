@@ -235,11 +235,13 @@ from app.auth.routes import router as auth_router  # noqa: E402
 from app.ui import router as ui_router  # noqa: E402
 from app.publish.oauth_routes import router as publish_oauth_router  # noqa: E402
 from app.public_api import router as public_api_router  # noqa: E402
+from app.merch.routes import router as merch_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(ui_router)
 app.include_router(publish_oauth_router)
 app.include_router(public_api_router)
+app.include_router(merch_router)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/characters", StaticFiles(directory=CHARACTERS_DIR), name="characters")
@@ -1258,12 +1260,12 @@ def approve_gateway_4(payload: Dict[str, Any] = Body(...)):
 
     from app.ui import _all_publish_channels_published
 
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
         raise HTTPException(status_code=400, detail="Publish package missing.")
     if not _all_publish_channels_published(ep):
         raise HTTPException(
             status_code=400,
-            detail="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) first.",
+            detail="Publish YouTube, TikTok, and Instagram first.",
         )
 
     orchestrator.approve_gateway(ep.id, 4, payload)

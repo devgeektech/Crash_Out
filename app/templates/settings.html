@@ -139,7 +139,7 @@
                 <div>
                     <h2>Publishing connections</h2>
                     <p class="muted settings-secure-note">
-                        Connect YouTube / TikTok (OAuth) and manage Instagram tokens here. Credentials are stored encrypted in the database so clients do not need server .env access. Shopify stays stubbed for now.
+                        Connect YouTube / TikTok (OAuth) and manage Instagram tokens here. Credentials are stored encrypted so clients do not need server .env access. Shopify and Printify use the merch connection form below.
                     </p>
                 </div>
             </header>
@@ -317,20 +317,40 @@
                         <span class="publish-status-pill is-disconnected">Disconnected</span>
                         {% endif %}
                     </div>
-                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">Stub connect for Gate 4 status — live Shopify OAuth comes later.</p>
-                    <div class="settings-publish-actions">
-                        {% if shop.get('connected') or shop.get('oauth_complete') %}
-                        <button
-                            class="btn btn-sm btn-disconnect"
-                            type="button"
-                            onclick="openPublishDisconnectModal('shopify', 'Shopify')"
-                        >Disconnect</button>
-                        {% else %}
-                        <form method="post" action="/settings/publish/connect/shopify">
-                            <button class="btn btn-sm btn-connect" type="submit">Connect</button>
-                        </form>
-                        {% endif %}
-                    </div>
+                    <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">
+                        {% if shop.get('shop_name') %}{{ shop.shop_name }}{% else %}Shopify Dev Dashboard app + Printify shop.{% endif %}
+                        {% if shop.get('last_error') %} · {{ shop.last_error }}{% endif %}
+                    </p>
+                    <form method="post" action="/settings/merch/connect" class="settings-merch-grid">
+                        <label>Shopify shop
+                            <input class="input" name="shopify_shop" value="{{ shop.shopify_shop or '' }}" placeholder="crashout-tv">
+                        </label>
+                        <label>Store domain
+                            <input class="input" name="shopify_store_domain" value="{{ shop.shopify_store_domain or '' }}" placeholder="shop.crashout.tv">
+                        </label>
+                        <label>Client ID
+                            <input class="input" name="shopify_client_id" value="" placeholder="{% if shop.has_shopify_client_id %}Saved{% else %}From Dev Dashboard{% endif %}" autocomplete="off">
+                        </label>
+                        <label>Client secret
+                            <input class="input" type="password" name="shopify_client_secret" value="" placeholder="{% if shop.has_shopify_client_secret %}Saved{% else %}From Dev Dashboard{% endif %}" autocomplete="off">
+                        </label>
+                        <label>Printify token
+                            <input class="input" type="password" name="printify_token" value="" placeholder="{% if shop.has_printify_token %}Saved{% else %}Personal access token{% endif %}" autocomplete="off">
+                        </label>
+                        <label>Printify shop ID
+                            <input class="input" name="printify_shop_id" value="{{ shop.printify_shop_id or '' }}">
+                        </label>
+                        <div class="settings-publish-actions" style="grid-column: 1 / -1;">
+                            <button class="btn btn-sm btn-connect" type="submit">Save and test connection</button>
+                            {% if shop.get('connected') or shop.get('oauth_complete') %}
+                            <button
+                                class="btn btn-sm btn-disconnect"
+                                type="button"
+                                onclick="openPublishDisconnectModal('shopify', 'Shopify')"
+                            >Disconnect</button>
+                            {% endif %}
+                        </div>
+                    </form>
                 </div>
             </div>
         </article>

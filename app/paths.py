@@ -26,7 +26,10 @@ HEIGHT_REF_SOURCE_PATH = os.path.join(ASSETS_DIR, "height-ref.png")
 HEIGHT_REF_PATH = os.path.join(ASSETS_DIR, "height-ref.vidu.jpg")
 # Optional archival masters (watermark-cleaned full-bodies) before Vidu flatten.
 CHARACTER_SOURCES_DIR = os.path.join(CHARACTERS_DIR, "sources")
+# Optional merch poses. Until a pose pack is chosen, the composer falls back to portraits.
+CHARACTER_MERCH_DIR = os.path.join(CHARACTERS_DIR, "merch")
 os.makedirs(CHARACTER_SOURCES_DIR, exist_ok=True)
+os.makedirs(CHARACTER_MERCH_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(EPISODES_DIR, exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)

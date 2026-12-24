@@ -201,6 +201,7 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
 from app.studio.naming import episode_date, episode_title_only, strip_stamps
 from app.studio.rename import rename_everywhere
 from app.studio.naming import pitch_name_only as _pitch_name_only
+from app.studio.naming import youtube_title_only as _youtube_title_only
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
@@ -208,6 +209,7 @@ templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
 templates.env.globals["pitch_name_only"] = _pitch_name_only
+templates.env.globals["youtube_title_only"] = _youtube_title_only
 templates.env.filters["episode_title"] = episode_title_only
 templates.env.filters["episode_date"] = episode_date
 templates.env.filters["strip_stamps"] = strip_stamps
@@ -691,11 +693,54 @@ def _channel_is_published(ep: Episode, channel: str) -> bool:
 
 def _all_publish_channels_approved(ep: Episode) -> bool:
     approvals = _ensure_publish_approvals(ep)
-    return all(bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS)
+    return all(bool(approvals.get(key)) for key in SOCIAL_PUBLISH_KEYS)
 
 
 def _all_publish_channels_published(ep: Episode) -> bool:
-    return all(_channel_is_published(ep, key) for key in PUBLISH_APPROVAL_KEYS)
+    return all(_channel_is_published(ep, key) for key in SOCIAL_PUBLISH_KEYS)
+
+
+def _parse_publish_tags(raw: Any) -> List[str]:
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
+    return [part.strip() for part in str(raw or "").split(",") if part.strip()]
+
+
+def _apply_social_form(ep: Episode, form: Any) -> None:
+    """Save Gate 4 social copy from the editable platform cards."""
+    if form is None:
+        return
+    posts = dict(ep.social_posts or {}) if isinstance(ep.social_posts, dict) else {}
+    yt = dict(posts.get("youtube_shorts") or {}) if isinstance(posts.get("youtube_shorts"), dict) else {}
+    tt = dict(posts.get("tiktok") or {}) if isinstance(posts.get("tiktok"), dict) else {}
+    ig = dict(posts.get("instagram_reels") or {}) if isinstance(posts.get("instagram_reels"), dict) else {}
+    if "yt_title" in form:
+        yt["title"] = _youtube_title_only(str(form.get("yt_title") or ""))
+    if "yt_description" in form:
+        yt["description"] = str(form.get("yt_description") or "").strip()
+    if "yt_tags" in form:
+        yt["tags"] = _parse_publish_tags(form.get("yt_tags"))
+    if "tt_caption" in form:
+        tt["caption"] = str(form.get("tt_caption") or "").strip()
+    if "ig_caption" in form:
+        ig["caption"] = str(form.get("ig_caption") or "").strip()
+    posts["youtube_shorts"] = yt
+    posts["tiktok"] = tt
+    posts["instagram_reels"] = ig
+    ep.social_posts = posts
+
+
+def _finalize_gateway_4(ep: Episode) -> None:
+    orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
+    orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
+    seeding_campaign = seeder_agent.generate_seeding_campaign(
+        episode_title=ep.title,
+        merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
+    )
+    ep.seeding_drafts = seeding_campaign
+    ep.status = "WAITING_GATEWAY_5"
+    ep.current_gateway = 5
+    ep.studio_ui_stage = 4
 
 
 def _publish_tab_from_request(request: Request, override: Optional[str] = None) -> str:
@@ -1942,7 +1987,8 @@ def build_context(
         "publish_results": _ensure_publish_results(ep),
         "publish_all_approved": _all_publish_channels_approved(ep),
         "publish_all_published": _all_publish_channels_published(ep),
-        "publish_package_ready": bool(ep.social_posts) or bool(ep.merch_listing),
+        "publish_package_ready": bool(ep.social_posts),
+        "merch_drop": {"status": "none", "products": [], "urls": [], "latest": None},
         "publish_credentials": {},
         "publish_mode": "auto",
     }
@@ -1998,7 +2044,13 @@ def build_context(
     ctx["publish_results"] = _ensure_publish_results(ep)
     ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
     ctx["publish_all_published"] = _all_publish_channels_published(ep)
-    ctx["publish_package_ready"] = bool(ep.social_posts) or bool(ep.merch_listing)
+    ctx["publish_package_ready"] = bool(ep.social_posts)
+    try:
+        from app.merch.store import episode_drop_summary
+
+        ctx["merch_drop"] = episode_drop_summary(ep.id)
+    except Exception:
+        ctx["merch_drop"] = {"status": "none", "products": [], "urls": [], "latest": None}
     if stage == 4 and ctx["publish_package_ready"]:
         ctx["web_form"] = _website_form(ep)
     try:
@@ -2088,6 +2140,12 @@ def ui_home(request: Request, timeframe: str = "24h"):
     snap = studio_dashboard_snapshot(user_id=user_id)
     queue = _studio_queue_cards(user_id=user_id)
     shopify_data = get_shopify_store_metrics(timeframe=timeframe)
+    try:
+        from app.merch.store import dashboard_snapshot
+
+        merch_dash = dashboard_snapshot()
+    except Exception:
+        merch_dash = {"connected": False, "live_product_count": 0, "live_drop_count": 0, "shop_name": ""}
 
     return templates.TemplateResponse(
         request,
@@ -2099,6 +2157,7 @@ def ui_home(request: Request, timeframe: str = "24h"):
             catalog_count=len(queue),
             catalog_cards=queue[:8],
             shopify_metrics=shopify_data,
+            merch_dash=merch_dash,
             selected_timeframe=timeframe,
             metrics_loading=True,
         ),
@@ -5543,6 +5602,12 @@ def ui_approve_gateway_2(request: Request):
         )
         queue_result = enqueue_missing_scene_clips(ep)
         state_manager.save()
+        try:
+            from app.merch.candidates import ensure_candidates
+
+            ensure_candidates(ep)
+        except Exception:
+            logger.exception("Merch candidate generation failed after Gate 2")
     except HTTPException as exc:
         return render(
             request,
@@ -5986,8 +6051,22 @@ def ui_approve_gateway_3(request: Request):
     )
 
 
+@router.post("/ui/publish/social", response_class=HTMLResponse)
+async def ui_save_publish_social(request: Request):
+    """Save edited YouTube / TikTok / Instagram copy from Gate 4."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    if not ep.social_posts:
+        return JSONResponse({"ok": False, "error": "Publish package is not ready yet."}, status_code=400)
+    form = await request.form()
+    _apply_social_form(ep, form)
+    state_manager.save()
+    return JSONResponse({"ok": True})
+
+
 @router.post("/ui/publish/approve/{channel}", response_class=HTMLResponse)
-def ui_approve_publish_channel(request: Request, channel: str):
+async def ui_approve_publish_channel(request: Request, channel: str):
     """Mark one social platform or Shopify listing as approved for Gate 4."""
     user = get_current_user(request)
     user_id = user.id if user else None
@@ -6001,7 +6080,7 @@ def ui_approve_publish_channel(request: Request, channel: str):
             publish_tab=_publish_tab_from_request(request),
             error="Unknown publish channel.",
         )
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6009,6 +6088,8 @@ def ui_approve_publish_channel(request: Request, channel: str):
             publish_tab="shopify" if key == "shopify" else "social",
             error="Publish package is not ready yet. Approve the master video first.",
         )
+    form = await request.form()
+    _apply_social_form(ep, form)
     approvals = _ensure_publish_approvals(ep)
     approvals[key] = True
     ep.publish_approvals = approvals
@@ -6041,7 +6122,7 @@ def ui_publish_single_channel(request: Request, channel: str):
             viewing_stage=4,
             error="Unknown publish channel.",
         )
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6122,12 +6203,12 @@ def ui_publish_single_channel(request: Request, channel: str):
 
 
 @router.post("/ui/publish/approve-social-all", response_class=HTMLResponse)
-def ui_approve_all_social_channels(request: Request):
+async def ui_approve_all_social_channels(request: Request):
     """Approve YouTube Shorts, TikTok, and Instagram Reels together."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6142,6 +6223,8 @@ def ui_approve_all_social_channels(request: Request):
             toast="Publish already authorized",
             toast_kind="info",
         )
+    form = await request.form()
+    _apply_social_form(ep, form)
     approvals = _ensure_publish_approvals(ep)
     for key in SOCIAL_PUBLISH_KEYS:
         approvals[key] = True
@@ -6153,6 +6236,112 @@ def ui_approve_all_social_channels(request: Request):
         "partials/htmx_workspace.html",
         viewing_stage=4,
         toast="YouTube, TikTok & Instagram approved",
+        toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/run-social-all", response_class=HTMLResponse)
+async def ui_publish_all_social_channels(request: Request):
+    """Publish YouTube, TikTok, and Instagram, then sign off Gate 4."""
+    from app.publish.service import publish_channel, publish_mode
+    from app.publish.tiktok import TikTokReconnectRequired
+
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    if not ep.social_posts:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Publish package is not ready yet.",
+        )
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast="Publish already authorized",
+            toast_kind="info",
+        )
+    form = await request.form()
+    _apply_social_form(ep, form)
+    approvals = _ensure_publish_approvals(ep)
+    if not _all_publish_channels_approved(ep):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Approve YouTube, TikTok, and Instagram before publishing.",
+        )
+    state_manager.save()
+
+    resumed = str(request.query_params.get("resumed") or "") == "1"
+    for key in SOCIAL_PUBLISH_KEYS:
+        if _channel_is_published(ep, key):
+            continue
+        label = PUBLISH_CHANNEL_LABELS.get(key, key)
+        try:
+            result = publish_channel(ep, key)
+        except Exception as exc:
+            if key == "tiktok" and isinstance(exc, TikTokReconnectRequired) and not resumed:
+                logger.info("TikTok authorization needs renewal before publishing; starting reconnect")
+                return_to = "/studio?" + urlencode(
+                    {
+                        "stage": "4",
+                        "episode": str(ep.id),
+                        "tiktok_publish": "resume",
+                    }
+                )
+                oauth_url = "/oauth/tiktok/start?" + urlencode({"next": return_to})
+                if request.headers.get("HX-Request") == "true":
+                    return HTMLResponse("", headers={"HX-Redirect": oauth_url})
+                return RedirectResponse(oauth_url, status_code=303)
+            logger.exception("Publish %s failed", key)
+            results = _ensure_publish_results(ep)
+            results[key] = {
+                "status": "failed",
+                "mode": publish_mode(),
+                "message": str(exc),
+                "published_at": None,
+            }
+            ep.publish_results = results
+            state_manager.save()
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=4,
+                error=f"{label} publish failed: {exc}",
+            )
+        results = _ensure_publish_results(ep)
+        results[key] = result
+        ep.publish_results = results
+        mode = str(result.get("mode") or publish_mode())
+        orchestrator.log(ep.id, f"Gate 4 channel published ({mode}): {label}")
+        state_manager.save()
+
+    if not _all_publish_channels_published(ep):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="YouTube, TikTok, and Instagram must publish before sign-off.",
+        )
+    try:
+        _finalize_gateway_4(ep)
+        state_manager.save()
+    except Exception as exc:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=str(exc),
+        )
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="Published to YouTube, TikTok, and Instagram",
         toast_kind="ok",
     )
 
@@ -6226,7 +6415,7 @@ def ui_approve_gateway_4(request: Request):
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
-        if not (ep.social_posts or ep.merch_listing):
+        if not ep.social_posts:
             return render(
                 request,
                 "partials/htmx_workspace.html",
@@ -6240,18 +6429,9 @@ def ui_approve_gateway_4(request: Request):
                 "partials/htmx_workspace.html",
                 viewing_stage=4,
                 publish_tab=_publish_tab_from_request(request),
-                error="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) before final sign-off.",
+                error="Publish YouTube, TikTok, and Instagram before final sign-off.",
             )
-        orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
-        orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
-        seeding_campaign = seeder_agent.generate_seeding_campaign(
-            episode_title=ep.title,
-            merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
-        )
-        ep.seeding_drafts = seeding_campaign
-        ep.status = "WAITING_GATEWAY_5"
-        ep.current_gateway = 5
-        ep.studio_ui_stage = 4
+        _finalize_gateway_4(ep)
         state_manager.save()
     except Exception as exc:
         return render(
@@ -6308,13 +6488,6 @@ def ui_episodes_page(request: Request):
     user = get_current_user(request)
     user_id = user.id if user else None
     _ensure_episode(user_id=user_id)
-    try:
-        from app.public_api.services import admin as website_admin
-
-        web_records = website_admin.episode_records()
-    except Exception:
-        logger.exception("Website details are unavailable")
-        web_records = None
     return templates.TemplateResponse(
         request,
         "episodes.html",
@@ -6323,7 +6496,6 @@ def ui_episodes_page(request: Request):
             "episodes",
             episodes=list_final_episodes_sorted(user_id=user_id),
             active_id=state_manager.active_episode_id,
-            web_records=web_records,
         ),
     )
 

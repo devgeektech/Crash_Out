@@ -95,6 +95,7 @@ Crash_Out/
 | `/studio` | In-progress HITL pipeline (create / work shows here) |
 | `/episodes` | **Finished** library only (cleared all gateways) |
 | `/characters` | Character library |
+| `/merch` | Merch punchline review, theme blanks, and Drops |
 
 ## Episode storage
 

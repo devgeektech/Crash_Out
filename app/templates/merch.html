@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Merch Drops — Crash Out{% endblock %}
+
+{% block content %}
+<section class="page-shell merch-page">
+    <div class="page-head">
+        <div>
+            <h1>Merch Drops</h1>
+            <p class="muted">Approve a wearable punchline, design a multi-product Drop, then publish through Printify.</p>
+        </div>
+        <div class="page-head-actions">
+            <a class="btn btn-ghost" href="/settings?focus=publishing#publishing">Store connections</a>
+        </div>
+    </div>
+
+    <article class="panel merch-status-card">
+        <div class="merch-status-row">
+            <div>
+                <h2>Store status</h2>
+                <p class="muted">
+                    {% if dashboard.connected %}
+                    Connected{% if dashboard.shop_name %} · {{ dashboard.shop_name }}{% endif %}
+                    {% else %}
+                    Disconnected. Add Shopify and Printify credentials in Settings when they arrive.
+                    {% endif %}
+                </p>
+            </div>
+            <span class="publish-status-pill {% if dashboard.connected %}is-connected{% else %}is-disconnected{% endif %}">
+                {% if dashboard.connected %}Connected{% else %}Disconnected{% endif %}
+            </span>
+        </div>
+        <p class="muted merch-status-meta">{{ dashboard.live_drop_count }} live Drop{{ '' if dashboard.live_drop_count == 1 else 's' }} · {{ dashboard.live_product_count }} live product{{ '' if dashboard.live_product_count == 1 else 's' }}</p>
+    </article>
+
+    <article class="panel">
+        <header class="panel-header">
+            <div>
+                <h2>Punchline review</h2>
+                <p class="muted">Keep only the lines worth wearing. Most episodes can ship with no Drop.</p>
+            </div>
+        </header>
+        {% if not review %}
+        <p class="muted">No episode scripts yet. Approve a script first, then return here.</p>
+        {% endif %}
+        {% for item in review %}
+        <section class="merch-episode-block">
+            <div class="merch-episode-head">
+                <h3>{{ item.title }}</h3>
+                <span class="muted">{{ item.pending_count }} pending</span>
+            </div>
+            {% if not item.candidates %}
+            <form method="post" action="/merch/episodes/{{ item.episode_id }}/generate" style="margin: 0.5rem 0 0.75rem;">
+                <button class="btn btn-sm" type="submit">Generate punchlines</button>
+            </form>
+            {% endif %}
+            {% for cand in item.candidates %}
+            <form class="merch-candidate {% if cand.status != 'pending' %}is-{{ cand.status }}{% endif %}" method="post" action="/merch/candidates/{{ cand.id }}/approve">
+                <input class="input" name="punchline" value="{{ cand.punchline }}" {% if cand.status != 'pending' %}readonly{% endif %}>
+                <select class="input" name="character_id" {% if cand.status != 'pending' %}disabled{% endif %}>
+                    {% for ch in characters %}
+                    <option value="{{ ch.id }}" {% if ch.id == cand.character_id %}selected{% endif %}>{{ ch.name }}</option>
+                    {% endfor %}
+                </select>
+                <span class="badge">{{ cand.status }}</span>
+                {% if cand.status == 'pending' %}
+                <button class="btn btn-sm btn-primary" type="submit">Approve Drop</button>
+                <button class="btn btn-sm btn-ghost" type="submit" formmethod="post" formaction="/merch/candidates/{{ cand.id }}/reject">Reject</button>
+                {% endif %}
+            </form>
+            {% endfor %}
+            <form class="merch-add-line" method="post" action="/merch/candidates/add">
+                <input type="hidden" name="episode_id" value="{{ item.episode_id }}">
+                <input class="input" name="punchline" placeholder="Add a wearable punchline" required>
+                <select class="input" name="character_id">
+                    {% for ch in characters %}
+                    <option value="{{ ch.id }}">{{ ch.name }}</option>
+                    {% endfor %}
+                </select>
+                <button class="btn btn-sm" type="submit">Add line</button>
+            </form>
+            {% if item.drops %}
+            <div class="merch-drop-links">
+                {% for drop in item.drops %}
+                <a href="/merch/drops/{{ drop.id }}">{{ drop.punchline }} · {{ drop.status }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </article>
+
+    <article class="panel" id="blanks">
+        <header class="panel-header">
+            <div>
+                <h2>Theme blanks</h2>
+                <p class="muted">Enable the products used by the Shopify theme. Fill Printify IDs when the store team sends them.</p>
+            </div>
+        </header>
+        {% for blank in blanks %}
+        <form class="merch-blank-form" method="post" action="/merch/blanks/{{ blank.id }}">
+            <div class="merch-blank-grid">
+                <label>Label <input class="input" name="label" value="{{ blank.label }}"></label>
+                <label>Type <input class="input" name="product_type" value="{{ blank.product_type }}"></label>
+                <label>Blueprint ID <input class="input" name="printify_blueprint_id" value="{{ blank.printify_blueprint_id or '' }}"></label>
+                <label>Provider ID <input class="input" name="printify_provider_id" value="{{ blank.printify_provider_id or '' }}"></label>
+                <label class="full">Variant IDs <input class="input" name="variant_ids" value="{{ blank.variant_ids|join(', ') }}" placeholder="Comma-separated Printify variant IDs"></label>
+                <label>Colors <input class="input" name="colors" value="{{ blank.colors }}"></label>
+                <label>Sizes <input class="input" name="sizes" value="{{ blank.sizes }}"></label>
+                <label>Print width <input class="input" name="print_width" value="{{ blank.print_width }}"></label>
+                <label>Print height <input class="input" name="print_height" value="{{ blank.print_height }}"></label>
+                <label>Retail USD <input class="input" name="retail_price_usd" value="{{ '%.2f'|format(blank.retail_price_usd) }}"></label>
+                <label>Sort <input class="input" name="sort_order" value="{{ blank.sort_order }}"></label>
+            </div>
+            <div class="merch-blank-actions">
+                <label class="check-row"><input type="checkbox" name="enabled" value="1" {% if blank.enabled %}checked{% endif %}> Enabled</label>
+                <label class="check-row"><input type="checkbox" name="collection_under_15" value="1" {% if blank.collection_under_15 %}checked{% endif %}> Under $15</label>
+                <button class="btn btn-sm btn-primary" type="submit">Save blank</button>
+            </div>
+        </form>
+        {% endfor %}
+    </article>
+
+    <article class="panel" id="poses">
+        <header class="panel-header">
+            <div>
+                <h2>Merch poses</h2>
+                <p class="muted">Optional. Until a pose pack is chosen, Drops use the character portrait.</p>
+            </div>
+        </header>
+        <div class="merch-pose-grid">
+            {% for ch in characters %}
+            <form class="merch-pose-card" method="post" action="/merch/poses/{{ ch.id }}" enctype="multipart/form-data">
+                <strong>{{ ch.name }}</strong>
+                <input class="input" type="file" name="pose" accept="image/png,image/webp,image/jpeg" required>
+                <button class="btn btn-sm" type="submit">Upload pose</button>
+            </form>
+            {% endfor %}
+        </div>
+    </article>
+</section>
+{% endblock %}

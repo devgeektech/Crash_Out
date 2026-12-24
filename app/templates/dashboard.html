@@ -214,13 +214,10 @@
                         </h2>
                     </div>
                     <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">
-                        Store connection, apparel catalog items, and hoodie merch sales tracking per episode punchline.
+                        Printify and Shopify Drop status. Episode publishing does not wait on merch.
                     </p>
                 </div>
-                <span style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; text-transform: uppercase; font-size: var(--fs-meta); padding: 0.32rem 0.6rem; letter-spacing: 0.06em; background: #fff7ed; color: #c2410c; border: 1.5px solid #fdba74; border-radius: 999px;">
-                    <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ea580c;"></span>
-                    Coming Soon
-                </span>
+                <a class="btn btn-sm btn-ghost" href="/merch">Open Merch Drops</a>
             </div>
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem;">
@@ -237,16 +234,16 @@
                                     <div class="muted" style="font-size: var(--fs-meta);">E-Commerce Engine</div>
                                 </div>
                             </div>
-                            <span style="font-size: var(--fs-meta); font-weight: 700; background: #fff7ed; color: #c2410c; padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid #fed7aa;">
-                                Setup Required
+                            <span class="publish-status-pill {% if merch_dash.connected %}is-connected{% else %}is-disconnected{% endif %}">
+                                {% if merch_dash.connected %}Connected{% else %}Disconnected{% endif %}
                             </span>
                         </div>
                         <div style="margin: 0.9rem 0 0.4rem; font-size: var(--fs-section); font-weight: 800; color: var(--text); letter-spacing: -0.02em;">
-                            Print-on-Demand
+                            {% if merch_dash.shop_name %}{{ merch_dash.shop_name }}{% else %}Printify + Shopify{% endif %}
                         </div>
                     </div>
                     <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
-                        Shopify & Stripe webhooks · In development
+                        {% if merch_dash.connected %}Store credentials tested{% else %}Add credentials in Settings when they arrive{% endif %}
                     </div>
                 </div>
 
@@ -268,12 +265,12 @@
                             </span>
                         </div>
                         <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
-                            <span style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand); letter-spacing: -0.03em; line-height: 1;">—</span>
-                            <span class="muted" style="font-size: var(--fs-body); font-weight: 500;">active items</span>
+                            <span style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand); letter-spacing: -0.03em; line-height: 1;">{{ merch_dash.live_product_count or 0 }}</span>
+                            <span class="muted" style="font-size: var(--fs-body); font-weight: 500;">live products</span>
                         </div>
                     </div>
                     <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
-                        Automated hoodie punchlines from Agent 3
+                        {{ merch_dash.live_drop_count or 0 }} live Drop{{ '' if (merch_dash.live_drop_count or 0) == 1 else 's' }}
                     </div>
                 </div>
 
@@ -290,17 +287,17 @@
                                     <div class="muted" style="font-size: var(--fs-meta);">Gross Revenue</div>
                                 </div>
                             </div>
-                            <span style="font-size: var(--fs-meta); font-weight: 700; background: #ecfdf5; color: #047857; padding: 0.18rem 0.55rem; border-radius: 999px;">
-                                Live
+                            <span style="font-size: var(--fs-meta); font-weight: 700; background: var(--surface-2); color: var(--muted); padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid var(--border);">
+                                {% if merch_dash.connected %}Store{% else %}Waiting{% endif %}
                             </span>
                         </div>
                         <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
-                            <span style="font-size: var(--fs-stat); font-weight: 800; color: #10b981; letter-spacing: -0.03em; line-height: 1;">$0.00</span>
+                            <span style="font-size: var(--fs-stat); font-weight: 800; color: #10b981; letter-spacing: -0.03em; line-height: 1;">—</span>
                             <span class="muted" style="font-size: var(--fs-body); font-weight: 500;">USD</span>
                         </div>
                     </div>
                     <div class="muted" style="font-size: var(--fs-body); padding-top: 0.55rem; border-top: 1px dashed var(--border); margin-top: 0.4rem;">
-                        Sales conversion tracked per episode
+                        Order totals appear after Shopify order access is confirmed
                     </div>
                 </div>
             </div>

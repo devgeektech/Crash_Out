@@ -97,7 +97,14 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
     ig_client = instagram_credentials_ready(require_token=False)
     ig_token = instagram_credentials_ready(require_token=True)
     ig_connected = instagram_is_connected()
-    shop_connected = shopify_is_connected()
+    try:
+        from app.merch.store import get_connections
+
+        merch_conn = get_connections()
+        shop_connected = bool(merch_conn.get("shopify_connected") and merch_conn.get("printify_connected"))
+    except Exception:
+        merch_conn = {}
+        shop_connected = shopify_is_connected()
 
     db_status: Dict[str, Any] = {}
     try:
@@ -116,7 +123,7 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
                 base["oauth_complete"] = True
             elif not base.get("connected"):
                 base["oauth_complete"] = False
-        elif extra.get("connected"):
+        elif platform != "shopify" and extra.get("connected"):
             base["connected"] = True
             base["oauth_complete"] = True
         if extra.get("username"):
@@ -163,9 +170,19 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
             "shopify",
             {
                 "connected": shop_connected,
-                "client_configured": True,
+                "client_configured": bool(
+                    merch_conn.get("has_shopify_client_id") and merch_conn.get("has_printify_token")
+                ),
                 "oauth_complete": shop_connected,
-                "stub": True,
+                "stub": False,
+                "shopify_shop": merch_conn.get("shopify_shop") or "",
+                "shopify_store_domain": merch_conn.get("shopify_store_domain") or "",
+                "printify_shop_id": merch_conn.get("printify_shop_id") or "",
+                "shop_name": merch_conn.get("shop_name") or "",
+                "last_error": merch_conn.get("last_error") or "",
+                "has_shopify_client_id": bool(merch_conn.get("has_shopify_client_id")),
+                "has_shopify_client_secret": bool(merch_conn.get("has_shopify_client_secret")),
+                "has_printify_token": bool(merch_conn.get("has_printify_token")),
             },
         ),
     }

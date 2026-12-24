@@ -12,10 +12,6 @@
         </div>
         {% if not_live %}
         <span class="badge badge-warn">Not live yet</span>
-        {% else %}
-        {% set web_record = record %}
-        {% set oob_toast = false %}
-        {% include "partials/episode_visibility.html" %}
         {% endif %}
     </div>
 

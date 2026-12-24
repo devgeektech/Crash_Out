@@ -369,8 +369,7 @@ def settings_publish_connect(request: Request, platform: str):
             uname = str(profile.get("username") or "").strip()
             return _instagram_connected_redirect(uname)
         else:
-            set_shopify_connected(True)
-            toast = f"{labels[key]} connected (stub) — Gate 4 will show Connected."
+            toast = "Use the Shopify / Printify form to save credentials and test the connection."
     except Exception as exc:
         if key == "instagram":
             from app.publish.oauth_routes import connection_result_page
@@ -464,7 +463,9 @@ def settings_publish_disconnect(request: Request, platform: str):
         elif key == "instagram":
             clear_instagram_connection(user_id=user.id)
         else:
-            clear_shopify_connection()
+            from app.merch.pipeline import disconnect_stores
+
+            disconnect_stores()
     except Exception as exc:
         return templates.TemplateResponse(
             request,

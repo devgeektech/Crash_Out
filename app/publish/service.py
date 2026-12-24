@@ -103,15 +103,24 @@ def publish_channel(ep: Episode, channel: str) -> Dict[str, Any]:
     mode = publish_mode()
 
     if key == "shopify":
-        listing = ep.merch_listing if isinstance(ep.merch_listing, dict) else {}
-        if mode == "live":
-            raise RuntimeError("Shopify live publish is not configured.")
-        result = publish_shopify_listing(
-            listing=listing,
-            punchline=str(ep.merch_punchline or ""),
-        )
-        result["published_at"] = time.time()
-        return result
+        from app.merch.store import episode_drop_summary
+
+        summary = episode_drop_summary(ep.id)
+        latest = summary.get("latest") or {}
+        url = (summary.get("urls") or [None])[0]
+        return {
+            "status": "published" if summary.get("status") == "live" else "skipped",
+            "mode": "merch",
+            "platform": "shopify",
+            "message": (
+                "Merch Drop is live."
+                if summary.get("status") == "live"
+                else "Merch is optional. Open Merch Drops to design and publish a Drop."
+            ),
+            "url": url,
+            "published_at": time.time(),
+            "raw": {"drop_id": latest.get("id"), "status": summary.get("status")},
+        }
 
     video_path, path_err = resolve_master_video_path(ep)
     if not video_path:

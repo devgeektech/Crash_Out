@@ -3166,6 +3166,17 @@ a {
     max-height: none;
 }
 
+.publish-field-input {
+    width: 100%;
+    font-weight: 400;
+}
+
+textarea.publish-field-input {
+    min-height: 5.5rem;
+    resize: vertical;
+    line-height: 1.45;
+}
+
 .publish-field-value-tags {
     white-space: normal;
     line-height: 1.25;
@@ -3199,6 +3210,12 @@ a {
 
 .publish-platform-actions .btn {
     width: 100%;
+}
+
+.publish-shopify-card .publish-platform-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
 }
 
 .publish-shopify-card {
@@ -9240,4 +9257,252 @@ div.artwork-blank {
 .char-editor textarea {
     field-sizing: content;
     min-height: 2.4rem;
+}
+
+/* Merch Drops */
+.merch-page .panel { margin-bottom: 1rem; }
+.merch-status-row,
+.merch-episode-head,
+.merch-blank-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+.merch-status-card h2,
+.merch-page h2,
+.merch-page h3 { font-weight: 700; margin: 0; }
+.merch-status-meta { margin: 0.55rem 0 0; font-weight: 400; }
+.merch-episode-block {
+    border-top: 1px solid var(--border);
+    padding: 0.9rem 0 0.4rem;
+}
+.merch-episode-block:first-of-type { border-top: 0; }
+.merch-candidate,
+.merch-add-line {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) 140px auto auto auto;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.55rem 0;
+}
+.merch-candidate.is-rejected,
+.merch-candidate.is-approved { opacity: 0.78; }
+.merch-drop-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin: 0.4rem 0 0.7rem;
+    font-weight: 400;
+}
+.merch-blank-form {
+    border-top: 1px solid var(--border);
+    padding: 0.85rem 0;
+}
+.merch-blank-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.65rem;
+}
+.merch-blank-grid label,
+.merch-pose-card { font-weight: 400; }
+.merch-blank-grid .full { grid-column: 1 / -1; }
+.merch-blank-actions { margin-top: 0.65rem; justify-content: flex-start; }
+.merch-pose-grid,
+.merch-product-grid,
+.merch-blank-picks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+}
+.merch-pose-card,
+.merch-product-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem;
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+.merch-product-card img { width: 100%; border-radius: 8px; background: #0b0b0f; }
+.merch-error { color: #b91c1c; font-weight: 400; }
+.settings-merch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.65rem;
+    margin-top: 0.75rem;
+}
+.settings-merch-grid label { font-weight: 400; }
+@media (max-width: 980px) {
+    .merch-candidate,
+    .merch-add-line { grid-template-columns: 1fr; }
+}
+
+.episodes-search {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 300px;
+    max-width: 100%;
+}
+
+.episodes-search .input {
+    width: 100%;
+}
+
+.episodes-col-id { width: 80px; }
+.episodes-col-date { width: 130px; }
+.episodes-col-status { width: 140px; }
+.episodes-col-actions { width: 220px; }
+.episodes-date { white-space: nowrap; }
+.episodes-actions { white-space: nowrap; }
+.episodes-action-row {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+}
+
+.pitch-quick-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+}
+
+.pitch-quick-modal.is-open {
+    display: flex;
+}
+
+.pitch-quick-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(18, 10, 22, 0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+.pitch-quick-modal-panel {
+    position: relative;
+    z-index: 1;
+    width: min(820px, 100%);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #ffffff;
+    color: var(--text, #1a1220);
+    border: 1px solid rgba(255, 200, 224, 0.9);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(26, 18, 32, 0.28);
+}
+
+.pitch-quick-modal-head,
+.pitch-quick-modal-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.9rem 1.05rem;
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+}
+
+.pitch-quick-modal-foot {
+    border-bottom: 0;
+    border-top: 1px solid var(--border);
+}
+
+.pitch-quick-modal-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.pitch-quick-modal-title {
+    margin: 0.4rem 0 0;
+    font-size: var(--fs-card);
+    font-weight: 700;
+    color: var(--text);
+}
+
+.pitch-quick-modal-close {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.25rem;
+    line-height: 1;
+    padding: 0.25rem 0.45rem;
+    cursor: pointer;
+}
+
+.pitch-quick-modal-body {
+    padding: 1rem 1.05rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    background: #ffffff;
+}
+
+.pitch-quick-modal-hook,
+.pitch-quick-modal-block {
+    padding: 0.7rem 0.8rem;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.pitch-quick-modal-hook {
+    background: var(--brand-soft);
+    border-left: 3px solid var(--brand);
+}
+
+.pitch-quick-modal-hook strong,
+.pitch-quick-modal-block strong {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: var(--fs-body);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pitch-quick-modal-hook strong {
+    color: var(--brand);
+}
+
+.pitch-quick-modal-hook p,
+.pitch-quick-modal-block p,
+.pitch-quick-modal-block span {
+    margin: 0;
+    font-size: var(--fs-body);
+    font-weight: 400;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-line;
+}
+
+.pitch-quick-modal-merch {
+    color: var(--brand) !important;
+    font-weight: 600 !important;
+}
+
+.pitch-quick-modal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0.65rem;
+}
+
+.pitch-quick-modal-foot-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
 }

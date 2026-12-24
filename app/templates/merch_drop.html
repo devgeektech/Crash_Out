@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ drop.punchline }} — Merch Drop{% endblock %}
+
+{% block content %}
+<section class="page-shell merch-page">
+    <div class="page-head">
+        <div>
+            <h1>{{ drop.punchline }}</h1>
+            <p class="muted">{{ episode_title }} · {{ drop.character_id|title }} · {{ drop.status }}</p>
+        </div>
+        <div class="page-head-actions">
+            <a class="btn btn-ghost" href="/merch">Back to Merch</a>
+        </div>
+    </div>
+
+    {% if drop.error_message %}
+    <div class="panel merch-error">{{ drop.error_message }}</div>
+    {% endif %}
+    {% if job.status == 'running' %}
+    <div class="panel">Publishing is running. Refresh this page in a moment.</div>
+    {% endif %}
+
+    <form class="panel" method="post" action="/merch/drops/{{ drop.id }}/design">
+        <header class="panel-header">
+            <div>
+                <h2>Design Drop</h2>
+                <p class="muted">One punchline creates every selected theme blank as its own product.</p>
+            </div>
+        </header>
+        <div class="merch-blank-grid">
+            <label class="full">Punchline <input class="input" name="punchline" value="{{ drop.punchline }}"></label>
+            <label>Character
+                <select class="input" name="character_id">
+                    {% for ch in characters %}
+                    <option value="{{ ch.id }}" {% if drop.character_id == ch.id %}selected{% endif %}>{{ ch.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Pose
+                <select class="input" name="pose_id">
+                    <option value="portrait" {% if drop.pose_id == 'portrait' %}selected{% endif %}>Portrait fallback</option>
+                    <option value="merch" {% if drop.pose_id == 'merch' %}selected{% endif %}>Uploaded merch pose</option>
+                </select>
+            </label>
+        </div>
+        <div class="merch-blank-picks">
+            {% for blank in blanks %}
+            <label class="check-row">
+                <input type="checkbox" name="blank_id" value="{{ blank.id }}"
+                    {% if blank.id in selected_blank_ids or (not selected_blank_ids and blank.enabled) %}checked{% endif %}
+                    {% if not blank.enabled %}disabled{% endif %}>
+                {{ blank.label }} · ${{ '%.2f'|format(blank.retail_price_usd) }}
+                {% if not blank.enabled %}<span class="muted">disabled</span>{% endif %}
+            </label>
+            {% endfor %}
+        </div>
+        {% if not enabled_blanks %}
+        <p class="muted">Enable at least one theme blank on the Merch page before designing.</p>
+        {% endif %}
+        <button class="btn btn-primary" type="submit">Design Drop</button>
+    </form>
+
+    <article class="panel">
+        <header class="panel-header">
+            <div>
+                <h2>Products</h2>
+                <p class="muted">Local mockups appear after design. Live Shopify links appear after publish.</p>
+            </div>
+        </header>
+        {% if not products %}
+        <p class="muted">No products yet. Enable theme blanks, then design this Drop.</p>
+        {% endif %}
+        <div class="merch-product-grid">
+            {% for product in products %}
+            <div class="merch-product-card">
+                {% if product.mockup_url %}
+                <img src="{{ product.mockup_url }}" alt="{{ product.title }}">
+                {% endif %}
+                <strong>{{ product.title }}</strong>
+                <span class="muted">{{ product.status }} · ${{ '%.2f'|format(product.retail_price_usd or 0) }}</span>
+                {% if product.shopify_url %}
+                <a href="{{ product.shopify_url }}" target="_blank" rel="noopener noreferrer">Open in Shopify</a>
+                {% endif %}
+                {% if product.error_message %}
+                <span class="muted">{{ product.error_message }}</span>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% if drop.status in ['designed', 'failed', 'live'] %}
+        <form method="post" action="/merch/drops/{{ drop.id }}/publish" style="margin-top: 1rem;">
+            <button class="btn btn-primary" type="submit">
+                {% if connections.shopify_connected and connections.printify_connected %}
+                Publish to Printify / Shopify
+                {% else %}
+                Publish when store credentials are connected
+                {% endif %}
+            </button>
+        </form>
+        {% endif %}
+    </article>
+</section>
+{% endblock %}

@@ -92,7 +92,7 @@ class Agent3Publisher:
         yt_title = pitch_name_only(episode_title) or (episode_title or "").strip() or "Crash Out"
         social = {
             "youtube_shorts": {
-                "title": f"{yt_title} #CrashOut #GenZ #Shorts",
+                "title": yt_title,
                 "description": (
                     f"Dad is having a full public meltdown. Watch the full animated episode!\n\n"
                     f"🛒 Official Limited Merch Drop ('{merch_punchline}'): https://crashout.shop/products/{episode_id}\n\n"

@@ -1822,8 +1822,28 @@
     };
     window.startDummyPublishChannel = window.startPublishChannel;
 
-    /** Final authorize after every channel is published. */
-    window.startPublishAuthorize = async function (btn) {
+    function socialPublishFormData() {
+        const form = document.getElementById("publish-social-form");
+        return form ? new FormData(form) : new FormData();
+    }
+
+    async function saveSocialPublishCopy() {
+        const form = document.getElementById("publish-social-form");
+        if (!form) return true;
+        const response = await fetch("/ui/publish/social", {
+            method: "POST",
+            body: socialPublishFormData(),
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        });
+        if (!response.ok) {
+            throw new Error("Could not save the social copy before publishing.");
+        }
+        return true;
+    }
+
+    async function runSocialPublishAll(btn, options) {
+        const resumed = Boolean(options && options.resumed);
         const overlay = document.getElementById("publish-run-overlay");
         const statusEl = document.getElementById("publish-run-status");
         const titleEl = document.getElementById("publish-run-title");
@@ -1837,29 +1857,33 @@
 
         overlay.hidden = false;
         document.body.classList.add("publish-run-open");
-        if (titleEl) titleEl.textContent = "Finalizing publish";
-        if (subEl) subEl.textContent = "Locking Gate 4 package sign-off.";
+        if (titleEl) titleEl.textContent = "Publishing episode";
+        if (subEl) subEl.textContent = "Posting to YouTube, TikTok, and Instagram.";
 
         document.querySelectorAll("#publish-run-steps [data-step]").forEach((item) => {
             item.hidden = false;
             item.classList.remove("is-pending", "is-active", "is-done");
-            item.classList.add("is-done");
+            item.classList.add("is-pending");
         });
-        setPublishRunStep("done", "is-active");
-        if (statusEl) statusEl.textContent = "Saving publish sign-off…";
-        await sleep(500);
+        setPublishRunStep("youtube", "is-active");
+        if (statusEl) statusEl.textContent = "Publishing YouTube, TikTok, and Instagram…";
 
         try {
+            if (!resumed) {
+                await saveSocialPublishCopy();
+            }
+            const publishUrl = "/ui/publish/run-social-all" + (resumed ? "?resumed=1" : "");
             if (window.htmx) {
-                window.htmx.ajax("POST", "/ui/gateway/4/approve", {
+                window.htmx.ajax("POST", publishUrl, {
                     target: "#workspace",
                     swap: "outerHTML",
                     indicator: "#busy",
+                    values: Object.fromEntries(socialPublishFormData().entries()),
                 });
             } else {
                 const form = document.createElement("form");
                 form.method = "POST";
-                form.action = "/ui/gateway/4/approve";
+                form.action = publishUrl;
                 document.body.appendChild(form);
                 form.submit();
             }
@@ -1875,6 +1899,29 @@
                 window.showInAppToast(String(err && err.message ? err.message : err), "error");
             }
         }
+        return false;
+    }
+
+    /** Confirm, then publish YouTube, TikTok, and Instagram together. */
+    window.startPublishAuthorize = async function (btn) {
+        const shopifyApproved = Boolean(btn && btn.getAttribute("data-shopify-approved") === "1");
+        if (typeof window.openAppConfirm !== "function") {
+            return runSocialPublishAll(btn);
+        }
+        window.openAppConfirm({
+            title: shopifyApproved ? "Check everything before publish" : "Shopify is not approved",
+            message: shopifyApproved
+                ? "Shopify is approved. Check the YouTube, TikTok, Instagram, and Shopify details carefully before publishing. Confirm to post this episode to all three social platforms."
+                : "Shopify is not approved. YouTube, TikTok, and Instagram can still publish. Do you still want to proceed with Publish?",
+            confirmLabel: "Confirm",
+            kind: shopifyApproved ? "action" : "warn",
+            action: {
+                type: "callback",
+                run: function () {
+                    runSocialPublishAll(btn);
+                },
+            },
+        });
         return false;
     };
     window.startDummyPublishAuthorize = window.startPublishAuthorize;
@@ -1896,8 +1943,8 @@
         if (window.history && window.history.replaceState) {
             window.history.replaceState(window.history.state, "", cleanUrl);
         }
-        if (window.startPublishChannel) {
-            window.startPublishChannel("tiktok", null, { resumed: true });
+        if (window.startPublishAuthorize) {
+            runSocialPublishAll(document.getElementById("authorize-publish-btn"), { resumed: true });
         }
     }
 
