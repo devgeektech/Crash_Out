@@ -1,6 +1,7 @@
 """Storage for submissions from the public website's suggestion form."""
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,12 @@ MAX_NAME_CHARS = 100
 MAX_EMAIL_CHARS = 255
 MAX_CATEGORY_CHARS = 60
 MAX_MESSAGE_CHARS = 20000
+MAX_POLICY_VERSION_CHARS = 40
+
+# Recorded on each accepted submission. Bump when the website consent text changes.
+CONSENT_POLICY_VERSION = (
+    os.getenv("SUGGESTION_CONSENT_POLICY_VERSION") or "2026-12-24"
+).strip()[:MAX_POLICY_VERSION_CHARS] or "2026-12-24"
 
 # The choices in the website form's "Category" dropdown.
 CATEGORIES = (
@@ -32,16 +39,27 @@ STATUSES = ("New", "Reviewed", "Used", "Rejected")
 _DISPLAY_TZ = ZoneInfo("America/New_York")
 
 
-def create_suggestion(*, name: str, email: str, category: str, message: str) -> int:
+def create_suggestion(
+    *,
+    name: str,
+    email: str,
+    category: str,
+    message: str,
+    consent_accepted: bool,
+    consent_policy_version: str = CONSENT_POLICY_VERSION,
+) -> int:
     init_db()
     with get_conn() as conn:
         row = conn.execute(
             """
-            INSERT INTO website_suggestions (name, email, category, message)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO website_suggestions (
+                name, email, category, message,
+                consent_accepted, consent_accepted_at, consent_policy_version
+            )
+            VALUES (?, ?, ?, ?, ?, NOW(), ?)
             RETURNING id
             """,
-            (name, email, category, message),
+            (name, email, category, message, bool(consent_accepted), consent_policy_version),
         ).fetchone()
     return int(row["id"])
 
@@ -82,7 +100,8 @@ def list_suggestions(
         offset = (page - 1) * page_size
         rows = conn.execute(
             f"""
-            SELECT id, name, email, category, message, status, pitch_signal_id, created_at
+            SELECT id, name, email, category, message, status, pitch_signal_id, created_at,
+                   consent_accepted, consent_accepted_at, consent_policy_version
             FROM website_suggestions {where}
             ORDER BY created_at DESC, id DESC
             LIMIT ? OFFSET ?
@@ -99,6 +118,8 @@ def list_suggestions(
     items = [dict(r) for r in rows]
     for item in items:
         item["created_at"] = item["created_at"].astimezone(_DISPLAY_TZ)
+        if item.get("consent_accepted_at") is not None:
+            item["consent_accepted_at"] = item["consent_accepted_at"].astimezone(_DISPLAY_TZ)
 
     return {
         "items": items,

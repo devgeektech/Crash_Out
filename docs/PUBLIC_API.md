@@ -226,10 +226,12 @@ Limit per 10 minutes: 5 per email address and 30 per calling IP. If your server 
 `POST /api/public/suggestions`
 
 ```json
-{ "name": "John", "email": "john@example.com", "category": "Family Chaos", "message": "...", "hp_field": "" }
+{ "name": "John", "email": "john@example.com", "category": "Family Chaos", "message": "...", "hp_field": "", "consent_accepted": true }
 ```
 
 The form's `category` choices: `Tech Burnout`, `Work Drama`, `School Stress`, `Family Chaos`, `Dating & Relationships`, `Roommate Wars`, `Neighbor & HOA Beef`, `Money Problems`, `Customer Service`, `Everything Else`.
+
+`consent_accepted` is required and must be JSON `true`. Missing, `false`, or any other value is `422` with `errors.consent_accepted`. The server stores the consent flag, the server-side acceptance time, and the current policy version (`2026-12-24` unless `SUGGESTION_CONSENT_POLICY_VERSION` is set). The website does not need to send a timestamp or policy version.
 
 `201 {"success": true, "message": "...", "id": 12}`. Errors: `422` (with `errors` per field), `429`, `503`. Keep `hp_field` as a hidden, empty input; it catches bots.
 
