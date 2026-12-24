@@ -652,6 +652,12 @@ class StateManager:
             self.active_episode_id = self._preferred_active_id()
         self._scrub_empty_output_folders()
         self._write_index()
+        try:
+            from app.infra.notifications import resolve_stale_notifications
+
+            resolve_stale_notifications()
+        except Exception:
+            pass
         return True
 
     def log_qa(self, episode_id: str, message: str) -> None:

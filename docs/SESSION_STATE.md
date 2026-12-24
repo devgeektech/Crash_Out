@@ -8,7 +8,22 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `2bfb532` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `aa0f9c2` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-24 13:05 — Admin leftovers: stale alerts and unpublished originals
+- Local code now marks unread HITL alerts read when the episode is gone, and marks unread error alerts read when Agent M no longer lists that incident. Deleting an episode also runs that cleanup.
+- Local: retired the leftover original `Portrait of a Bad Hair Day` (`ep_1796981930`). The published copy `ep_1797941524` stays. Backup: `temp/admin_cleanup_20261224_130243/`.
+- Live: retired the leftover original `The Hailstorm Exception` (`ep_1797105861`). The published copy `ep_1797941591` stays on the website. Marked the deleted-episode Gate 2 alerts and the old Vidu 504 alert read. Unread is now Summit Gate 4 plus the two live Gate 3 reviews. Restarted `crashout.service` so Studio dropped the deleted original. Backup: `~/deploy-backups/20261224_073356_admin_cleanup/`.
+- Live git is still `aa0f9c2`. The notification resolver change is local only until the next push and pull.
+- Local session note only. Not committed.
+
+### 2026-12-24 12:54 — Live: pulled master `aa0f9c2` and rechecked admin
+- Fast-forwarded `/var/www/Crash_Out` from `2bfb532` to `aa0f9c2` and restarted `crashout.service`. Login, public characters, and public episodes returned 200.
+- Public episode detail `video_url` is `/api/v1/public/episodes/{slug}/video.mp4`. The three published episodes play from that path. Hailstorm homepage and episode-page playback used the clean slug URL.
+- Dashboard, Animation & Rendering, and Agent M say ~11s clips. Episode Management titles are The Hailstorm Exception, Generational Meltdown, and The Crash Out. Linda’s library quote has no trailing ellipsis. Summit artwork is Ready.
+- Published Hailstorm Gate 2/3/4 alerts cleared. Unread still includes Gate 4 for the original Hailstorm copy still in Studio, Summit Gate 4, two live Gate 3 episodes, seven Gate 2 alerts for deleted episodes, and one old Vidu 504 alert.
+- Backup: `~/deploy-backups/20261224_071721_pull_master/`.
+- Local session note only. Not committed.
 
 ### 2026-12-24 12:50 — Local admin: clean public video URL, stale HITL alerts, ~11s labels
 - Public episode `video_url` is now `/api/v1/public/episodes/{slug}/video.mp4`. That path plays the merged file and no longer shows an internal folder name such as `Test Copy`. The old `/outputs/episodes/...` URL still plays.
