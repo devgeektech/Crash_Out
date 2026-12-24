@@ -339,7 +339,7 @@ def _hitl_episode_id(episode_id: Any, metadata: Dict[str, Any], deep_link: str) 
 
 
 def _hitl_notification_is_stale(episode_id: str, gateway_num: Optional[int]) -> bool:
-    """True when the episode has already passed this gate, or is published."""
+    """True when the episode is gone, has already passed this gate, or is published."""
     if not episode_id:
         return False
     try:
@@ -349,7 +349,7 @@ def _hitl_notification_is_stale(episode_id: str, gateway_num: Optional[int]) -> 
         return False
     episode = state_manager.episodes.get(episode_id)
     if episode is None:
-        return False
+        return True
     if is_final_episode(episode):
         return True
     if gateway_num is None:
@@ -358,10 +358,24 @@ def _hitl_notification_is_stale(episode_id: str, gateway_num: Optional[int]) -> 
     return current > gateway_num
 
 
+def _mark_notifications_read(notification_ids: List[int]) -> int:
+    marked = 0
+    if not notification_ids:
+        return 0
+    with get_conn() as conn:
+        for notification_id in notification_ids:
+            conn.execute(
+                "UPDATE notifications SET is_read = TRUE WHERE id = ?",
+                (int(notification_id),),
+            )
+            marked += 1
+    return marked
+
+
 def resolve_stale_hitl_notifications() -> int:
     """
-    Mark leftover HITL alerts as read once that episode has moved past the gate
-    or reached Episode Management. Existing published episodes are cleaned on
+    Mark leftover HITL alerts as read once that episode is gone, has moved past
+    the gate, or reached Episode Management. Existing leftovers are cleaned on
     the next notifications load.
     """
     marked = 0
@@ -374,28 +388,99 @@ def resolve_stale_hitl_notifications() -> int:
                 WHERE LOWER(category) = 'hitl' AND is_read = FALSE
                 """
             ).fetchall()
-            stale_ids = []
-            for row in rows:
-                item = dict(row)
-                metadata = _notification_metadata(item.get("metadata"))
-                episode_id = _hitl_episode_id(item.get("episode_id"), metadata, str(item.get("deep_link") or ""))
-                gateway_num = _hitl_gateway_num(str(item.get("title") or ""), metadata)
-                if _hitl_notification_is_stale(episode_id, gateway_num):
-                    stale_ids.append(int(item["id"]))
-            for notification_id in stale_ids:
-                conn.execute(
-                    "UPDATE notifications SET is_read = TRUE WHERE id = ?",
-                    (notification_id,),
-                )
-                marked += 1
+        stale_ids = []
+        for row in rows:
+            item = dict(row)
+            metadata = _notification_metadata(item.get("metadata"))
+            episode_id = _hitl_episode_id(item.get("episode_id"), metadata, str(item.get("deep_link") or ""))
+            gateway_num = _hitl_gateway_num(str(item.get("title") or ""), metadata)
+            if _hitl_notification_is_stale(episode_id, gateway_num):
+                stale_ids.append(int(item["id"]))
+        marked = _mark_notifications_read(stale_ids)
     except Exception as exc:
         logger.warning("Could not resolve stale HITL notifications: %s", exc)
     return marked
 
 
+def _low_credit_alert_is_stale(metadata: Dict[str, Any]) -> bool:
+    """True when a low-credit alert is no longer current."""
+    try:
+        from app.engines.vidu_credits import fetch_vidu_credit_balance, low_credit_threshold
+    except Exception:
+        return False
+    try:
+        payload = fetch_vidu_credit_balance(force=False, maybe_alert=False)
+    except Exception:
+        return False
+    if not payload.get("available") or payload.get("remaining") is None:
+        return False
+    threshold = int(metadata.get("threshold") or low_credit_threshold())
+    return int(payload["remaining"]) >= threshold
+
+
+def _error_matches_incident(item: Dict[str, Any], metadata: Dict[str, Any], incidents: List[Dict[str, Any]]) -> bool:
+    episode_id = _hitl_episode_id(item.get("episode_id"), metadata, str(item.get("deep_link") or ""))
+    task_name = str(metadata.get("task_name") or "").strip().lower()
+    error_message = str(metadata.get("error_message") or item.get("message") or "").strip().lower()
+    title = str(item.get("title") or "").strip().lower()
+    for incident in incidents:
+        inc_episode = str(incident.get("episode_id") or "").strip()
+        inc_task = str(incident.get("task_name") or "").strip().lower()
+        inc_error = str(incident.get("error_message") or "").strip().lower()
+        if episode_id and inc_episode and episode_id == inc_episode:
+            return True
+        if task_name and inc_task and (task_name in inc_task or inc_task in task_name or task_name in title):
+            return True
+        if error_message and inc_error and (error_message[:48] in inc_error or inc_error[:48] in error_message):
+            return True
+    return False
+
+
+def resolve_stale_error_notifications() -> int:
+    """
+    Mark leftover error alerts as read once the incident board no longer lists
+    them, or once Vidu credits have recovered above the alert threshold.
+    """
+    marked = 0
+    try:
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, message, deep_link, metadata, episode_id
+                FROM notifications
+                WHERE LOWER(category) = 'error' AND is_read = FALSE
+                """
+            ).fetchall()
+        incidents: Optional[List[Dict[str, Any]]] = None
+        stale_ids = []
+        for row in rows:
+            item = dict(row)
+            metadata = _notification_metadata(item.get("metadata"))
+            if str(metadata.get("event") or "") == "VIDU_LOW_CREDITS":
+                if _low_credit_alert_is_stale(metadata):
+                    stale_ids.append(int(item["id"]))
+                continue
+            if incidents is None:
+                from app.agents.agent_m_orchestrator import orchestrator
+
+                incidents = orchestrator.get_system_incidents(limit=200)
+            if not _error_matches_incident(item, metadata, incidents or []):
+                stale_ids.append(int(item["id"]))
+        marked = _mark_notifications_read(stale_ids)
+    except Exception as exc:
+        logger.warning("Could not resolve stale error notifications: %s", exc)
+    return marked
+
+
+def resolve_stale_notifications() -> int:
+    """Clear unread HITL and error alerts that no longer need attention."""
+    return resolve_stale_hitl_notifications() + resolve_stale_error_notifications()
+
+
+
 def get_unread_notifications_count(user_id: Optional[int] = None) -> int:
     """Return count of unread notifications for a user (or system-wide if user_id is None)."""
-    resolve_stale_hitl_notifications()
+    resolve_stale_notifications()
     try:
         with get_conn() as conn:
             if user_id:
@@ -421,7 +506,7 @@ def list_notifications(
     page_size: int = 20,
 ) -> Dict[str, Any]:
     """Retrieve paginated notifications with category filtering and unread count."""
-    resolve_stale_hitl_notifications()
+    resolve_stale_notifications()
     page = max(1, int(page or 1))
     page_size = max(1, min(100, int(page_size or 20)))
     offset = (page - 1) * page_size
