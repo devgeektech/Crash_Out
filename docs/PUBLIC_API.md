@@ -29,7 +29,7 @@ No sign-in or API key. CORS is open. Every response is JSON. The same paths work
 
 ## Differences from your description
 
-- **`video_url` is an MP4, not HLS (`.m3u8`).** Use it directly in `<video src>`. It redirects to a temporary storage link, so keep the `video_url` itself and never store the redirected link.
+- **`video_url` is an MP4, not HLS (`.m3u8`).** Use it directly in `<video src>`. It is `/api/v1/public/episodes/{slug}/video.mp4` and redirects to a temporary storage link, so keep the `video_url` itself and never store the redirected link.
 - **`view_count` is `0` for now.** Views per episode are not collected yet.
 - **Optional fields are left out, not sent as `null`:** `list_badge`, `shop_label`, `shop_href`, `related_merch`, `next_episode`, `voice_clip_url`, `shop_url`. `next` and `previous` in the list are `null` when there is no such page.
 - **`home_filter_id`** is `{character who speaks most}-fails`: `gary-fails`, `linda-fails`, `chris-fails` or `chloe-fails` (confirmed with the website). The homepage has only the latest 6 episodes, so a filter can be empty.
@@ -132,7 +132,7 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
 
 ```json
 {
-  "video_url": "https://admin.crashout.tv/outputs/episodes/<folder>/video/merged_60s.mp4",
+  "video_url": "https://admin.crashout.tv/api/v1/public/episodes/the-hailstorm-exception/video.mp4",
   "trending_tag": "Family Chaos",
   "next_episode": {
     "slug": "another-episode",
