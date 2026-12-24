@@ -246,6 +246,6 @@ The form's `category` choices: `Tech Burnout`, `Work Drama`, `School Stress`, `F
 UPDATE website_episodes SET ai_copy = FALSE, attempts = 0 WHERE slug = '...';
 ```
 
-**Editing copy.** Episode title, web address, synopsis, description, category and characters are under "Website details" on the episode record page; automatic text does not overwrite them. Changing the title there renames the episode everywhere except merch text and published posts; a live page keeps its web address. Character page text and "Show on website" are under "Website profile" in Characters Library. Newsletter signups are stored in `newsletter_subscribers`; the dashboard page for them is switched off for now.
+**Editing copy.** Episode title, web address, synopsis, description, category and characters are under "Website details" on the episode record page; automatic text does not overwrite them. Changing the title there renames the episode everywhere except merch text and published posts; a live page keeps its web address. Character page text and "Show on website" are on the same Characters Library form as the rest of the character. Newsletter signups are stored in `newsletter_subscribers`; the dashboard page for them is switched off for now.
 
 **Server settings** (`.env`): `PUBLIC_BASE_URL=https://admin.crashout.tv`, `WEBSITE_BASE_URL`, `WEBSITE_SHOP_URL`, `WEBSITE_ARTWORK_ENABLED`, `OPENAI_IMAGE_MODEL`, `OPENAI_IMAGE_QUALITY`.

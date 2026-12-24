@@ -806,7 +806,7 @@ def notify_low_vidu_credits(
         f"🚨 <b>VIDU CREDITS LOW</b>\n\n"
         f"Remaining: <b>{remaining:,}</b>\n"
         f"Alert threshold: <b>{threshold:,}</b>\n\n"
-        f"Top up Vidu credits to avoid failed scene renders."
+        f"Top up Vidu credits to avoid failed clip renders."
     )
     markup = {
         "inline_keyboard": [

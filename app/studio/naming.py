@@ -139,6 +139,22 @@ _LEGACY_DATE_RE = re.compile(r"^(?:EP-\d+-|Episode_)(\d{4})(\d{2})(\d{2})")
 _STAMP_IN_TEXT_RE = re.compile(
     r"(?<![\w/\\])EP_\d{4}-[A-Za-z]{3}-\d{2}(?: \(\d+\))?( - |(?![\w-]))"
 )
+# Trailing "(Test Copy)" / "(copy)" / "(copy 2)" left on duplicated episode titles.
+_COPY_SUFFIX_RE = re.compile(
+    r"(?:\s*\((?:test\s+)?copy(?:\s*\d+)?\))+\s*$",
+    re.IGNORECASE,
+)
+_COPY_IN_TEXT_RE = re.compile(
+    r"\s*\((?:test\s+)?copy(?:\s*\d+)?\)",
+    re.IGNORECASE,
+)
+
+
+def strip_copy_suffix(title: Optional[str]) -> str:
+    """Drop a trailing (Test Copy) / (copy) marker from a title."""
+    text = str(title or "").strip()
+    cleaned = _COPY_SUFFIX_RE.sub("", text).strip()
+    return cleaned or text
 
 
 def episode_title_only(title: Optional[str]) -> str:
@@ -167,10 +183,12 @@ def episode_date(title: Optional[str], created_at: Optional[float] = None) -> st
 
 
 def strip_stamps(text: Optional[str]) -> str:
-    """Remove queue stamps from a message that mentions episodes."""
-    return _STAMP_IN_TEXT_RE.sub(
+    """Remove queue stamps and (Test Copy) markers from a message that mentions episodes."""
+    cleaned = _STAMP_IN_TEXT_RE.sub(
         lambda m: "" if m.group(1) else _UNTITLED, str(text or "")
     )
+    cleaned = _COPY_IN_TEXT_RE.sub("", cleaned)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
 
 
 def keep_stamp(old_title: Optional[str], new_title: str) -> str:
@@ -194,5 +212,5 @@ def pitch_name_only(title: Optional[str]) -> str:
     if " - " in text:
         head, tail = text.split(" - ", 1)
         if _STAMP_RE.match(head.strip()) and tail.strip():
-            return tail.strip()
-    return text
+            text = tail.strip()
+    return strip_copy_suffix(text)

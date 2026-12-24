@@ -87,7 +87,7 @@ INSERT INTO website_characters (
     'linda',
     'High vibrations. Hidden snacks.',
     'Mom · HOA and PTA climber · Wellness evangelist',
-    'I am cleansed, I am light, I release judgment...',
+    'I am cleansed, I am light, I release judgment.',
     'Linda preaches clean living and inner peace while guarding a secret snack stash. Her calm lasts exactly until the neighbours might see something, and then the breathy affirmations become a shrill whisper.',
     90, 'Optics emergency', 'The group chat has screenshots.', 'pink',
     'The optics of this family are below threshold!',

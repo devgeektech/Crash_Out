@@ -366,10 +366,10 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
         scenes = (ep.script or {}).get("scenes") or []
         target = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
         if not target:
-            update_job(ep, job_id, status="failed", error="Scene not in script")
+            update_job(ep, job_id, status="failed", error="Clip not in script")
             state_manager.save_episode(ep_id)
             orchestrator.log(ep_id, f"Scene {scene_id} missing from script")
-            _push_notify(ep_id, f"Scene {scene_id} missing from script", kind="error")
+            _push_notify(ep_id, f"Clip {scene_id} missing from script", kind="error")
             return
 
         job = next((j for j in (ep.generation_jobs or []) if j.get("id") == job_id), None)
@@ -515,7 +515,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                     )
                     _push_notify(
                         ep_id,
-                        f"Scene {scene_id} reconnecting to Vidu (attempt {resume_attempts + 1})",
+                        f"Clip {scene_id} reconnecting to Vidu (attempt {resume_attempts + 1})",
                         kind="ok",
                     )
                     return
@@ -531,7 +531,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                     exc_info=False,
                 )
                 orchestrator.log(ep_id, f"Scene {scene_id} failed: {err}")
-                _push_notify(ep_id, f"Scene {scene_id} failed: {err}", kind="error")
+                _push_notify(ep_id, f"Clip {scene_id} failed: {err}", kind="error")
                 return
 
             updated = False
@@ -679,7 +679,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                     )
                     _push_notify(
                         ep_id,
-                        f"Scene {scene_id} reconnecting to finish download",
+                        f"Clip {scene_id} reconnecting to finish download",
                         kind="ok",
                     )
                     return
@@ -693,7 +693,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
             )
             _push_notify(
                 ep_id,
-                f"Scene {scene_id} ready ({engine_display_name()}, {credits_used:g} cr)",
+                f"Clip {scene_id} ready ({engine_display_name()}, {credits_used:g} cr)",
                 kind="ok",
             )
             _maybe_merge_when_ready(ep)
@@ -717,7 +717,7 @@ def _run_scene_job(ep_id: str, job_id: str, scene_id: int) -> None:
                 update_job(ep, job_id, status="failed", error=err)
                 state_manager.save_episode(ep_id)
         orchestrator.log(ep_id, f"Scene {scene_id} failed: {err}")
-        _push_notify(ep_id, f"Scene {scene_id} failed: {err}", kind="error")
+        _push_notify(ep_id, f"Clip {scene_id} failed: {err}", kind="error")
 
 
 def _job_finished(job_id: str, fut) -> None:

@@ -26,7 +26,7 @@
         {% if ep.script and ep.script.scenes %}
         <div id="record-script-tabs-wrapper">
             <!-- Clip Navigation Tabs -->
-            <div class="scene-tabs" role="tablist" aria-label="Script scenes">
+            <div class="scene-tabs" role="tablist" aria-label="Script clips">
                 {% for sc in ep.script.scenes %}
                 {% set sid = sc.scene_id|default(loop.index)|int %}
                 <button
@@ -203,14 +203,14 @@
                         </div>
                         {% else %}
                         <div class="scene-video-placeholder">
-                            <span>{{ card.time_range or ('Scene ' ~ card.scene_id) }}</span>
+                            <span>{{ card.time_range or ('Clip ' ~ card.scene_id) }}</span>
                             <span class="muted">Not on file</span>
                         </div>
                         {% endif %}
                     </article>
                     {% endfor %}
                 {% else %}
-                <div class="empty-state">No scene clips stored for this record.</div>
+                <div class="empty-state">No clips stored for this record.</div>
                 {% endif %}
                 {% set cards = scene_cards|default([]) %}
                 {% set artwork_episode_id = ep.id %}

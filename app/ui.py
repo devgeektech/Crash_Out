@@ -710,11 +710,11 @@ FAMILY = [
 ]
 
 SCENE_BOUNDS = [
-    {"id": 1, "start": 0, "label": "Scene 1"},
-    {"id": 2, "start": 11, "label": "Scene 2"},
-    {"id": 3, "start": 22, "label": "Scene 3"},
-    {"id": 4, "start": 33, "label": "Scene 4"},
-    {"id": 5, "start": 44, "label": "Scene 5"},
+    {"id": 1, "start": 0, "label": "Clip 1"},
+    {"id": 2, "start": 11, "label": "Clip 2"},
+    {"id": 3, "start": 22, "label": "Clip 3"},
+    {"id": 4, "start": 33, "label": "Clip 4"},
+    {"id": 5, "start": 44, "label": "Clip 5"},
 ]
 
 
@@ -991,7 +991,7 @@ def _scene_bounds_for_ep(ep: Episode) -> list:
         return SCENE_BOUNDS
     bounds = []
     for sc in scenes:
-        title = str(sc.get("title") or f"Scene {sc.get('scene_id')}")
+        title = str(sc.get("title") or f"Clip {sc.get('scene_id')}")
         # Prefer "Clip 1" / first two tokens so Q4 titles stay readable in tabs.
         parts = title.split()
         label = " ".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else f"S{sc.get('scene_id')}")
@@ -3180,7 +3180,7 @@ async def ui_agent_m_test_incident(
         event_type="INCIDENT_VIDU_RENDER_TIMEOUT",
         actor=actor,
         details={
-            "task_name": "Scene 3 Vidu Q4 Video Render",
+            "task_name": "Clip 3 Vidu Q4 Video Render",
             "category": "Vidu Q4 Preview API",
             "error": "HTTP 504 Gateway Timeout during frame interpolation (retry limit exceeded)",
             "retry_count": 2,
@@ -4965,18 +4965,18 @@ def ui_generate_script_scene_clip(
         if job.get("recovered_from_backup"):
             orchestrator.log(
                 ep.id,
-                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+                f"Clip {scene_id} restored from caption backup · no Vidu credits used",
             )
         elif job.get("resume_task_id") and not has_clip:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"Queued Clip {scene_id} resume · task={job.get('resume_task_id')} "
                 f"(no new create credits)",
             )
         else:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} from Scriptwriter · job={job.get('id')}",
+                f"Queued Clip {scene_id} from Scriptwriter · job={job.get('id')}",
             )
         state_manager.save()
     except ValueError as exc:
@@ -5002,7 +5002,7 @@ def ui_generate_script_scene_clip(
         "partials/htmx_workspace.html",
         viewing_stage=3,
         script_scene=scene_id,
-        toast=f"Scene {scene_id} queued",
+        toast=f"Clip {scene_id} queued",
         toast_kind="ok",
     )
     response.headers["HX-Push-Url"] = f"/studio?stage=3&episode={ep.id}"
@@ -5022,7 +5022,7 @@ def ui_save_script_scene(
     scenes = (ep.script or {}).get("scenes") or []
     scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
     if not scene:
-        return HTMLResponse('<span class="badge badge-warn">Scene not found</span>', status_code=404)
+        return HTMLResponse('<span class="badge badge-warn">Clip not found</span>', status_code=404)
 
     from app.core.prompts import (
         build_scene_prompt,
@@ -5107,7 +5107,7 @@ def ui_save_script_scene(
         update_custom_scene_prompt(str(ep.catalog_id), scene_id, clean_prompt)
 
     state_manager.save()
-    orchestrator.log(ep.id, f"Script scene {scene_id} prompt updated ({len(clean_prompt)} chars).")
+    orchestrator.log(ep.id, f"Script clip {scene_id} prompt updated ({len(clean_prompt)} chars).")
 
     hx_target = (request.headers.get("hx-target") or "").lstrip("#")
     if hx_target == "script-save-status":
@@ -5533,7 +5533,7 @@ def ui_approve_gateway_2(request: Request):
         orchestrator.log(
             ep.id,
             f"Gateway 2 approved · Generate Video via {engine_display_name()} "
-            f"({len(scenes)} scene(s); skip existing clips)",
+            f"({len(scenes)} clip(s); skip existing clips)",
         )
         queue_result = enqueue_missing_scene_clips(ep)
         state_manager.save()
@@ -5561,7 +5561,7 @@ def ui_approve_gateway_2(request: Request):
     elif skipped_n:
         toast = f"All {skipped_n} clips already rendered — nothing queued"
     else:
-        toast = "No scenes to render"
+        toast = "No clips to render"
 
     from app.studio import artwork_store
 
@@ -5596,7 +5596,7 @@ def ui_video_scene_card(request: Request, scene_id: int):
     _remember_studio_ui(ep, 3, persist=False)
     card = _scene_card_or_none(ep, scene_id)
     if not card:
-        raise HTTPException(status_code=404, detail=f"Scene {scene_id} not found")
+        raise HTTPException(status_code=404, detail=f"Clip {scene_id} not found")
     response = render(
         request,
         "partials/scene_video_card.html",
@@ -5740,7 +5740,7 @@ def ui_generate_all_scenes(request: Request):
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            error="No script scenes to render.",
+            error="No script clips to render.",
         )
     scrub = sanitize_foreign_scene_media(ep)
     if scrub.get("changed") or ep.scenes_merged or ep.merged_video_url:
@@ -5748,7 +5748,7 @@ def ui_generate_all_scenes(request: Request):
     orchestrator.log(
         ep.id,
         f"Generate all · via {engine_display_name()} "
-        f"({len(scenes)} scene(s); skip existing clips)",
+        f"({len(scenes)} clip(s); skip existing clips)",
     )
     result = enqueue_missing_scene_clips(ep)
     state_manager.save()
@@ -5761,7 +5761,7 @@ def ui_generate_all_scenes(request: Request):
     elif skipped:
         toast = f"All {skipped} clips already rendered — nothing queued"
     else:
-        toast = "No scenes to render"
+        toast = "No clips to render"
     return render(
         request,
         "partials/htmx_workspace.html",
@@ -5794,18 +5794,18 @@ def ui_generate_scene(request: Request, scene_id: int):
         if job.get("recovered_from_backup"):
             orchestrator.log(
                 ep.id,
-                f"Scene {scene_id} restored from caption backup · no Vidu credits used",
+                f"Clip {scene_id} restored from caption backup · no Vidu credits used",
             )
         elif job.get("resume_task_id") and not has_clip:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} resume · task={job.get('resume_task_id')} "
+                f"Queued Clip {scene_id} resume · task={job.get('resume_task_id')} "
                 f"(no new create credits)",
             )
         else:
             orchestrator.log(
                 ep.id,
-                f"Queued Scene {scene_id} regenerate · job={job.get('id')}",
+                f"Queued Clip {scene_id} regenerate · job={job.get('id')}",
             )
         state_manager.save()
     except ValueError as exc:
@@ -5829,7 +5829,7 @@ def ui_generate_scene(request: Request, scene_id: int):
             request,
             "partials/htmx_workspace.html",
             viewing_stage=3,
-            toast=f"Scene {scene_id} queued",
+            toast=f"Clip {scene_id} queued",
             toast_kind="ok",
         )
     # OOB toast so the single-card swap can still show feedback.
@@ -5838,7 +5838,7 @@ def ui_generate_scene(request: Request, scene_id: int):
         "partials/scene_video_card_with_toast.html",
         viewing_stage=3,
         card=card,
-        toast=f"Scene {scene_id} queued",
+        toast=f"Clip {scene_id} queued",
         toast_kind="ok",
     )
 
@@ -5943,7 +5943,7 @@ def ui_approve_gateway_3(request: Request):
                 request,
                 "partials/htmx_workspace.html",
                 viewing_stage=3,
-                error="Finish generating all scene clips (and the merged episode) before approving video.",
+                error="Finish generating all clips (and the merged episode) before approving video.",
             )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
         orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
@@ -6564,7 +6564,7 @@ def ui_job_retry(request: Request, job_id: str):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Retried scene {scene_id}",
+        toast=f"Retried clip {scene_id}",
         toast_kind="ok",
     )
 
@@ -6605,28 +6605,35 @@ def ui_characters_page(
     )
 
 
-@router.post("/ui/characters/{char_id}/website", response_class=HTMLResponse)
-async def ui_characters_website(request: Request, char_id: str):
-    """Save the text of a character's page on the public website."""
-    from app.public_api.services import admin as website_admin
-
-    cid = (char_id or "").lower()
-    if not get_current_user(request) or not any(c["id"] == cid for c in list_characters()):
-        raise HTTPException(status_code=404, detail="Character not found")
-    form = await request.form()
-    dynamics = [
+def _character_dynamics(form: Any) -> List[Dict[str, str]]:
+    return [
         {"title": title, "accent": accent, "body": body}
         for title, accent, body in zip(
             form.getlist("dynamic_title"), form.getlist("dynamic_accent"), form.getlist("dynamic_body")
         )
     ]
-    note, kind = "Website profile saved", "ok"
+
+
+def _save_character_website(char_id: str, form: Any) -> None:
+    from app.public_api.services import admin as website_admin
+
+    website_admin.save_character_page(char_id, dict(form), _character_dynamics(form))
+
+
+@router.post("/ui/characters/{char_id}/website", response_class=HTMLResponse)
+async def ui_characters_website(request: Request, char_id: str):
+    """Save the text of a character's page on the public website."""
+    cid = (char_id or "").lower()
+    if not get_current_user(request) or not any(c["id"] == cid for c in list_characters()):
+        raise HTTPException(status_code=404, detail="Character not found")
+    form = await request.form()
+    note, kind = "Character saved", "ok"
     try:
-        website_admin.save_character_page(cid, dict(form), dynamics)
+        _save_character_website(cid, form)
     except ValueError as exc:
         note, kind = str(exc), "error"
     query = urlencode({"char_id": cid, "toast": note, "toast_kind": kind})
-    return RedirectResponse(url=f"/characters?{query}#website", status_code=303)
+    return RedirectResponse(url=f"/characters?{query}", status_code=303)
 
 
 @router.post("/ui/characters/height-ref", response_class=HTMLResponse)
@@ -6705,6 +6712,16 @@ async def ui_characters_create(
             voice_delivery=voice_delivery,
         )
         cid = new_char["id"]
+        try:
+            from app.public_api.services import admin as website_admin
+
+            website_admin.save_character_page(
+                cid,
+                {"bio": description, "is_visible": False, "stress_level": 50, "stress_accent": "pink"},
+                [],
+            )
+        except Exception:
+            logger.exception("Website text for new character %s was not saved", cid)
 
         import tempfile
         ext_img = os.path.splitext(image.filename)[1] or ".png"
@@ -6756,60 +6773,37 @@ def ui_characters_delete(request: Request, char_id: str):
 
 
 @router.post("/ui/characters/{char_id}/save", response_class=HTMLResponse)
-def ui_characters_save(
-    request: Request,
-    char_id: str,
-    name: str = Form(""),
-    role: str = Form(""),
-    archetype: str = Form(""),
-    description: str = Form(""),
-    personality: str = Form(""),
-    inner_conflict: str = Form(""),
-    style: str = Form(""),
-    relationships: str = Form(""),
-    visible_traits: str = Form(""),
-    lexicon: str = Form(""),
-    catchphrases: str = Form(""),
-    trigger: str = Form(""),
-    pacing: str = Form(""),
-    visual_prompt: str = Form(""),
-    voice_tone: str = Form(""),
-    voice_speed: str = Form(""),
-    voice_pitch: str = Form(""),
-    voice_delivery: str = Form(""),
-):
+async def ui_characters_save(request: Request, char_id: str):
+    form = await request.form()
+    personality = str(form.get("personality") or "")
+    voice_tone = str(form.get("voice_tone") or "")
+    note, kind = "Character saved", "ok"
     try:
         update_character(
             char_id,
             {
-                "name": name,
-                "role": role,
-                "archetype": archetype,
-                "description": description,
-                "psychological_profile": description,
+                "name": str(form.get("name") or ""),
+                "role": str(form.get("role") or ""),
+                "archetype": str(form.get("archetype") or ""),
                 "personality": personality,
                 "behavior": personality,
-                "inner_conflict": inner_conflict,
-                "style": style,
-                "relationships": relationships,
-                "visible_traits": visible_traits,
-                "lexicon": lexicon,
-                "catchphrases": catchphrases,
-                "trigger": trigger,
+                "inner_conflict": str(form.get("inner_conflict") or ""),
+                "visible_traits": str(form.get("visible_traits") or ""),
                 "tone": voice_tone,
-                "pacing": pacing,
-                "visual_prompt": visual_prompt,
+                "pacing": str(form.get("pacing") or ""),
                 "voice": {
                     "tone": voice_tone,
-                    "speed": format_speed_hint(voice_speed),
-                    "pitch": normalize_pitch_hint(voice_pitch),
-                    "delivery": voice_delivery,
+                    "speed": format_speed_hint(str(form.get("voice_speed") or "")),
+                    "pitch": normalize_pitch_hint(str(form.get("voice_pitch") or "")),
+                    "delivery": str(form.get("voice_delivery") or ""),
                 },
             },
         )
+        _save_character_website(char_id, form)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return RedirectResponse(url=f"/characters?char_id={char_id}", status_code=303)
+        note, kind = str(exc), "error"
+    query = urlencode({"char_id": char_id, "toast": note, "toast_kind": kind})
+    return RedirectResponse(url=f"/characters?{query}", status_code=303)
 
 
 @router.post("/ui/characters/{char_id}/image", response_class=HTMLResponse)
@@ -6923,7 +6917,7 @@ def ui_script_line_save(
     scenes = (ep.script or {}).get("scenes") or []
     scene = next((sc for sc in scenes if int(sc.get("scene_id", 0)) == scene_id), None)
     if not scene:
-        return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Scene not found")
+        return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Clip not found")
     lines = list(scene.get("dialogue") or [])
     if line_index < 0 or line_index >= len(lines):
         return render(request, "partials/htmx_workspace.html", viewing_stage=2, error="Line not found")
@@ -6981,7 +6975,7 @@ def ui_templates_apply(
         "partials/htmx_workspace.html",
         viewing_stage=2,
         script_scene=int(scene_id),
-        toast="Template applied to scene prompt",
+        toast="Template applied to clip prompt",
         toast_kind="ok",
     )
 
@@ -7029,7 +7023,7 @@ def ui_clip_restore(request: Request, scene_id: int, version: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Restored scene {scene_id} v{version}",
+        toast=f"Restored clip {scene_id} v{version}",
         toast_kind="ok",
     )
 
@@ -7055,7 +7049,7 @@ def ui_jobs_enqueue(request: Request, scene_id: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Scene {scene_id} queued in background",
+        toast=f"Clip {scene_id} queued in background",
         toast_kind="ok",
     )
 
@@ -7184,7 +7178,7 @@ def ui_continuity_extract(request: Request, scene_id: int):
         request,
         "partials/htmx_workspace.html",
         viewing_stage=3,
-        toast=f"Last frame saved for scene {scene_id}",
+        toast=f"Last frame saved for clip {scene_id}",
         toast_kind="ok",
     )
 
