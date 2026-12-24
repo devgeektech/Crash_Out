@@ -44,7 +44,7 @@ GATEWAY_METADATA = {
         "agent": "Agent 2 (Animation & Rendering)",
         "agent_id": "agent_2",
         "stage": 3,
-        "description": "Vidu Q4 9:16 scene renders + FFmpeg master stitch. Awaiting Animation & Rendering approval.",
+        "description": "Vidu Q4 9:16 clip renders + FFmpeg master stitch. Awaiting Animation & Rendering approval.",
         "badge_color": "#db2777",
         "badge_bg": "#fdf2f8",
         "action_label": "Review Master Video",
@@ -283,13 +283,13 @@ class AgentMOrchestrator:
         if len(lines) < min_lines:
             return False, (
                 f"Script QA Failed: Too few spoken lines. Expected at least {min_lines} dialogue lines "
-                f"across the episode (≈1+ per scene), got only {len(lines)}."
+                f"across the episode (≈1+ per clip), got only {len(lines)}."
             )
 
         scenes = script_data.get("scenes", []) or []
         if len(scenes) != SCENE_COUNT:
             return False, (
-                f"Script QA Failed: Expected exactly {SCENE_COUNT} scenes, got {len(scenes)}."
+                f"Script QA Failed: Expected exactly {SCENE_COUNT} clips, got {len(scenes)}."
             )
 
         est_duration = script_data.get("estimated_duration_sec", 0)
@@ -335,7 +335,7 @@ class AgentMOrchestrator:
             chars = int(sc.get("vidu_prompt_chars") or len(sc.get("vidu_prompt") or ""))
             if sc.get("vidu_prompt") and chars > 2000:
                 return False, (
-                    f"Script QA Failed: Scene {sc.get('scene_id')} prompt is {chars} chars "
+                    f"Script QA Failed: Clip {sc.get('scene_id')} prompt is {chars} chars "
                     f"(Vidu limit 2000; target ≤1980)."
                 )
             speakers = {
@@ -345,7 +345,7 @@ class AgentMOrchestrator:
             }
             if len(speakers) > MAX_VIDU_SOUNDS:
                 return False, (
-                    f"Script QA Failed: Scene {sc.get('scene_id')} has {len(speakers)} speakers "
+                    f"Script QA Failed: Clip {sc.get('scene_id')} has {len(speakers)} speakers "
                     f"(Vidu max {MAX_VIDU_SOUNDS} voice refs per clip)."
                 )
             present = {
@@ -374,7 +374,7 @@ class AgentMOrchestrator:
                 ):
                     continue
                 return False, (
-                    f"Script QA Failed: Scene {sc.get('scene_id')} is missing cast member "
+                    f"Script QA Failed: Clip {sc.get('scene_id')} is missing cast member "
                     f"'{cid}' on screen. Keep the full roster in characters[] (silent OK)."
                 )
 
@@ -392,7 +392,7 @@ class AgentMOrchestrator:
                 )
 
         return True, (
-            f"Script QA Passed: {SCENE_COUNT} scenes, {len(lines)} lines, {est_duration}s, "
+            f"Script QA Passed: {SCENE_COUNT} clips, {len(lines)} lines, {est_duration}s, "
             f"full cast present, prompt budget OK, merch trigger verified."
         )
 
@@ -680,7 +680,7 @@ class AgentMOrchestrator:
                     elif "429" in err_lower or "rate" in err_lower:
                         category = "Provider Rate Limit"
                     else:
-                        category = "Scene Render Pipeline"
+                        category = "Clip Render Pipeline"
 
                     max_retries = 3
                     needs_manual = retry_count >= max_retries
@@ -690,9 +690,9 @@ class AgentMOrchestrator:
                         "episode_id": ep.id,
                         "episode_title": ep.title,
                         "scene_id": scene_id,
-                        "task_name": f"Scene {scene_id} Video Generation",
+                        "task_name": f"Clip {scene_id} Video Generation",
                         "category": category,
-                        "error_message": str(jerr or "Scene render failed unexpectedly."),
+                        "error_message": str(jerr or "Clip render failed unexpectedly."),
                         "retry_count": retry_count,
                         "max_retries": max_retries,
                         "status": "FAILED",
@@ -1015,8 +1015,8 @@ class AgentMOrchestrator:
                 "status": "RENDERING" if in_flight_count > 0 else ("IN REVIEW" if pending_gate_3 > 0 else "IDLE"),
                 "status_color": "#db2777" if in_flight_count > 0 else ("#f59e0b" if pending_gate_3 > 0 else "#6b7280"),
                 "cadence": "Continuous Render Pipeline",
-                "description": "Vidu Q4 9:16 scene renders with native audio + FFmpeg master stitch (Studio Animation & Rendering).",
-                "metrics": f"{rendered_clips} scene clips · {merged_masters} master 9:16 videos · {pending_gate_3} awaiting Gate 3 QA",
+                "description": "Vidu Q4 9:16 clip renders with native audio + FFmpeg master stitch (Studio Animation & Rendering).",
+                "metrics": f"{rendered_clips} clips · {merged_masters} master 9:16 videos · {pending_gate_3} awaiting Gate 3 QA",
             },
             {
                 "id": "agent_3",
@@ -1382,8 +1382,8 @@ class AgentMOrchestrator:
                     all_tasks.append(_task_row(
                         task_id=f"audit_inc_{log['id']}",
                         agent_id_key="agent_2",
-                        title=f"Animation & Rendering · Scene {details.get('scene_id', '?')} Vidu Q4 render",
-                        target=details.get("episode_title") or "Episode scene",
+                        title=f"Animation & Rendering · Clip {details.get('scene_id', '?')} Vidu Q4 render",
+                        target=details.get("episode_title") or "Episode clip",
                         finished_at=ts,
                         final_status=st,
                         details=details.get("error") or "Render incident during Vidu Q4 generation.",
@@ -1490,11 +1490,11 @@ class AgentMOrchestrator:
                 all_tasks.append(_task_row(
                     task_id=f"render_{ep.id}_{s_id}_{int(j_ts)}",
                     agent_id_key="agent_2",
-                    title=f"Animation & Rendering · Scene {s_id} Vidu Q4 (540p 9:16)",
+                    title=f"Animation & Rendering · Clip {s_id} Vidu Q4 (540p 9:16)",
                     target=ep.title,
                     finished_at=j_ts,
                     final_status=st,
-                    details="reference2video scene render with synchronized native audio.",
+                    details="reference2video clip render with synchronized native audio.",
                     status_badge_bg=bg,
                     status_badge_color=col,
                 ))
@@ -1507,7 +1507,7 @@ class AgentMOrchestrator:
                     target=ep.title,
                     finished_at=ep_ts,
                     final_status="Success",
-                    details="FFmpeg stitched scene clips into seamless vertical master.",
+                    details="FFmpeg stitched clips into a seamless vertical master.",
                 ))
 
             # Agent 3 — Publishing & Merchandising
@@ -1693,7 +1693,7 @@ class AgentMOrchestrator:
             scene_id = int(target_job.get("scene_id") or 1)
             try:
                 enqueue_background(target_ep, scene_id)
-                return True, f"Queued Scene {scene_id} retry for '{target_ep.title}' (Attempt #{curr_retries})."
+                return True, f"Queued Clip {scene_id} retry for '{target_ep.title}' (Attempt #{curr_retries})."
             except Exception as exc:
                 update_job(target_ep, jid, status="failed", error=str(exc))
                 state_manager.save()

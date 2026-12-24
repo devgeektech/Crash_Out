@@ -34,7 +34,7 @@
     <table class="data-table compact" style="margin-top:0.55rem;">
         <thead>
             <tr>
-                <th>Scene</th>
+                <th>Clip</th>
                 <th>Status</th>
                 <th>Detail</th>
                 <th></th>
@@ -43,7 +43,7 @@
         <tbody>
             {% for job in jobs[:12] %}
             <tr>
-                <td>Scene {{ job.scene_id }}</td>
+                <td>Clip {{ job.scene_id }}</td>
                 <td>
                     {% if job.status == 'completed' %}
                     <span class="badge badge-ok">completed</span>
@@ -75,7 +75,7 @@
         </tbody>
     </table>
     {% else %}
-    <p class="muted" style="margin-top:0.55rem; font-weight:400;">No generation jobs yet. Use Generate Video/Poster or Generate scene.</p>
+    <p class="muted" style="margin-top:0.55rem; font-weight:400;">No generation jobs yet. Use Generate Video/Poster or Generate clip.</p>
     {% endif %}
 
     <div style="margin-top:0.75rem;">

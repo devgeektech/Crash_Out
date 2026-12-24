@@ -14,7 +14,7 @@
     <table class="data-table compact">
         <thead>
             <tr>
-                <th>Scene</th>
+                <th>Clip</th>
                 <th>Status</th>
                 <th>Error</th>
                 <th></th>
@@ -52,7 +52,7 @@
     </div>
     {% for sid, versions in clip_history.items() %}
     <div class="history-block">
-        <strong>Scene {{ sid }}</strong>
+        <strong>Clip {{ sid }}</strong>
         <ul class="muted">
             {% for v in versions[-5:] %}
             <li>

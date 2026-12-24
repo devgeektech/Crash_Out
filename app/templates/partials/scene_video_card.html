@@ -11,7 +11,7 @@
     <div class="scene-video-head">
         <strong>Clip {{ card.scene_id }}</strong>
         <div style="display: flex; align-items: center; gap: 0.35rem;">
-            <span class="badge" title="Scene credits used" style="background: rgba(255, 45, 138, 0.1); color: var(--brand); border-color: rgba(255, 45, 138, 0.25); font-weight: 600;">
+            <span class="badge" title="Clip credits used" style="background: rgba(255, 45, 138, 0.1); color: var(--brand); border-color: rgba(255, 45, 138, 0.25); font-weight: 600;">
                 {{ '%.0f'|format(card.credits|default(0.0)) }} cr
             </span>
             <span class="badge">{{ card.duration_sec }}s</span>

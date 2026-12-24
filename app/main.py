@@ -963,7 +963,7 @@ def generate_single_scene(payload: Dict[str, Any] = Body(...)):
     scenes = _script_scenes_for_episode(ep)
     target_scene = next((sc for sc in scenes if sc.get("scene_id") == scene_id), None)
     if not target_scene:
-        raise HTTPException(status_code=404, detail=f"Scene {scene_id} not found in script.")
+        raise HTTPException(status_code=404, detail=f"Clip {scene_id} not found in script.")
 
     engine = _require_engine_ready()
     folder = ensure_episode_output_folder(ep)
@@ -988,7 +988,7 @@ def generate_single_scene(payload: Dict[str, Any] = Body(...)):
         state_manager.save()
         raise HTTPException(
             status_code=502,
-            detail=f"Scene {scene_id} failed: {res.error}",
+            detail=f"Clip {scene_id} failed: {res.error}",
         )
 
     updated = False
@@ -1054,7 +1054,7 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     if not _video_ready_for_review(ep):
         raise HTTPException(
             status_code=400,
-            detail="Finish generating all scene clips before approving video.",
+            detail="Finish generating all clips before approving video.",
         )
 
     orchestrator.approve_gateway(ep.id, 3, payload)

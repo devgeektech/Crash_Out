@@ -10,6 +10,30 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-24 12:28 — Local admin: hide Test Copy; remaining clip labels
+- Dashboard titles drop a trailing `(Test Copy)` / `(copy)` marker. The stored episode name is unchanged. Episode Management, Task & Schedule, Studio, Agent M, and the episode record now show `Portrait of a Bad Hair Day`.
+- Remaining admin labels that still said scene now say clip: Scriptwriter Generate/Regenerate, Action & Blocking, SFX, Credits empty states, episode-record empty state, Agent M metrics, and Task & Schedule stitch copy.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 11:51 — Characters Library: one form
+- Characters Library is one save form. Website copy (show on site, tagline, role line, quotes, bio, stress, family dynamics) sits with the library fields. The separate Website profile section is gone.
+- Dropped from the editor because the scriptwriter, Vidu, and the public character page do not use them: psychological profile, style, relationship dynamics, lexicon, catchphrases, crash-out trigger, and the visual prompt helper. The portrait PNG stays the look. Bio is the website text. Stored library values for the dropped fields stay in the file.
+- Save writes the library and the website page together. New characters get their bio on the website row, hidden until someone ticks Show on website.
+- Local Linda website signature quote no longer ends with "...". Live was already corrected.
+
+### 2026-12-24 11:22 — Live title, Linda quote, Summit artwork; clip labels locally
+- Live: renamed `ep_1797941591` from "The Hailstorm Exception (Test Copy)" to "The Hailstorm Exception". Episode Management and the episode record now show that title. The website title and address were already correct.
+- Live: Linda's website signature quote is now "I am cleansed, I am light, I release judgment." The saved text had ended with "...".
+- Live: created the Summit Snooze Patrol hero banner and poster. Animation & Rendering shows both as Ready.
+- Live: Linda's character-library catchphrase no longer ends with "...".
+- Local only, not deployed: Credits "Credits by Clip" and "Vidu clip credits"; Animation & Rendering "Episode clips"; Episode Management pitch footer "generated into the episode". Seed quote and Linda catchphrases no longer end with "...".
+- Left as they are, at the user's request: Approved Pitches title wrapping, and the partial header alignment. Trend Research stays dated December 23 until the daily run.
+
+### 2026-12-23 19:49 — Live: deployed `0c0033a`, deleted 13 episodes without video
+- Deployed the Credits list change and the Settings fix. No errors after the restart; signed-in pages not clicked through.
+- At the user's request, deleted 13 live episodes that had no video (EP-4, EP-6, EP-8, EP-9, and those dated Nov-26 x3, Dec-04, Dec-10, Dec-10 (3), Dec-17, Dec-21 x2) and their leftover catalog entries. 9 episodes remain. Their stored topics went with them, so Trend Research may suggest those topics again.
+- Restore from `~/deploy-backups/20261223_141819_delete13/` on the server (`db.sql.gz`, `episode-files.tar.gz`).
+
 ### 2026-12-23 19:43 — Credits Usage: rendered episodes only, pagination (local, not deployed)
 - The episode breakdown lists only episodes with video renders. No episodes were deleted.
 - New `render_costs()` in `app/studio/generation.py`: cost ledger rows copied onto another episode count once, on the oldest one. Used by `/credits` and the sidebar "Used" total (live: 1584 becomes 1089, because of the Hailstorm Test Copy).

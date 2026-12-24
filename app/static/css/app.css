@@ -9236,8 +9236,8 @@ div.artwork-blank {
     justify-content: center;
 }
 
-/* Website text boxes grow with what is in them, so nothing is hidden. */
-.website-panel textarea {
+/* Character text boxes grow with what is in them, so nothing is hidden. */
+.char-editor textarea {
     field-sizing: content;
     min-height: 2.4rem;
 }
