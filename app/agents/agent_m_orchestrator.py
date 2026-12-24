@@ -34,7 +34,7 @@ GATEWAY_METADATA = {
         "agent": "Agent 1 (Scriptwriter)",
         "agent_id": "agent_1",
         "stage": 2,
-        "description": "5-clip dialogue script (~10s each, ~55s total) with ≤3 voice refs per clip plus merch punchline. Awaiting Scriptwriter sign-off.",
+        "description": "5-clip dialogue script (~11s each, ~55s total) with ≤3 voice refs per clip plus merch punchline. Awaiting Scriptwriter sign-off.",
         "badge_color": "#7c3aed",
         "badge_bg": "#f5f3ff",
         "action_label": "Review Script",
@@ -484,6 +484,12 @@ class AgentMOrchestrator:
         })
         episode.updated_at = time.time()
         state_manager.save()
+        try:
+            from app.infra.notifications import resolve_stale_hitl_notifications
+
+            resolve_stale_hitl_notifications()
+        except Exception as n_err:
+            logger.warning("Could not clear finished HITL notifications: %s", n_err)
 
         # Trigger real-time mobile push notifications for the newly entered gateway / publication
         try:
@@ -1005,7 +1011,7 @@ class AgentMOrchestrator:
                 "status": "IN REVIEW" if pending_gate_2 > 0 else "READY",
                 "status_color": "#f59e0b" if pending_gate_2 > 0 else "#8b5cf6",
                 "cadence": "On-Demand (Per Pitch Approval)",
-                "description": "Writes 5×~10s dialogue scripts with ≤3 voice refs per clip and merch punchline (Studio A1).",
+                "description": "Writes 5×~11s dialogue scripts with ≤3 voice refs per clip and merch punchline (Studio A1).",
                 "metrics": f"{authored_scripts} scripts authored · {pending_gate_2} awaiting Gate 2 review",
             },
             {
@@ -1466,7 +1472,7 @@ class AgentMOrchestrator:
                     all_tasks.append(_task_row(
                         task_id=f"script_{ep.id}",
                         agent_id_key="agent_1",
-                        title=f"Scriptwriter · {scene_count}-clip dialogue (~10s each, ~55s total)",
+                        title=f"Scriptwriter · {scene_count}-clip dialogue (~11s each, ~55s total)",
                         target=ep.title,
                         finished_at=ep_ts,
                         final_status="Success",

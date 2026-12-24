@@ -8,7 +8,19 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `65852c6` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `2bfb532` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-24 12:50 — Local admin: clean public video URL, stale HITL alerts, ~11s labels
+- Public episode `video_url` is now `/api/v1/public/episodes/{slug}/video.mp4`. That path plays the merged file and no longer shows an internal folder name such as `Test Copy`. The old `/outputs/episodes/...` URL still plays.
+- Unread HITL notifications are marked read once that episode has passed the gate or reached Episode Management. A published leftover such as The Hailstorm Exception no longer stays on Notifications as waiting for Gate 2, 3, or 4. An episode still waiting at its current gate keeps that alert.
+- Dashboard, Animation & Rendering, and Agent M now say ~11s clips, matching Scriptwriter.
+- Local only. Not committed, not deployed. Live remains `2bfb532` until the next push.
+
+### 2026-12-24 12:33 — Live: pulled master `2bfb532`
+- Fast-forwarded `/var/www/Crash_Out` from `0c0033a` to `2bfb532` and restarted `crashout.service`. Login and the public characters API returned 200.
+- This brings live the Characters Library one-form editor, Credits by Clip, Episode clips, hidden `(Test Copy)` titles, and the remaining clip labels.
+- Backup: `~/deploy-backups/20261224_070205_pull_master/` (`db.sql`, `.env`, `git_head.txt`).
+- Signed-in live screens were not clicked through after the restart.
 
 ### 2026-12-24 12:28 — Local admin: hide Test Copy; remaining clip labels
 - Dashboard titles drop a trailing `(Test Copy)` / `(copy)` marker. The stored episode name is unchanged. Episode Management, Task & Schedule, Studio, Agent M, and the episode record now show `Portrait of a Bad Hair Day`.
