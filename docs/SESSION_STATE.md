@@ -8,7 +8,20 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `aa0f9c2` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `5933d64` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-24 14:05 — Public API: YouTube video IDs for website playback
+- Homepage `latest_episodes`, the episodes list, episode detail, `next_episode`, `more_like_this`, and character `highlight_episodes` now include `youtube_video_id`. Existing fields stay, including `video_url` and `view_count`. Homepage cards also include `thumbnail_url` (same image as `poster_url`). Nested next/more cards also include `id`.
+- The ID comes from the episode's YouTube publish result (`video_id` or Shorts URL), then from a published `publish_jobs` row. It is `""` when that episode has no recorded YouTube upload. Django does not fetch YouTube view counts.
+- Files: `app/public_api/schemas.py`, `app/public_api/services/episodes.py`, `app/public_api/routes/homepage.py`, `app/public_api/repository.py`, `docs/PUBLIC_API.md`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 13:33 — Live: pulled master `5933d64`
+- Fast-forwarded `/var/www/Crash_Out` from `aa0f9c2` to `5933d64` and restarted `crashout.service`. Login, public characters, and public episodes returned 200.
+- This brings live the stale-notification resolver: missing episodes, passed gates, and cleared Agent M incidents no longer stay unread.
+- Notifications still show 3 unread: Summit Gate 4, Algorithm Has Bangs Gate 3, and Judge Gate 3.
+- Backup: `~/deploy-backups/20261224_080234-pull-master/` (`db.sql`, `.env`, `git_head.txt`).
+- Local session note only. Not committed.
 
 ### 2026-12-24 13:05 — Admin leftovers: stale alerts and unpublished originals
 - Local code now marks unread HITL alerts read when the episode is gone, and marks unread error alerts read when Agent M no longer lists that incident. Deleting an episode also runs that cleanup.

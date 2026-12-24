@@ -36,9 +36,11 @@ class HomeEpisode(BaseModel):
     title: str
     synopsis: str
     poster_url: str
+    thumbnail_url: str
     published_at: str
     view_count: int
     duration_label: str
+    youtube_video_id: str
     list_badge: Optional[str] = None
     home_filter_id: str
 
@@ -59,6 +61,7 @@ class EpisodeItem(BaseModel):
     published_at: str
     view_count: int
     duration_label: str
+    youtube_video_id: str
     featured_characters: List[CharacterRef]
     shop_label: Optional[str] = None
     shop_href: Optional[str] = None
@@ -78,11 +81,13 @@ class RelatedMerch(BaseModel):
 
 
 class EpisodeLink(BaseModel):
+    id: str
     slug: str
     title: str
     thumbnail_url: str
     view_count: int
     duration_label: str
+    youtube_video_id: str
 
 
 class EpisodeDetail(EpisodeItem):

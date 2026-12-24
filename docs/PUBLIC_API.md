@@ -24,12 +24,15 @@ No sign-in or API key. CORS is open. Every response is JSON. The same paths work
 | `featured_characters` with `id` and `name` | list and detail | Done |
 | Detail: `video_url`, `duration_label`, `featured_characters`, `more_like_this` | detail | Done |
 | Detail: `next_episode` | detail | Done, present once there are 2 or more episodes |
+| `youtube_video_id` | homepage `latest_episodes`, list, detail, `next_episode`, `more_like_this` | Done. Empty string until that episode has a recorded YouTube publish |
 | Detail: `related_merch`; `shop_label`, `shop_href`, `shop_url`; character `merch` | | Built, but empty until there is an online store |
 | "What made you crash out today?" form (earlier request) | `POST /api/public/suggestions` | Done. Note: no `v1` in this path |
 
 ## Differences from your description
 
 - **`video_url` is an MP4, not HLS (`.m3u8`).** Use it directly in `<video src>`. It is `/api/v1/public/episodes/{slug}/video.mp4` and redirects to a temporary storage link, so keep the `video_url` itself and never store the redirected link.
+- **`youtube_video_id`** is the YouTube Shorts ID for playback, for example `miJGz2YyV74`. The website can load view counts from YouTube Data API v3. Django still returns the existing `video_url` and `view_count` fields. `youtube_video_id` is `""` when that episode has no recorded YouTube publish.
+- **Homepage `latest_episodes` also include `thumbnail_url`**, the same image as `poster_url`.
 - **`view_count` is `0` for now.** Views per episode are not collected yet.
 - **Optional fields are left out, not sent as `null`:** `list_badge`, `shop_label`, `shop_href`, `related_merch`, `next_episode`, `voice_clip_url`, `shop_url`. `next` and `previous` in the list are `null` when there is no such page.
 - **`home_filter_id`** is `{character who speaks most}-fails`: `gary-fails`, `linda-fails`, `chris-fails` or `chloe-fails` (confirmed with the website). The homepage has only the latest 6 episodes, so a filter can be empty.
@@ -70,9 +73,11 @@ All on `admin.crashout.tv`:
       "title": "Portrait of a Bad Hair Day",
       "synopsis": "A school portrait retake spirals when Linda’s hair experiment meets the family’s competing opinions.",
       "poster_url": "https://admin.crashout.tv/api/v1/public/media/portrait-of-a-bad-hair-day-poster-1798022611.webp",
+      "thumbnail_url": "https://admin.crashout.tv/api/v1/public/media/portrait-of-a-bad-hair-day-poster-1798022611.webp",
       "published_at": "2026-12-22T09:39:24.000Z",
       "view_count": 0,
       "duration_label": "0:55",
+      "youtube_video_id": "miJGz2YyV74",
       "list_badge": "NEW",
       "home_filter_id": "linda-fails"
     }
@@ -112,6 +117,7 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
       "published_at": "2026-12-22T09:39:24.000Z",
       "view_count": 0,
       "duration_label": "0:55",
+      "youtube_video_id": "miJGz2YyV74",
       "featured_characters": [
         { "id": "gary", "name": "Gary" },
         { "id": "linda", "name": "Linda" },
@@ -133,13 +139,16 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
 ```json
 {
   "video_url": "https://admin.crashout.tv/api/v1/public/episodes/the-hailstorm-exception/video.mp4",
+  "youtube_video_id": "",
   "trending_tag": "Family Chaos",
   "next_episode": {
+    "id": "ep-02",
     "slug": "another-episode",
     "title": "Another Episode",
     "thumbnail_url": "https://admin.crashout.tv/api/v1/public/media/another-episode-poster-1798000000.webp",
     "view_count": 0,
-    "duration_label": "0:55"
+    "duration_label": "0:55",
+    "youtube_video_id": ""
   },
   "more_like_this": []
 }

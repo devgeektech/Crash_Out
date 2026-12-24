@@ -195,3 +195,19 @@ def delete_subscriber(subscriber_id: int) -> bool:
 
 def find_character_profile(character_id: str) -> Optional[Dict[str, Any]]:
     return next((p for p in list_character_profiles() if p["id"] == character_id), None)
+
+
+def latest_youtube_publish(episode_id: str) -> Optional[Dict[str, Any]]:
+    """Most recent successful YouTube publish_jobs row for this episode, if any."""
+    init_db()
+    with get_conn() as conn:
+        return conn.execute(
+            """
+            SELECT external_media_id, external_url
+            FROM publish_jobs
+            WHERE episode_id = ? AND platform = 'youtube' AND status = 'published'
+            ORDER BY published_at DESC NULLS LAST, created_at DESC
+            LIMIT 1
+            """,
+            (episode_id,),
+        ).fetchone()
