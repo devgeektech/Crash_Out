@@ -122,9 +122,8 @@
                             <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: #fff1f2; border: 1px solid #fecdd3; font-size: 0.95rem;">👕</span>
                             <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em;">Merchandising &amp; Store Integration</h2>
                         </div>
-                        <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">Printify and Shopify Drop status. Episode publishing does not wait on merch.</p>
+                        <p class="muted" style="margin: 0.25rem 0 0; font-size: var(--fs-body);">Printify and Shopify status. Episode publishing does not wait on merch.</p>
                     </div>
-                    <span class="btn btn-sm btn-ghost">Open Merch Drops</span>
                 </div>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem;">
                     {% for i in range(3) %}
@@ -373,7 +372,7 @@
                         <div class="panel-header">
                             <div>
                                 <h1 class="panel-title">Publishing &amp; Merchandising</h1>
-                                <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three. Merch Drops are optional.</p>
+                                <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three.</p>
                             </div>
                             <div class="panel-actions"><span class="badge badge-ok">Publish complete</span></div>
                         </div>
@@ -410,8 +409,8 @@
                     <section class="panel stage-card" style="min-height: 458px; box-sizing: border-box;">
                         <div class="section-head">
                             <div>
-                                <h3>Merch Drop</h3>
-                                <p>Optional. Review the Drop, then approve Shopify if this episode has merch ready. Episode publishing can continue without Shopify.</p>
+                                <h3>Merch Image</h3>
+                                <p>Created automatically from the episode's merch punchline for Printify and Shopify. Episode publishing does not wait for it.</p>
                             </div>
                         </div>
                         <article class="publish-platform-card publish-shopify-card" style="min-height: 367px; box-sizing: border-box;">
@@ -1077,7 +1076,7 @@
                     <div class="settings-publish-card">
                         <div class="settings-publish-card-head"><h3>{{ name }}</h3>{{ bar('5.4rem', '1.3rem') }}</div>
                         {{ bar('80%') }}
-                        {% if name == 'Instagram Reels' or name == 'Shopify' %}
+                        {% if name == 'Shopify' %}
                         {% for i in range(3) %}<span class="dashboard-skeleton sk-field"></span>{% endfor %}
                         {% endif %}
                         <div class="settings-publish-actions">{{ button('6.4rem') }}</div>

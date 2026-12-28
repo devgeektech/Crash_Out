@@ -339,8 +339,11 @@ def episode_item(
     if badge:
         item["list_badge"] = badge
     if shop_base_url():
+        from app.public_api.common import live_merch
+
+        products = live_merch(ep)
         item["shop_label"] = "Shop"
-        item["shop_href"] = shop_base_url()
+        item["shop_href"] = products[0]["shopify_url"] if products else shop_base_url()
     return item
 
 
@@ -363,11 +366,11 @@ def episode_detail(request: Request, published: List[Published], index: int) -> 
     item["trending_tag"] = normalize_category(record["category"])
 
     if "shop_href" in item:
-        listing = ep.merch_listing or {}
-        item["related_merch"] = {
-            "label": listing.get("product_title") or f"{record['title']} Tee",
-            "url": item["shop_href"],
-        }
+        from app.public_api.common import live_merch
+
+        products = live_merch(ep)
+        if products:
+            item["related_merch"] = {"label": products[0]["title"], "url": products[0]["shopify_url"]}
 
     # "Next" is the next one down the newest-first list, wrapping to the newest.
     following = published[(index + 1) % len(published)] if len(published) > 1 else None

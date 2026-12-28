@@ -1,13 +1,14 @@
-"""Compose print-ready merch art and a simple local mockup."""
+"""Print preparation, previews, and the offline fallback design."""
 from __future__ import annotations
 
+import io
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import List, Optional, Tuple
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-from app.paths import CHARACTER_MERCH_DIR, CHARACTERS_DIR, episode_dir, public_url
-from app.studio.characters import get_character
+from app.paths import CHARACTER_MERCH_DIR, CHARACTERS_DIR, FONTS_DIR
+from app.studio.characters import find_character
 
 PALETTE = {
     "ink": (11, 11, 15, 255),
@@ -17,9 +18,13 @@ PALETTE = {
     "white": (255, 255, 255, 255),
 }
 
+# Longest side of the stored print file.
+PRINT_LONG_SIDE = 4500
+PREVIEW_LONG_SIDE = 1000
+
 
 def _font(size: int) -> ImageFont.ImageFont:
-    for name in ("arialbd.ttf", "arial.ttf", "DejaVuSans-Bold.ttf"):
+    for name in (os.path.join(FONTS_DIR, "Anton-Regular.ttf"), "arialbd.ttf", "DejaVuSans-Bold.ttf"):
         try:
             return ImageFont.truetype(name, size)
         except Exception:
@@ -27,124 +32,139 @@ def _font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def pose_path(character_id: str, pose_id: str = "portrait") -> Optional[str]:
+def pose_path(character_id: str) -> Optional[str]:
     cid = (character_id or "gary").strip().lower() or "gary"
-    pose = (pose_id or "portrait").strip() or "portrait"
-    merch_named = os.path.join(CHARACTER_MERCH_DIR, f"{cid}_{pose}.png")
     merch_default = os.path.join(CHARACTER_MERCH_DIR, f"{cid}.png")
-    if pose != "portrait" and os.path.isfile(merch_named):
-        return merch_named
     if os.path.isfile(merch_default):
         return merch_default
-    try:
-        entry = get_character(cid)
-        image_file = entry.get("image_file") or f"{cid}_9x16.png"
-    except Exception:
-        image_file = f"{cid}_9x16.png"
-    portrait = os.path.join(CHARACTERS_DIR, image_file)
+    entry = find_character(cid) or {}
+    portrait = os.path.join(CHARACTERS_DIR, entry.get("image_file") or f"{cid}_9x16.png")
     if os.path.isfile(portrait):
         return portrait
     source = os.path.join(CHARACTERS_DIR, "sources", f"{cid}.png")
     return source if os.path.isfile(source) else None
 
 
-def save_pose_upload(character_id: str, data: bytes) -> str:
-    cid = (character_id or "").strip().lower()
-    if not cid:
-        raise ValueError("Character is required.")
-    os.makedirs(CHARACTER_MERCH_DIR, exist_ok=True)
-    path = os.path.join(CHARACTER_MERCH_DIR, f"{cid}.png")
-    with open(path, "wb") as fh:
-        fh.write(data)
-    return path
-
-
-def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> list:
-    words = (text or "").upper().split()
-    lines = []
+def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> List[str]:
+    lines: List[str] = []
     current = ""
-    for word in words:
+    for word in (text or "").upper().split():
         trial = f"{current} {word}".strip()
-        bbox = draw.textbbox((0, 0), trial, font=font)
-        if bbox[2] - bbox[0] <= max_width or not current:
+        if draw.textlength(trial, font=font) <= max_width or not current:
             current = trial
         else:
             lines.append(current)
             current = word
     if current:
         lines.append(current)
-    return lines[:4]
+    return lines
 
 
-def compose_print_file(
-    *,
-    punchline: str,
-    character_id: str,
-    pose_id: str,
-    width: int,
-    height: int,
-    out_path: str,
-) -> str:
-    canvas = Image.new("RGBA", (max(width, 600), max(height, 600)), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(canvas)
-    pose = pose_path(character_id, pose_id)
-    top = int(height * 0.06)
-    if pose:
-        art = Image.open(pose).convert("RGBA")
-        max_w = int(width * 0.72)
-        max_h = int(height * 0.58)
-        art.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
-        x = (width - art.width) // 2
-        canvas.alpha_composite(art, (x, top))
-        text_top = top + art.height + int(height * 0.04)
-    else:
-        text_top = int(height * 0.35)
-
-    font = _font(max(36, width // 16))
-    lines = _wrap(draw, punchline, font, int(width * 0.86))
-    y = text_top
-    colors = [PALETTE["white"], PALETTE["yellow"], PALETTE["cyan"], PALETTE["pink"]]
+def _draw_text(draw: ImageDraw.ImageDraw, text: str, box: Tuple[int, int, int, int]) -> None:
+    left, top, right, bottom = box
+    width, height = right - left, bottom - top
+    size = max(24, int(height * 0.5))
+    while True:
+        font = _font(size)
+        lines = _wrap(draw, text, font, width)
+        line_h = int(size * 1.25)
+        widest = max((draw.textlength(line, font=font) for line in lines), default=0)
+        if (line_h * len(lines) <= height and widest <= width) or size <= 24:
+            break
+        size = int(size * 0.9)
+    y = top + (height - line_h * len(lines)) // 2
+    colors = [PALETTE["white"], PALETTE["yellow"], PALETTE["pink"]]
     for idx, line in enumerate(lines):
-        bbox = draw.textbbox((0, 0), line, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text(((width - tw) // 2, y), line, fill=colors[idx % len(colors)], font=font)
-        y += int((bbox[3] - bbox[1]) * 1.25)
-
-    badge = _font(max(18, width // 40))
-    label = "CRASH OUT"
-    bbox = draw.textbbox((0, 0), label, font=badge)
-    draw.text(((width - (bbox[2] - bbox[0])) // 2, height - int(height * 0.08)), label, fill=PALETTE["pink"], font=badge)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    canvas.save(out_path, "PNG")
-    return out_path
+        x = left + (width - draw.textlength(line, font=font)) / 2
+        draw.text((x, y), line, fill=colors[idx % len(colors)], font=font)
+        y += line_h
 
 
-def compose_mockup(print_path: str, out_path: str, label: str) -> str:
-    mock = Image.new("RGBA", (900, 1100), PALETTE["ink"])
-    draw = ImageDraw.Draw(mock)
-    draw.rounded_rectangle([70, 70, 830, 980], radius=28, outline=PALETTE["pink"], width=4)
-    if os.path.isfile(print_path):
-        art = Image.open(print_path).convert("RGBA")
-        art.thumbnail((680, 760), Image.Resampling.LANCZOS)
-        mock.alpha_composite(art, ((900 - art.width) // 2, 120))
-    font = _font(28)
-    text = (label or "Drop").upper()
-    bbox = draw.textbbox((0, 0), text, font=font)
-    draw.text(((900 - (bbox[2] - bbox[0])) // 2, 1010), text, fill=PALETTE["yellow"], font=font)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    mock.save(out_path, "PNG")
-    return out_path
+def compose_fallback(punchline: str, character_id: str) -> Image.Image:
+    """Simple layout used when no OpenAI key is available."""
+    width, height = 1500, 1800
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle([0, 0, width - 1, height - 1], radius=90, fill=PALETTE["pink"])
+    draw.rounded_rectangle([30, 30, width - 31, height - 31], radius=70, fill=PALETTE["ink"])
+    art = None
+    path = pose_path(character_id)
+    if path:
+        with Image.open(path) as im:
+            art = im.convert("RGBA")
+    text_top = 200
+    if art:
+        art.thumbnail((1100, 950), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(art, ((width - art.width) // 2, 110))
+        text_top = 110 + art.height + 50
+    _draw_text(draw, punchline, (110, text_top, width - 110, height - 110))
+    return canvas
 
 
-def drop_dir(ep: Any, drop_id: str) -> Tuple[str, str]:
-    from app.paths import ensure_episode_output_folder
-
-    folder = ensure_episode_output_folder(ep)
-    rel = f"{folder}/merch/{drop_id}"
-    path = os.path.join(episode_dir(folder), "merch", drop_id)
-    os.makedirs(path, exist_ok=True)
-    return path, rel
+def has_transparency(image: Image.Image) -> bool:
+    alpha = image.getchannel("A")
+    histogram = alpha.histogram()
+    total = image.width * image.height
+    return sum(histogram[:16]) > total * 0.02
 
 
-def public_merch_url(rel: str) -> str:
-    return public_url(rel)
+def remove_solid_background(image: Image.Image, tolerance: int = 40) -> Image.Image:
+    """Clear a plain background connected to the image edges."""
+    rgb = image.convert("RGB")
+    work = rgb.copy()
+    work.thumbnail((1024, 1024))
+    w, h = work.size
+    corners = [work.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    base = corners[0]
+    if any(max(abs(a - b) for a, b in zip(base, c)) > tolerance for c in corners[1:]):
+        return image.convert("RGBA")
+    diff = ImageChops.difference(work, Image.new("RGB", work.size, base)).convert("L")
+    mask = diff.point(lambda v: 255 if v <= tolerance else 0)
+    for point in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if mask.getpixel(point) == 255:
+            ImageDraw.floodfill(mask, point, 128)
+    keep = mask.point(lambda v: 0 if v == 128 else 255)
+    keep = keep.resize(rgb.size, Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(1))
+    out = rgb.convert("RGBA")
+    out.putalpha(keep)
+    return out
+
+
+def clear_background(image: Image.Image) -> Image.Image:
+    art = image.convert("RGBA")
+    return art if has_transparency(art) else remove_solid_background(art)
+
+
+def prepare_print(image: Image.Image) -> Image.Image:
+    """Transparent, trimmed, and scaled up to print resolution."""
+    art = clear_background(image)
+    alpha = art.getchannel("A")
+    box = alpha.point(lambda v: 255 if v > 24 else 0).getbbox()
+    if box:
+        art = art.crop(box)
+    scale = PRINT_LONG_SIDE / max(art.size)
+    if scale > 1:
+        size = (max(1, round(art.width * scale)), max(1, round(art.height * scale)))
+        # Resize premultiplied so transparent edges do not pick up dark fringes.
+        art = art.convert("RGBa").resize(size, Image.Resampling.LANCZOS).convert("RGBA")
+    return art
+
+
+def encode(image: Image.Image, ext: str = "png") -> bytes:
+    buffer = io.BytesIO()
+    if ext == "webp":
+        image.save(buffer, "WEBP", quality=88, method=4)
+    else:
+        image.save(buffer, "PNG", dpi=(300, 300))
+    return buffer.getvalue()
+
+
+def decode(data: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(data)) as im:
+        return im.convert("RGBA")
+
+
+def preview(image: Image.Image, long_side: int = PREVIEW_LONG_SIDE) -> Image.Image:
+    small = image.copy()
+    small.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
+    return small

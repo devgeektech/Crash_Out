@@ -1,0 +1,109 @@
+{% set m = merch_drop|default({}) %}
+{% set designs = m.designs or [] %}
+{% set design = designs[0] if designs else {} %}
+<section
+    id="merch-image-card"
+    class="panel stage-card"
+    data-approved="{{ '1' if m.status == 'ready' else '0' }}"
+    {% if m.busy %}
+    hx-get="/ui/merch/{{ ep.id }}/card"
+    hx-trigger="every 4s"
+    hx-target="this"
+    hx-swap="outerHTML"
+    {% endif %}
+>
+    <div class="section-head">
+        <div>
+            <h3>Merch Image</h3>
+            <p>Created automatically from the episode's merch punchline for Printify and Shopify. Episode publishing does not wait for it.</p>
+        </div>
+        <span class="badge {% if m.status in ['ready', 'live'] %}badge-ok{% elif m.status in ['design_failed', 'failed'] %}badge-warn{% endif %}">{{ m.status_label or 'Not created yet' }}</span>
+    </div>
+
+    <article class="publish-platform-card publish-shopify-card {% if m.status == 'live' %}is-published{% elif m.status == 'ready' %}is-approved{% endif %}">
+        <div class="publish-platform-head">
+            <div class="publish-platform-identity">
+                <span class="publish-platform-mark publish-platform-mark-shop">SH</span>
+                <div>
+                    <div class="publish-shopify-kicker">Shopify · Printify</div>
+                    <h4>{{ m.punchline or ep.merch_punchline or 'Merch image' }}</h4>
+                </div>
+            </div>
+        </div>
+
+        <div class="publish-platform-body publish-shopify-body">
+            {% if m.busy %}
+            <p class="merch-progress" role="status">{{ m.progress or 'Working…' }} This updates on its own.</p>
+            {% endif %}
+            {% if m.error %}
+            <p class="merch-error" role="alert">{{ m.error }}</p>
+            {% endif %}
+            {% if m.note %}
+            <p class="merch-note">{{ m.note }}</p>
+            {% endif %}
+
+            <div class="merch-image-layout">
+                {% if designs %}
+                <div class="merch-image-frame">
+                    <img src="{{ design.preview }}" alt="Merch image: {{ m.punchline }}">
+                </div>
+                {% else %}
+                <div class="merch-image-empty">
+                    {% if m.busy %}The merch image will appear here when it is ready.{% else %}No merch image yet.{% endif %}
+                </div>
+                {% endif %}
+
+                {% if designs or m.action or m.can_retry_store %}
+                <div class="merch-image-actions">
+                    {% if m.can_approve %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        hx-post="/ui/merch/{{ ep.id }}/approve"
+                        hx-target="#merch-image-card"
+                        hx-swap="outerHTML"
+                        hx-disabled-elt="this"
+                    >Approve</button>
+                    {% elif m.approved %}
+                    <button class="btn btn-ghost" type="button" disabled>Approved</button>
+                    {% endif %}
+                    {% if m.action %}
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        hx-post="/ui/merch/{{ ep.id }}/design"
+                        hx-target="#merch-image-card"
+                        hx-swap="outerHTML"
+                        hx-disabled-elt="this"
+                    >{{ m.action }}</button>
+                    {% endif %}
+                    {% if m.can_retry_store %}
+                    <button
+                        class="btn btn-ghost"
+                        type="button"
+                        hx-post="/ui/merch/{{ ep.id }}/publish"
+                        hx-target="#merch-image-card"
+                        hx-swap="outerHTML"
+                        hx-disabled-elt="this"
+                    >Retry sending to Shopify</button>
+                    {% endif %}
+                    {% if designs %}
+                    <a class="btn btn-ghost" href="{{ design.url }}?download=1" download>Download print file</a>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+
+            {% if m.urls %}
+            <div class="publish-field merch-store-links">
+                <div class="publish-field-label">Store links</div>
+                <div class="publish-field-value">
+                    {% for url in m.urls %}
+                    <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% if not loop.last %}<br>{% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </article>
+</section>

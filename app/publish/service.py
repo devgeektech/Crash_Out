@@ -86,8 +86,7 @@ def _assert_live_ready(channel: str) -> None:
 
         if not instagram_credentials_ready(require_token=True) or not instagram_is_connected():
             raise RuntimeError(
-                "Instagram is not connected. Add Meta SUAT credentials to .env "
-                "and click Connect Instagram in Settings."
+                "Instagram is not connected. Connect Instagram in Settings."
             )
 
 
@@ -113,9 +112,9 @@ def publish_channel(ep: Episode, channel: str) -> Dict[str, Any]:
             "mode": "merch",
             "platform": "shopify",
             "message": (
-                "Merch Drop is live."
+                "Merch is live."
                 if summary.get("status") == "live"
-                else "Merch is optional. Open Merch Drops to design and publish a Drop."
+                else "Merch is sent to Printify and Shopify with the episode once both are connected."
             ),
             "url": url,
             "published_at": time.time(),

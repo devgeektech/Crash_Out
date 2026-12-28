@@ -3,7 +3,6 @@
 {% set yt = ep.social_posts.youtube_shorts if ep.social_posts is mapping else {} %}
 {% set tt = ep.social_posts.tiktok if ep.social_posts is mapping else {} %}
 {% set ig = ep.social_posts.instagram_reels if ep.social_posts is mapping else {} %}
-{% set listing = ep.merch_listing if ep.merch_listing is mapping else {} %}
 {% set package_ready = publish_package_ready|default(false) %}
 {% set all_approved = publish_all_approved|default(false) %}
 {% set all_published = publish_all_published|default(false) %}
@@ -12,11 +11,9 @@
 {% set yt_published = (results.get('youtube_shorts', {}) or {}).get('status') == 'published' %}
 {% set tt_published = (results.get('tiktok', {}) or {}).get('status') == 'published' %}
 {% set ig_published = (results.get('instagram_reels', {}) or {}).get('status') == 'published' %}
-{% set shop_published = (results.get('shopify', {}) or {}).get('status') == 'published' %}
 {% set yt_failed = (results.get('youtube_shorts', {}) or {}).get('status') == 'failed' %}
 {% set tt_failed = (results.get('tiktok', {}) or {}).get('status') == 'failed' %}
 {% set ig_failed = (results.get('instagram_reels', {}) or {}).get('status') == 'failed' %}
-{% set shop_failed = (results.get('shopify', {}) or {}).get('status') == 'failed' %}
 {% set creds = publish_credentials|default({}) %}
 {% set yt_cred = creds.get('youtube', {}) if creds is mapping else {} %}
 {% set tt_cred = creds.get('tiktok', {}) if creds is mapping else {} %}
@@ -32,7 +29,7 @@
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Publishing & Merchandising</h1>
-            <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three. Merch Drops are optional.</p>
+            <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three.</p>
         </div>
         <div class="panel-actions">
             {% if gate_done %}
@@ -42,7 +39,7 @@
                 id="authorize-publish-btn"
                 class="btn btn-primary"
                 type="button"
-                data-shopify-approved="{% if approvals.shopify %}1{% else %}0{% endif %}"
+                data-merch-publish="{% if merch_publish_on_authorize|default(false) %}1{% else %}0{% endif %}"
                 {% if package_ready and all_approved %}
                 onclick="return window.startPublishAuthorize && window.startPublishAuthorize(this)"
                 {% else %}
@@ -127,7 +124,6 @@
             <span class="publish-status-pill is-disconnected">Disconnected</span>
             {% endif %}
         </div>
-        <p class="publish-status-hint muted">Connect or disconnect accounts in <a href="{{ settings_publishing_url }}">Settings</a>.</p>
     </div>
     {% endif %}
 
@@ -306,98 +302,7 @@
         </form>
     </section>
 
-    {# —— Shopify / merch Drop status. Episode sign-off does not wait on merch. —— #}
-    {% set drop = merch_drop|default({}) %}
-    {% set latest = drop.latest if drop.latest is mapping else {} %}
-    <section class="panel stage-card">
-        <div class="section-head">
-            <div>
-                <h3>Merch Drop</h3>
-                <p>Optional. Review the Drop, then approve Shopify if this episode has merch ready. Episode publishing can continue without Shopify.</p>
-            </div>
-            {% if drop.status == 'live' %}
-            <span class="badge badge-ok">Live</span>
-            {% elif approvals.shopify %}
-            <span class="badge badge-ok">Approved</span>
-            {% endif %}
-        </div>
-
-        <article class="publish-platform-card publish-shopify-card {% if drop.status == 'live' %}is-published{% endif %}">
-            <div class="publish-platform-head">
-                <div class="publish-platform-identity">
-                    <span class="publish-platform-mark publish-platform-mark-shop">SH</span>
-                    <div>
-                        <div class="publish-shopify-kicker">Shopify · Printify</div>
-                        <h4>{{ latest.punchline or listing.product_title or 'No Drop yet' }}</h4>
-                    </div>
-                </div>
-                {% if drop.status == 'live' %}
-                <span class="badge badge-ok">Live</span>
-                {% elif drop.status and drop.status != 'none' %}
-                <span class="badge">{{ drop.status }}</span>
-                {% else %}
-                <span class="badge">No Drop</span>
-                {% endif %}
-            </div>
-
-            <div class="publish-platform-body publish-shopify-body">
-                <div class="publish-shopify-layout">
-                    <div class="publish-shopify-mockup">
-                        {% set first_product = (drop.products or [None])[0] %}
-                        {% if first_product and first_product.mockup_url %}
-                        <img src="{{ first_product.mockup_url }}" alt="Merch mockup">
-                        {% elif ep.merch_mockup_url %}
-                        <img src="{{ ep.merch_mockup_url }}" alt="Merch mockup">
-                        {% else %}
-                        <div class="publish-shopify-mockup-empty">No Drop designed yet</div>
-                        {% endif %}
-                    </div>
-                    <div class="publish-shopify-details">
-                        <div class="publish-listing-meta">
-                            <div class="publish-field">
-                                <div class="publish-field-label">Drop status</div>
-                                <div class="publish-field-value">{{ drop.status or 'none' }}</div>
-                            </div>
-                            <div class="publish-field">
-                                <div class="publish-field-label">Products</div>
-                                <div class="publish-field-value">{{ (drop.products or [])|length }}</div>
-                            </div>
-                            <div class="publish-field publish-listing-punchline">
-                                <div class="publish-field-label">Punchline</div>
-                                <div class="publish-field-value">{{ latest.punchline or '—' }}</div>
-                            </div>
-                            {% if drop.urls %}
-                            <div class="publish-field">
-                                <div class="publish-field-label">Store links</div>
-                                <div class="publish-field-value">
-                                    {% for url in drop.urls %}
-                                    <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% if not loop.last %}<br>{% endif %}
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="publish-platform-actions">
-                <a class="btn btn-primary" href="/merch">Open Merch Drops</a>
-                {% if latest.id %}
-                <a class="btn btn-ghost" href="/merch/drops/{{ latest.id }}">Open this Drop</a>
-                {% endif %}
-                {% if approvals.shopify %}
-                <button class="btn btn-ghost" type="button" disabled>Approved</button>
-                {% elif not gate_done %}
-                <button
-                    class="btn btn-primary"
-                    type="button"
-                    data-publish-approve="shopify"
-                >Approve Shopify</button>
-                {% endif %}
-            </div>
-        </article>
-    </section>
+    {% include "partials/merch_image_card.html" %}
 
     {% if web_form %}
     {% set in_studio = true %}

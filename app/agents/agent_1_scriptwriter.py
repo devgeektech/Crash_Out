@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import time
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -199,25 +200,6 @@ def fidelity_gap_message(
     return " ".join(gaps)
 
 
-_NGRAM_STOP = {
-    "a", "an", "the", "and", "or", "but", "for", "with", "from", "into", "to",
-    "of", "on", "in", "at", "by", "is", "are", "was", "were", "be", "am", "it",
-    "its", "i", "i'm", "i've", "you", "you're", "your", "we", "we're", "our",
-    "they", "they're", "their", "he", "she", "his", "her", "my", "me", "this",
-    "that", "that's", "these", "those", "there", "here", "not", "don't", "doesn't",
-    "didn't", "can't", "won't", "so", "just", "if", "then", "than", "as", "do",
-    "does", "did", "have", "has", "had", "what", "who", "how", "why", "when",
-    "no", "yes", "all", "up", "out", "about", "now", "too", "very", "get", "got",
-}
-
-_GENERIC_DIALOGUE_WORDS = {
-    "still", "needs", "need", "says", "said", "know", "think", "want", "like",
-    "make", "makes", "going", "right", "really", "thing", "things", "look",
-    "looks", "come", "comes", "take", "takes", "tell", "told", "yeah", "okay",
-    "while", "keeps", "keep", "space",
-}
-
-
 def _norm_words(text: str) -> List[str]:
     text = (text or "").lower().replace("’", "'").replace("–", "-").replace("—", "-")
     text = text.replace("-", " ")
@@ -235,7 +217,7 @@ def _contains_phrase(haystack: str, phrase: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(phrase_n)}(?![a-z0-9])", haystack) is not None
 
 
-def _script_dialogue_text(script: Dict[str, Any]) -> str:
+def _script_dialogue_lines(script: Dict[str, Any]) -> List[str]:
     bits: List[str] = []
     for sc in script.get("scenes") or []:
         if not isinstance(sc, dict):
@@ -247,21 +229,21 @@ def _script_dialogue_text(script: Dict[str, Any]) -> str:
         for line in script.get("dialogue_lines") or []:
             if isinstance(line, dict):
                 bits.append(str(line.get("text") or ""))
-    return " ".join(bits)
+    return bits
 
 
-def _script_title_text(script: Dict[str, Any]) -> List[str]:
-    titles = []
-    for sc in script.get("scenes") or []:
-        if isinstance(sc, dict):
-            title = re.sub(r"(?i)^\s*scene\s*\d+\s*:\s*", "", str(sc.get("title") or "")).strip()
-            if title:
-                titles.append(title)
-    return titles
+def _script_dialogue_text(script: Dict[str, Any]) -> str:
+    return " ".join(_script_dialogue_lines(script))
 
 
-def _library_stock_phrases() -> List[str]:
-    phrases: List[str] = []
+def _lexicon_items(value: Any) -> List[str]:
+    if isinstance(value, str):
+        value = value.replace(";", ",").split(",")
+    return [str(v).strip() for v in (value or []) if str(v or "").strip()]
+
+
+def _library_lexicon() -> set[str]:
+    """Character slang and signature words, which may recur across episodes."""
     try:
         from app.studio.characters import list_characters
 
@@ -270,20 +252,15 @@ def _library_stock_phrases() -> List[str]:
         chars = []
     if not chars:
         chars = list(CHARACTERS.values())
+    words: set[str] = set()
     for c in chars:
         try:
             craft = craft_profile(str(c.get("id") or ""))
         except Exception:
             craft = dict(c)
-        for key in ("lexicon", "catchphrases"):
-            values = craft.get(key) or c.get(key) or []
-            if isinstance(values, str):
-                values = [values]
-            for value in values:
-                phrase = str(value or "").strip()
-                if phrase:
-                    phrases.append(phrase)
-    return phrases
+        for item in _lexicon_items(craft.get("lexicon") or c.get("lexicon")):
+            words.add(_norm_text(item))
+    return words
 
 
 def load_previous_episode_scripts(
@@ -292,7 +269,7 @@ def load_previous_episode_scripts(
     user_id: Optional[int] = None,
     limit: int = 12,
 ) -> List[Dict[str, Any]]:
-    """Recent saved scripts, used only to notice wording repeated across episodes."""
+    """Recent saved scripts, used only to notice whole dialogue lines copied from earlier episodes."""
     try:
         from app.state import state_manager
 
@@ -321,21 +298,33 @@ def load_previous_episode_scripts(
     return out
 
 
-def _phrase_ngrams(text: str) -> set[str]:
+# A dialogue line counts as copied only when (nearly) the whole line matches.
+_COPY_MIN_WORDS = 5
+_COPY_SIMILARITY = 0.85
+
+
+def _line_words(text: str, hook_words: List[str]) -> List[str]:
+    """Words of one line without the required merch hook."""
     words = _norm_words(text)
-    grams: set[str] = set()
-    for size in (2, 3, 4):
-        for i in range(0, max(0, len(words) - size + 1)):
-            chunk = words[i : i + size]
-            content = [w for w in chunk if w not in _NGRAM_STOP and len(w) >= 4]
-            if len(content) < 1:
-                continue
-            if size == 2 and len(content) < 2:
-                continue
-            if chunk[0] in _NGRAM_STOP and chunk[-1] in _NGRAM_STOP:
-                continue
-            grams.add(" ".join(chunk))
-    return grams
+    size = len(hook_words)
+    if size:
+        for i in range(len(words) - size + 1):
+            if words[i : i + size] == hook_words:
+                return words[:i] + words[i + size :]
+    return words
+
+
+def _is_copied_line(a: List[str], b: List[str]) -> bool:
+    if a == b:
+        return True
+    shorter, longer = sorted((a, b), key=len)
+    if len(shorter) <= _COPY_MIN_WORDS:
+        return False
+    # The whole shorter line reappears inside a slightly longer one.
+    if len(shorter) / len(longer) >= 0.7 and _contains_phrase(" ".join(longer), " ".join(shorter)):
+        return True
+    matcher = SequenceMatcher(None, a, b, autojunk=False)
+    return matcher.real_quick_ratio() >= _COPY_SIMILARITY and matcher.ratio() >= _COPY_SIMILARITY
 
 
 def repetition_gap_message(
@@ -346,93 +335,42 @@ def repetition_gap_message(
     merch_hook: str = "",
 ) -> str:
     """
-    Find dialogue and scene titles that repeat earlier episodes. Compares against
-    saved scripts and the Character Library; there is no fixed banned-word list.
+    Find dialogue lines copied from earlier episodes. Shared words, short phrases,
+    slang, and character style are allowed; only whole or nearly whole lines count.
     """
-    pitch_n = _norm_text(f"{pitch_text} {merch_hook}")
-    dialogue_n = _norm_text(_script_dialogue_text(script))
-    titles = _script_title_text(script)
-    issues: List[str] = []
+    if not previous_scripts:
+        return ""
+    hook_words = _norm_words(merch_hook)
+    pitch_n = _norm_text(pitch_text)
+    lexicon = _library_lexicon()
 
-    prior_dialogue = [_norm_text(_script_dialogue_text(prev)) for prev in previous_scripts]
-    prior_titles = [
-        {_norm_text(t) for t in _script_title_text(prev) if _norm_text(t)}
-        for prev in previous_scripts
-    ]
+    prior_lines: List[List[str]] = []
+    for prev in previous_scripts:
+        prev_hook = _norm_words(str(prev.get("merch_punchline_trigger") or ""))
+        for text in _script_dialogue_lines(prev):
+            words = _line_words(text, hook_words)
+            if prev_hook and prev_hook != hook_words:
+                words = _line_words(" ".join(words), prev_hook)
+            if len(words) >= _COPY_MIN_WORDS:
+                prior_lines.append(words)
 
-    repeated_library: List[str] = []
-    for phrase in _library_stock_phrases():
-        phrase_n = _norm_text(phrase)
-        if len(phrase_n) < 4 or _contains_phrase(pitch_n, phrase):
+    copied: List[str] = []
+    for text in _script_dialogue_lines(script):
+        words = _line_words(text, hook_words)
+        if len(words) < _COPY_MIN_WORDS:
             continue
-        if not _contains_phrase(dialogue_n, phrase):
+        line_n = " ".join(words)
+        if line_n in lexicon or _contains_phrase(pitch_n, line_n):
             continue
-        prior_uses = sum(1 for prev in prior_dialogue if _contains_phrase(prev, phrase))
-        if phrase_n in _GENERIC_DIALOGUE_WORDS or phrase_n in {"content", "boundaries", "boundary"}:
-            continue
-        # Single ordinary words count only when earlier episodes already reused them.
-        if prior_uses >= 2 or (len(phrase_n.split()) >= 2 and prior_uses >= 1):
-            repeated_library.append(phrase)
-    if repeated_library:
-        issues.append(
-            "Rewrite these stock character phrases as natural conversation about this pitch: "
-            + "; ".join(list(dict.fromkeys(repeated_library))[:8])
-            + "."
-        )
-
-    phrase_counts: Dict[str, int] = {}
-    for prev in prior_dialogue:
-        for gram in _phrase_ngrams(prev):
-            phrase_counts[gram] = phrase_counts.get(gram, 0) + 1
-    candidate_grams = _phrase_ngrams(dialogue_n)
-    pitch_words = set(pitch_n.split())
-
-    def _grounded_in_pitch(gram: str) -> bool:
-        content = [w for w in gram.split() if w not in _NGRAM_STOP and len(w) >= 4]
-        return bool(content) and all(w in pitch_words for w in content)
-
-    repeated_phrases = [
-        gram
-        for gram, count in phrase_counts.items()
-        if count >= 2
-        and gram in candidate_grams
-        and not _contains_phrase(pitch_n, gram)
-        and not _grounded_in_pitch(gram)
-        and not any(_contains_phrase(gram, lib) for lib in repeated_library)
-        and sum(1 for w in gram.split() if w not in _NGRAM_STOP and w not in _GENERIC_DIALOGUE_WORDS and len(w) >= 4) >= 1
-    ]
-    repeated_phrases.sort(key=lambda g: (-len(g.split()), -phrase_counts[g], g))
-    kept_phrases: List[str] = []
-    for gram in repeated_phrases:
-        if any(gram in longer for longer in kept_phrases):
-            continue
-        kept_phrases.append(gram)
-        if len(kept_phrases) >= 6:
-            break
-    if kept_phrases:
-        issues.append(
-            "These dialogue phrases already appear in earlier episodes. Say the same idea "
-            "in fresh, natural words that follow this pitch: "
-            + "; ".join(kept_phrases)
-            + "."
-        )
-
-    repeated_titles: List[str] = []
-    hook_n = _norm_text(merch_hook)
-    for title in titles:
-        t_n = _norm_text(title)
-        if not t_n or t_n == hook_n or _contains_phrase(pitch_n, title):
-            continue
-        if any(t_n in prev for prev in prior_titles):
-            repeated_titles.append(title)
-    if repeated_titles:
-        issues.append(
-            "These scene titles were used in earlier episodes. Rename them from this pitch's beats: "
-            + "; ".join(dict.fromkeys(repeated_titles))
-            + "."
-        )
-
-    return " ".join(issues)
+        if any(_is_copied_line(words, prior) for prior in prior_lines):
+            copied.append(f'"{" ".join(text.split())}"')
+    if not copied:
+        return ""
+    return (
+        "These dialogue lines copy whole lines from earlier episodes. Write new lines for this pitch "
+        "and keep each character's own voice and slang: "
+        + "; ".join(dict.fromkeys(copied))
+    )
 
 
 def _script_structure_signature(script: Dict[str, Any]) -> List[Any]:
@@ -525,8 +463,9 @@ def _build_roster_lines(
         conflict = _field(craft.get("inner_conflict"))
         tone = _field(craft.get("tone") or (c.get("voice") or {}).get("tone"))
         pacing = _field(craft.get("pacing"))
-        # Library lexicon phrases are intentionally left out so every episode
-        # does not receive the same suggested spoken wording.
+        # Lexicon shows the character's vocabulary style. Catchphrases stay out
+        # because they are whole lines that would be pasted into every episode.
+        lexicon = ", ".join(_field(w) for w in _lexicon_items(craft.get("lexicon") or c.get("lexicon")))
         bits = [
             b
             for b in (
@@ -535,6 +474,7 @@ def _build_roster_lines(
                 behavior,
                 f"Conflict: {conflict}" if conflict else "",
                 f"Pace: {pacing}" if pacing else "",
+                f"Vocabulary style (examples): {lexicon}" if lexicon else "",
             )
             if b
         ]
@@ -587,18 +527,19 @@ Names: {names_formatted}
 PERSONA (Library non-visual SoT — HEARD in dialogue + SEEN in gestures; VISUAL SoT = reference PNGs only — never narrate clothes/outfit):
 {persona_rules}
 Library gestures (hands on arms+torso — for dialogue[].action / scene_action ONLY): {gesture_line}.
-dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; show each character through tone, pacing, and what they want in THIS pitch, in ordinary spoken words. Vidu keeps PNG clothes — never restate outfits in JSON fields.
+dialogue[].action = that speaker's Library gesture (distinct per character; NO wardrobe words); voice_tag encodes Library tone/pacing (not generic energetic); cast_behavior = NON-VISUAL only for speakers in THIS clip (comedy vibe + how they talk / tone / pacing / cadence — NOT gestures, hands, face, nods, shrugs, smiles, eyes, phone/watch props); pipeline falls back to Library non-visual craft if empty/unsafe; silent cast still show Library gesture in scene_action; show each character through tone, pacing, their own vocabulary style, and what they want in THIS pitch. Vidu keeps PNG clothes — never restate outfits in JSON fields.
 
 DIALOGUE SPEECH (hard — every dialogue[].text):
 - Sound like real people talking out loud on a sitcom — natural, easy US English a 12-year-old can follow on first listen.
 - Use contractions (I'm, don't, that's, you're, we're). Prefer short punchy clauses over long compound sentences.
 - Ban bookish / essay / corporate-whitepaper diction, therapy jargon, and thesaurus lines. Write what a person would actually say in this situation.
-- Keep CHARACTER VOICE through attitude and rhythm, using words that fit THIS conversation:
+- Keep CHARACTER VOICE through attitude, rhythm, and each character's signature slang and vocabulary:
   · Gary — starts as a soft dad/therapist, then snaps into a loud grievance-rally rant in plain talk.
   · Linda — breathy wellness calm that breaks into status panic, in everyday words.
-  · Chris — flat deadpan teen; a cold, simple observation about what is happening.
-  · Chloe — quick, sharp, self-interested online-business attitude, still clear and short.
-- Lines answer or react to each other, about what happens in this pitch, without stock labels or slogans.
+  · Chris — flat deadpan teen; a cold, simple observation about what happens, with dry internet slang.
+  · Chloe — Gen Z kid: quick, sharp, self-interested online-business attitude with Gen Z slang, still clear and short.
+- Character slang and signature words may come back in every episode. Mix the roster's vocabulary examples with similar words of your own, and use them where they fit naturally.
+- Lines answer or react to each other, about what happens in this pitch. Every line is written fresh for this moment.
 - Read-aloud test: if it sounds like a book, LinkedIn post, or academic paper, rewrite simpler. Comedy stays sharp; vocabulary stays easy.
 
 CAST PRESENCE (mandatory):
@@ -623,8 +564,8 @@ EVAL QUALITY (hit all 15 ≥8; never print labels in JSON/dialogue):
 5. Pitch Fidelity — Hard requirement: S1 trigger + CHARACTER INVOLVEMENT roles must match the pitch; S2–S4 talk about what happens in POSSIBLE STORYLINE. Objects, devices, and events come from this pitch. No parallel plot.
 6. Story Progression — S1→S5 cause-and-effect; no reset, filler, or same argument reworded.
 7. Character Contribution — Every roster id moves plot (stakes/reframe/choice/reveal); silent = scene_action react.
-8. Character Consistency — Voice through tone and attitude + Library gestures in action/scene_action only; cast_behavior non-visual, emotion-shifted per scene; simple one-beat gestures.
-9. Dialogue Quality — Distinct voices; natural conversational English (easy to hear); concrete > abstract; lines respond to one another; zero bookish/essay wording and no repeated stock catchphrases.
+8. Character Consistency — Voice through tone, attitude, and signature slang + Library gestures in action/scene_action only; cast_behavior non-visual, emotion-shifted per scene; simple one-beat gestures.
+9. Dialogue Quality — Distinct voices; natural conversational English (easy to hear); concrete > abstract; lines respond to one another; zero bookish/essay wording; character slang welcome inside fresh lines.
 10. Dialogue→Story — Each line escalates, reveals, or pushes climax; cut pure reaction filler.
 11. Humour Development — Plant → callback → topper; S3–S5 funnier because of S1–S2.
 12. Escalation — S1 trigger → S2 pressure → S3/S4 crack → S5 peak; no early peak/flatline.
@@ -639,8 +580,8 @@ APPLY WHILE WRITING:
 - S4: the storyline's ending starts as the physical crack/reversal; scene title names THAT beat.
 - S5: finish that payoff + exact MERCH HOOK as closing twist clause — not `HOOK: explanation`.
 - Across: storyline events in S2–S4 + payoff in S4/S5 + merch; vary prop_lock/pace/cast_behavior/camera_footer/camera_cue/action gestures; Vidu section order + char cap unchanged.
-- Dialogue pass: every line must pass the read-aloud test (spoken sitcom, not bookish). Keep Gary/Linda/Chris/Chloe voices through tone and attitude, and let their words follow what is happening in this pitch.
-- Avoid: off-topic S1; abstract status talk with no pitch props; objects or events absent from this pitch; cloned prop_lock/pace/camera; rewritten merch; climax that ignores the storyline's ending; quoting pitch sentences or narrating yourself by name; the SAME Wide→Medium→Left→Right→OTS ladder every episode; thesaurus / LinkedIn / academic dialogue; wording, scene titles, or props copied from earlier episodes. Scene titles name this pitch's beats.
+- Dialogue pass: every line must pass the read-aloud test (spoken sitcom, not bookish). Keep Gary/Linda/Chris/Chloe voices through tone, attitude, and their slang, and let their lines follow what is happening in this pitch.
+- Avoid: off-topic S1; abstract status talk with no pitch props; objects or events absent from this pitch; cloned prop_lock/pace/camera; rewritten merch; climax that ignores the storyline's ending; quoting pitch sentences or narrating yourself by name; the SAME Wide→Medium→Left→Right→OTS ladder every episode; thesaurus / LinkedIn / academic dialogue; whole lines or props copied from earlier episodes. Scene titles name this pitch's beats.
 
 FIELD BUDGET (each scene Vidu prompt ≤{_SCENE_PROMPT_TARGET_CHARS} chars, hard ≤{_SCENE_PROMPT_MAX_CHARS}; fixed section order — Style/Refs/Cast behavior/Lock/Dialogue/Camera/SFX — no omitted sections, no mid-string truncation): episode set_lock bible 180-240 concrete nouns (no "same as scene N"); walls = solid flat color (NEVER ruled/grid/notebook/height-chart lines); scene_action complete for Dialogue Review (not emitted to Vidu); camera≤70; sfx≤50; per-line camera≤55 action≤60 voice_tag≤40 sfx≤30; prop_lock≤70; pace≤45; camera_footer≤80; cast_behavior≤200 (non-visual vibe+talk only). 3 spoken lines/scene (2 if long hook); 7–10 words/line (max 12; hook ≤14). Every turn needs camera_cue, action, voice_tag, sfx. Per-line camera_cue = story-specific coverage (doors/props/OTS/wide/push-in as the beat needs) — not a repeated generic framing phrase. Rotate coverage across S1–S5 AND invent a fresh mix for THIS episode (do not clone yesterday's ladder).
 
@@ -1221,9 +1162,9 @@ class Agent1Scriptwriter:
                 f"the pitch is a description, so characters say things in their own words instead of "
                 f"quoting it, and never narrate their own actions by name; "
                 f"dialogue[].text = natural conversation in easy English (contractions, short clauses), where characters "
-                f"respond to each other about what happens in this pitch, with each character's attitude "
-                f"(Chloe quick and self-interested, Chris deadpan and simple, Gary soft→rally, Linda zen→panic) — "
-                f"NO bookish/essay/jargon lines and no stock catchphrases; "
+                f"respond to each other about what happens in this pitch, with each character's attitude and slang "
+                f"(Chloe Gen Z slang and self-interested, Chris deadpan and simple, Gary soft→rally, Linda zen→panic) — "
+                f"NO bookish/essay/jargon lines; "
                 f"prop_lock uses a simple background object from this pitch's setting; "
                 f"vary pace + cast_behavior vibe per scene; scene titles describe THIS beat in wording drawn from this pitch; "
                 f"S5 earns MERCH PUNCHLINE as a spoken twist — NEVER `MERCH: explanation` colon-label; "
@@ -1389,14 +1330,7 @@ class Agent1Scriptwriter:
                 if attempt < max_retries and (fidelity_gap or repetition_gap):
                     retry_notes = [fidelity_gap] if fidelity_gap else []
                     if repetition_gap:
-                        retry_notes.append(
-                            "Variety: write natural conversation about this pitch. " + repetition_gap
-                        )
-                        logger.warning(
-                            "Agent 1 attempt %d repeated earlier wording (retrying): %s",
-                            attempt,
-                            repetition_gap,
-                        )
+                        retry_notes.append(repetition_gap)
                     last_error = " ".join(retry_notes)
                     logger.warning(
                         "Agent 1 attempt %d dialogue check (retrying): %s",
@@ -1533,7 +1467,7 @@ class Agent1Scriptwriter:
         previous_scripts: List[Dict[str, Any]],
     ) -> Optional[Dict[str, Any]]:
         """
-        Ask for a rewrite of repeated dialogue, scene titles, and prop wording.
+        Ask for a rewrite of dialogue lines copied from earlier episodes.
         The JSON keys, scene count, line count, and speakers must stay the same,
         and the Vidu prompt is rebuilt with the existing section order.
         """
@@ -1569,8 +1503,8 @@ class Agent1Scriptwriter:
             "You revise a CRASH OUT episode script so its dialogue sounds like natural conversation "
             "about its own pitch. Return JSON only, with exactly the same keys, the same number of scenes, "
             "the same scene_id values, and the same dialogue lines in the same order with the same character ids. "
-            "Change only the wording of dialogue text, scene titles, scene_action, location, set_lock, and prop_lock "
-            "where the noted repetition appears. Keep every other field as it is. "
+            "Change only the text of the copied dialogue lines listed below. Keep every other field as it is. "
+            "Keep each speaker's voice; their slang and signature words are welcome. "
             "Keep merch_punchline_trigger exactly as given, and keep that phrase spoken in the last scene. "
             "Do not add or remove lines."
         )
@@ -1578,8 +1512,7 @@ class Agent1Scriptwriter:
             f"PITCH:\n{_clean_roster_field(pitch_text)}\n\n"
             f"MERCH PUNCHLINE (keep exact): {merch_hook}\n\n"
             f"REPETITION TO FIX:\n{repetition_gap}\n\n"
-            "Rewrite the affected lines as people talking naturally to each other about this pitch. "
-            "Use the setting and objects described in the pitch.\n\n"
+            "Rewrite only those lines as people talking naturally to each other about this pitch.\n\n"
             f"SCRIPT JSON:\n{json.dumps(editable, ensure_ascii=False)}"
         )
         payload: Dict[str, Any] = {
@@ -1632,14 +1565,10 @@ class Agent1Scriptwriter:
             return None
 
         merged_scenes: List[Dict[str, Any]] = []
-        editable_scene_fields = ("title", "scene_action", "prop_lock", "location")
         for original, revised in zip(original_scenes, revised_scenes):
             if original.get("scene_id") != revised.get("scene_id"):
                 return None
             merged = dict(original)
-            for key in editable_scene_fields:
-                if key in original and isinstance(revised.get(key), str) and revised.get(key).strip():
-                    merged[key] = revised[key]
             original_lines = [line for line in (original.get("dialogue") or []) if isinstance(line, dict)]
             revised_lines = [line for line in (revised.get("dialogue") or []) if isinstance(line, dict)]
             if len(original_lines) != len(revised_lines):
@@ -1650,14 +1579,15 @@ class Agent1Scriptwriter:
                     return None
                 line = dict(old_line)
                 text = str(new_line.get("text") or "").strip()
-                if text:
+                old_text = " ".join(str(old_line.get("text") or "").split())
+                if text and old_text and f'"{old_text}"' in repetition_gap:
                     line["text"] = text
                 new_lines.append(line)
             merged["dialogue"] = new_lines
             merged_scenes.append(merged)
 
-        location = str(parsed.get("location") or script.get("location") or "Suburban Setting")
-        set_lock = str(parsed.get("set_lock") or script.get("set_lock") or "")
+        location = str(script.get("location") or "Suburban Setting")
+        set_lock = str(script.get("set_lock") or "")
         meta = {
             "episode_id": script.get("episode_id") or episode_id or "ep_generated",
             "episode_title": script.get("episode_title") or merch_hook,

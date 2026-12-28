@@ -745,6 +745,26 @@ def _apply_social_form(ep: Episode, form: Any) -> None:
     ep.social_posts = posts
 
 
+def start_merch_image(ep: Episode) -> None:
+    """Kick off the episode's merch image. Publishing never depends on it."""
+    try:
+        from app.merch.pipeline import ensure_episode_design
+
+        ensure_episode_design(ep)
+    except Exception:
+        logger.exception("Merch image generation could not start for %s", ep.id)
+
+
+def _merch_publishes_with_episode() -> bool:
+    try:
+        from app.merch.pipeline import stores_ready
+        from app.publish.service import publish_mode
+
+        return publish_mode() != "dummy" and stores_ready()
+    except Exception:
+        return False
+
+
 def _finalize_gateway_4(ep: Episode) -> None:
     orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
     orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
@@ -756,6 +776,14 @@ def _finalize_gateway_4(ep: Episode) -> None:
     ep.status = "WAITING_GATEWAY_5"
     ep.current_gateway = 5
     ep.studio_ui_stage = 4
+    if _merch_publishes_with_episode():
+        try:
+            from app.merch.pipeline import publish_episode_design
+
+            if publish_episode_design(ep):
+                orchestrator.log(ep.id, "Sending the merch image to Printify and Shopify...")
+        except Exception:
+            logger.exception("Merch publishing could not start for %s", ep.id)
 
 
 def _publish_tab_from_request(request: Request, override: Optional[str] = None) -> str:
@@ -2003,7 +2031,7 @@ def build_context(
         "publish_all_approved": _all_publish_channels_approved(ep),
         "publish_all_published": _all_publish_channels_published(ep),
         "publish_package_ready": bool(ep.social_posts),
-        "merch_drop": {"status": "none", "products": [], "urls": [], "latest": None},
+        "merch_drop": {"status": "none", "designs": [], "urls": []},
         "publish_credentials": {},
         "publish_mode": "auto",
     }
@@ -2060,14 +2088,15 @@ def build_context(
     ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
     ctx["publish_all_published"] = _all_publish_channels_published(ep)
     ctx["publish_package_ready"] = bool(ep.social_posts)
-    try:
-        from app.merch.store import episode_drop_summary
-
-        ctx["merch_drop"] = episode_drop_summary(ep.id)
-    except Exception:
-        ctx["merch_drop"] = {"status": "none", "products": [], "urls": [], "latest": None}
     if stage == 4 and ctx["publish_package_ready"]:
         ctx["web_form"] = _website_form(ep)
+        try:
+            from app.merch.pipeline import episode_design_view
+
+            ctx["merch_drop"] = episode_design_view(ep)
+        except Exception:
+            logger.exception("Could not load the merch image for %s", ep.id)
+        ctx["merch_publish_on_authorize"] = _merch_publishes_with_episode()
     try:
         from app.publish.credentials import publishing_credentials_status
         from app.publish.service import publish_mode
@@ -5564,11 +5593,21 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
-    cleaned = punchline.strip()
+    cleaned = " ".join(punchline.split())
     if cleaned:
+        # Same limits as the script check run by Generate Video.
+        if len(cleaned) < 5 or len(cleaned) > 60 or len(re.findall(r"[A-Za-z0-9']+", cleaned)) > 8:
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=2,
+                script_scene=getattr(ep, "studio_ui_scene", None),
+                error="Merch punchline must be 5 to 60 characters and at most 8 words.",
+            )
         ep.merch_punchline = cleaned
         if ep.script:
             ep.script["merch_punchline_trigger"] = cleaned
+            ep.script["merch_punchline_edited"] = True
         state_manager.save()
     return render(
         request,
@@ -5617,12 +5656,6 @@ def ui_approve_gateway_2(request: Request):
         )
         queue_result = enqueue_missing_scene_clips(ep)
         state_manager.save()
-        try:
-            from app.merch.candidates import ensure_candidates
-
-            ensure_candidates(ep)
-        except Exception:
-            logger.exception("Merch candidate generation failed after Gate 2")
     except HTTPException as exc:
         return render(
             request,
@@ -6032,21 +6065,23 @@ def ui_approve_gateway_3(request: Request):
                 error="Finish generating all clips (and the merged episode) before approving video.",
             )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
-        orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
+        orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch image...")
         deploy_result = publisher_agent.prepare_deployment(
             episode_id=ep.id,
             episode_title=ep.title,
             merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
         )
         ep.social_posts = deploy_result.get("social", {})
-        ep.merch_listing = deploy_result.get("merch", {})
-        ep.merch_mockup_url = deploy_result.get("mockup_url")
+        if not (ep.merch_listing or {}).get("drop_id"):
+            ep.merch_listing = deploy_result.get("merch", {})
+            ep.merch_mockup_url = deploy_result.get("mockup_url")
         ep.publish_approvals = _default_publish_approvals()
         ep.publish_results = {}
         # Stay in Studio — published library is Gate 5 only.
         set_production_status(ep, "review")
         ep.studio_ui_stage = 4
         state_manager.save()
+        start_merch_image(ep)
     except Exception as exc:
         return render(
             request,

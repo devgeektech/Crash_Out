@@ -29,7 +29,7 @@ def _hydrate_instagram_from_db() -> None:
         from app.publish.account_store import apply_account_to_runtime, get_active_account
 
         active = get_active_account("instagram", include_secrets=True)
-        if active and (active.get("access_token") or active.get("external_user_id")):
+        if active and active.get("access_token"):
             apply_account_to_runtime(active)
     except Exception:
         pass
@@ -72,10 +72,7 @@ def _access_token() -> str:
             or ""
         ).strip()
     if not token:
-        raise RuntimeError(
-            "Instagram access token missing. Generate a system-user token in Meta "
-            "and set INSTAGRAM_ACCESS_TOKEN in .env."
-        )
+        raise RuntimeError("Instagram access token missing. Connect Instagram in Settings.")
     return token
 
 
@@ -91,27 +88,6 @@ def _ig_user_id() -> str:
     if not uid:
         raise RuntimeError("INSTAGRAM_USER_ID is not configured.")
     return uid
-
-
-def verify_instagram_connection() -> Dict[str, Any]:
-    """Validate SUAT against Graph; returns profile fields."""
-    token = _access_token()
-    uid = _ig_user_id()
-    resp = requests.get(
-        f"{GRAPH_BASE}/{uid}",
-        params={
-            "fields": "id,username,name,followers_count,media_count",
-            "access_token": token,
-        },
-        timeout=45,
-    )
-    data = resp.json() if resp.content else {}
-    if resp.status_code >= 400 or data.get("error"):
-        err = data.get("error") if isinstance(data.get("error"), dict) else {}
-        raise RuntimeError(
-            err.get("message") or f"Instagram verify failed ({resp.status_code})"
-        )
-    return data
 
 
 def _caption_from_meta(meta: Dict[str, Any]) -> str:
@@ -241,10 +217,7 @@ def upload_instagram_reel(*, video_path: str, meta: Dict[str, Any]) -> Dict[str,
     if not os.path.isfile(video_path):
         raise FileNotFoundError(f"Video not found: {video_path}")
     if not instagram_credentials_ready(require_token=True):
-        raise RuntimeError(
-            "Instagram credentials are not configured. "
-            "Set INSTAGRAM_APP_ID / APP_SECRET / ACCESS_TOKEN / USER_ID in .env."
-        )
+        raise RuntimeError("Instagram is not connected. Connect Instagram in Settings.")
 
     caption = _caption_from_meta(meta)
     video_url, s3_key = _public_video_url(video_path)

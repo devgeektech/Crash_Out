@@ -154,7 +154,7 @@ Images are WebP. Posters are vertical 9:16 (1152×2048), with the cast in the mi
 }
 ```
 
-`next_episode` above is illustrative. `more_like_this` holds up to 4 items in the same shape as `next_episode`. Once a store is configured, `related_merch` is `{ "label": "...", "url": "..." }`.
+`next_episode` above is illustrative. `more_like_this` holds up to 4 items in the same shape as `next_episode`. Once a store is configured and the episode has a live merch product, `related_merch` is `{ "label": "...", "url": "..." }` pointing at that product, and `shop_href` uses the same product link. Without a live product, `shop_href` is the store home and `related_merch` is left out.
 
 Unknown slug: `404 {"detail": "Episode not found."}`
 

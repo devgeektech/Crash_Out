@@ -10,6 +10,87 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-28 13:29 — Removed the Merch punchline/Title badge
+- The Scriptwriter step no longer shows the "Merch punchline/Title" badge beside the punchline.
+- Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:28 — Removed the account connection hint on Publishing
+- The "Connect or disconnect accounts in Settings." line under the platform status cards is gone.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:28 — Merch image Approve button and editable punchline
+- The merch image card now has an Approve button on the right with Download print file below it. Removed the "Used on all products" label and the update-punchline action.
+- Only an approved merch image is sent to Printify and Shopify.
+- A punchline edited on the Scriptwriter step is kept when Generate Video/Poster is clicked.
+- Files: `app/merch/pipeline.py`, `app/merch/routes.py`, `app/merch/store.py`, `app/ui.py`, `app/agents/agent_m_orchestrator.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:21 — One transparent merch image for every product
+- Removed the separate cap design. One transparent image is created per episode and used on all products, including the cap.
+- An image that comes back without a transparent background is generated once more, and rejected if it is still opaque.
+- The Publishing step shows the single image on a checkerboard.
+- Files: `app/merch/designer.py`, `app/merch/composer.py`, `app/merch/pipeline.py`, `app/merch/store.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `.env.example`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:14 — Automatic merch image, Merch Drops page removed
+- Approving the master video now creates the episode's merch image in the background from the script step's merch punchline. The Publishing step shows the image and its cap version and refreshes on its own while they are created.
+- Removed the `/merch` pages, punchline candidates, design review, design upload and the Approve Shopify button. A finished image is ready straight away.
+- When Printify and Shopify are connected, publishing the episode also sends the merch image to them, matching products in the Printify catalog automatically.
+- Dropped the placeholder hoodie mockup and per-product previews.
+- Files: `app/merch/*` (`candidates.py` replaced by `punchline.py`), `app/ui.py`, `app/main.py`, `app/agents/agent_3_publisher.py`, `app/publish/service.py`, `app/templates/partials/merch_image_card.html`, `partials/stages/stage_4.html`, `partials/page_skeletons.html`, `dashboard.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `docs/ARCHITECTURE.md`, `tests/test_merch_pipeline.py`. Removed `merch.html`, `merch_drop.html`, `merch_catalog.html`, `partials/merch_drop_body.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:46 — Instagram OAuth production readiness
+- Requests that arrive through a reverse proxy always use the production Instagram callback, so the local HTTPS listener only runs for direct local requests.
+- Files: `app/publish/oauth_routes.py`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:42 — Instagram OAuth works on the local server
+- Local Instagram Connect ended on a 404 at `admin.crashout.tv`, because production does not have the relay yet.
+- Local servers now use their own HTTPS listener at `https://localhost:8443/oauth/instagram/callback`, which hands the login to the local HTTP server. The production relay was removed. `https://localhost:8443/oauth/instagram/callback` was added to Meta's Valid OAuth Redirect URIs.
+- The listener uses a localhost-only certificate in `data/local_tls/`, trusted for this Windows user.
+- Validation: `tests/test_instagram_oauth.py` passes. A full Instagram login in Chrome returned to the local server and connected `@crashout.fans`.
+- Files: `app/publish/instagram_local_relay.py`, `oauth_routes.py`, `instagram_oauth.py`, `app/auth/middleware.py`, `app/config.py`, `app/paths.py`, `app/main.py`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:35 — Instagram Connect goes straight to OAuth
+- The Crash Out Meta app's existing **Instagram API (Unified Login)** configuration (`1155736340715465`) is now the default for app `1877136729970201` and is set in the local `.env`. `INSTAGRAM_CONFIG_ID` still overrides it.
+- The **Meta app setup** form and its save route were removed. The Instagram card in Settings now shows only Connect, Reconnect and Disconnect, like YouTube and TikTok.
+- Meta requires HTTPS redirects, so a local server sends the login to the production callback with its loopback address signed into the OAuth state. Production verifies the signature and hands the login back. This works once production runs the same code.
+- Validation: `tests/test_instagram_oauth.py` passes (8 tests). Reconnect in Settings opened Meta's login with the configuration ID.
+- Files: `app/publish/instagram_oauth.py`, `oauth_routes.py`, `credentials.py`, `account_store.py`, `app/auth/routes.py`, `app/auth/middleware.py`, `app/templates/settings.html`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:00 — Instagram connects through Meta OAuth
+- Instagram Connect used to reuse a saved token, and the dashboard reconnected Instagram on its own after a Disconnect.
+- Connect now opens Meta's Instagram Unified Login at `/oauth/instagram/start`. `/oauth/instagram/callback` checks the OAuth state, exchanges the code, reads the shared Instagram accounts and stores the token encrypted in `social_accounts` (`.env` only when Postgres is unavailable).
+- Disconnect removes the Instagram token from the database and `.env`. The dashboard no longer reconnects Instagram and only shows live stats while connected.
+- The manual token form in Settings is replaced by **Meta app setup** (App ID, App Secret, login configuration ID). `INSTAGRAM_CONFIG_ID` is new. An existing connection stays active until it is disconnected.
+- Validation: `tests/test_instagram_oauth.py` passes with Meta mocked. The Graph lookups were checked with the current token. The full login needs a configuration ID and an HTTPS redirect.
+- Files: `app/publish/instagram_oauth.py`, `oauth_routes.py`, `tokens.py`, `account_store.py`, `credentials.py`, `instagram.py`, `service.py`, `app/auth/routes.py`, `app/studio/analytics.py`, `app/config.py`, `app/templates/settings.html`, `partials/page_skeletons.html`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 11:48 — Scriptwriter flags only copied dialogue lines and keeps character slang
+- Agent 1 was retrying scripts over short phrases such as "poll says". The repetition check flagged any 2–4 word phrase seen in two earlier episodes, Character Library lexicon words, and repeated scene titles. "poll" came from the pitch itself; no hardcoded dialogue is sent to the scriptwriter.
+- The check now compares whole dialogue lines. It flags a line of at least five words that is identical or nearly identical to a line in an earlier episode. Shared words, slang, and lexicon entries pass, and the merch hook is left out of the comparison. Scene titles are no longer checked.
+- Each roster line now includes that character's lexicon as vocabulary-style examples. Chloe is described as using Gen Z slang. Whole-line catchphrases are still not sent.
+- The final-attempt rewrite now changes only the copied dialogue lines, and the duplicate retry warning was removed.
+- Validation: `tests/test_scriptwriter_repetition.py` passes; a mocked generation accepted a shared phrase on the first try and rewrote only a copied line. No saved script was flagged against its predecessors.
+- Files: `app/agents/agent_1_scriptwriter.py`, `tests/test_scriptwriter_repetition.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 11:30 — AI merch designs in S3 and a sturdier Printify/Shopify pipeline
+- Approving a punchline now starts an AI design: OpenAI draws the whole graphic (character, pose, backing and lettering) on a transparent background, plus a wide version for caps. The character and pose pickers and the pose uploads are gone. Up to two Drops per episode.
+- The Drop page shows the design on black and white with Approve, Reject, Regenerate and Upload. Approved designs wait as "Approved, ready to publish" until Shopify and Printify are connected.
+- Merch images are written straight to S3 under `outputs/merch/` and served through signed links. Local disk is used only when S3 is not configured.
+- Five default products in black and white: T-shirt, Hoodie, Sweatshirt, Mug and Cap. A Printify catalog picker and auto-match replace typing IDs.
+- Printify upload endpoint fixed, large files go by S3 link, retries reuse created products, and products wait in a pending state until Shopify confirms them. Shopify API moved to 2026-10 and missing collections are created.
+- Website shop links point to the episode's live product.
+- Files: `app/merch/*`, `migrations/008_merch_ai_design.sql`, `app/templates/merch*.html`, `partials/merch_drop_body.html`, `partials/stages/stage_4.html`, `settings.html`, `app/main.py`, `app/paths.py`, `app/ui.py`, `app/agents/agent_3_publisher.py`, `app/public_api/`, `app/static/css/app.css`, `.env.example`, `docs/PUBLIC_API.md`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
 ### 2026-12-24 19:31 — Episode Management Show/Hide restored
 - Episode Management again has a Website column with Shown / Hidden and Hide / Show. Hide takes the episode off the public website list; Show puts it back. YouTube playback is unchanged: the Next.js site still lists whatever the public API returns and plays that record's `youtube_video_id`.
 - The Shopify branch had dropped the column and the `web_records` context. The hide/show backend was still in place.

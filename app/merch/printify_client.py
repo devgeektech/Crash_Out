@@ -49,7 +49,16 @@ def _shop_id() -> str:
 
 def _request(method: str, path: str, **kwargs: Any) -> Any:
     url = f"{BASE}{path}"
-    resp = requests.request(method, url, headers=_headers(), timeout=60, **kwargs)
+    headers = _headers()
+    for attempt in range(3):
+        try:
+            resp = requests.request(method, url, headers=headers, timeout=120, **kwargs)
+        except requests.RequestException as exc:
+            raise PrintifyError(f"Printify {method} {path} could not be reached: {exc}") from exc
+        if resp.status_code != 429 or attempt == 2:
+            break
+        wait = str(resp.headers.get("Retry-After") or "")
+        time.sleep(min(30.0, float(wait)) if wait.isdigit() else 5.0 * (attempt + 1))
     if resp.status_code >= 400:
         raise PrintifyError(f"Printify {method} {path} failed ({resp.status_code}): {resp.text[:400]}")
     if not resp.content:
@@ -71,6 +80,11 @@ def test_connection() -> Dict[str, Any]:
     match = next((s for s in shops if str(s.get("id")) == wanted), None)
     if not match:
         raise PrintifyError(f"Printify shop {wanted} was not found on this account.")
+    channel = str(match.get("sales_channel") or "").lower()
+    if channel != "shopify":
+        raise PrintifyError(
+            f"Printify shop {wanted} is not connected to Shopify (sales channel: {channel or 'none'})."
+        )
     return {
         "shop_id": str(match.get("id")),
         "title": match.get("title") or "",
@@ -78,17 +92,36 @@ def test_connection() -> Dict[str, Any]:
     }
 
 
-def upload_image(file_path: str, file_name: str) -> Dict[str, Any]:
-    with open(file_path, "rb") as fh:
-        encoded = base64.b64encode(fh.read()).decode("ascii")
-    data = _request(
-        "POST",
-        f"/shops/{_shop_id()}/uploads/images.json",
-        json={"file_name": file_name, "contents": encoded},
-    )
-    if not data.get("id"):
+def upload_image(file_name: str, *, url: str = "", data: Optional[bytes] = None) -> Dict[str, Any]:
+    """Upload by URL (preferred for large files) or by contents."""
+    body: Dict[str, Any] = {"file_name": file_name}
+    if url:
+        body["url"] = url
+    elif data:
+        body["contents"] = base64.b64encode(data).decode("ascii")
+    else:
+        raise PrintifyError("No image to upload.")
+    result = _request("POST", "/uploads/images.json", json=body)
+    if not result.get("id"):
         raise PrintifyError("Printify upload did not return an image id.")
-    return data
+    return result
+
+
+def get_upload(image_id: str) -> Dict[str, Any]:
+    return _request("GET", f"/uploads/{image_id}.json")
+
+
+def placements(image_id: str, image_w: int, image_h: int, area_w: int, area_h: int,
+               *, wrap: bool = False) -> List[Dict[str, Any]]:
+    """Fit the design inside the print area. Scale is relative to the area width."""
+    image_w, image_h = max(1, int(image_w or 1)), max(1, int(image_h or 1))
+    area_w, area_h = max(1, int(area_w or 1)), max(1, int(area_h or 1))
+    fit_height = (area_h / area_w) * (image_w / image_h)
+    if wrap:
+        scale = min(0.42, fit_height * 0.9)
+        return [{"id": image_id, "x": x, "y": 0.5, "scale": round(scale, 4), "angle": 0} for x in (0.25, 0.75)]
+    scale = min(1.0, fit_height)
+    return [{"id": image_id, "x": 0.5, "y": 0.5, "scale": round(scale, 4), "angle": 0}]
 
 
 def create_product(
@@ -98,8 +131,9 @@ def create_product(
     blueprint_id: int,
     provider_id: int,
     variant_ids: List[int],
-    image_id: str,
+    images: List[Dict[str, Any]],
     price_cents: int,
+    position: str = "front",
     tags: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     if not variant_ids:
@@ -119,16 +153,8 @@ def create_product(
                 "variant_ids": [int(vid) for vid in variant_ids],
                 "placeholders": [
                     {
-                        "position": "front",
-                        "images": [
-                            {
-                                "id": image_id,
-                                "x": 0.5,
-                                "y": 0.5,
-                                "scale": 1,
-                                "angle": 0,
-                            }
-                        ],
+                        "position": position or "front",
+                        "images": images,
                     }
                 ],
             }
@@ -168,3 +194,39 @@ def wait_for_shopify_product(product_id: str, *, timeout_sec: int = 90) -> Dict[
             return last
         time.sleep(4)
     return last
+
+
+_BLUEPRINTS: Dict[str, Any] = {"at": 0.0, "rows": []}
+
+
+def list_blueprints() -> List[Dict[str, Any]]:
+    if _BLUEPRINTS["rows"] and time.time() - _BLUEPRINTS["at"] < 3600:
+        return _BLUEPRINTS["rows"]
+    data = _request("GET", "/catalog/blueprints.json")
+    rows = [
+        {
+            "id": int(b.get("id")),
+            "title": str(b.get("title") or ""),
+            "brand": str(b.get("brand") or ""),
+            "model": str(b.get("model") or ""),
+            "image": (b.get("images") or [""])[0],
+        }
+        for b in (data if isinstance(data, list) else [])
+        if b.get("id")
+    ]
+    _BLUEPRINTS.update(at=time.time(), rows=rows)
+    return rows
+
+
+def list_providers(blueprint_id: int) -> List[Dict[str, Any]]:
+    data = _request("GET", f"/catalog/blueprints/{int(blueprint_id)}/print_providers.json")
+    return data if isinstance(data, list) else []
+
+
+def list_variants(blueprint_id: int, provider_id: int) -> List[Dict[str, Any]]:
+    data = _request(
+        "GET",
+        f"/catalog/blueprints/{int(blueprint_id)}/print_providers/{int(provider_id)}/variants.json",
+        params={"show-out-of-stock": 1},
+    )
+    return list((data or {}).get("variants") or []) if isinstance(data, dict) else []

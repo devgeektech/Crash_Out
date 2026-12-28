@@ -1803,24 +1803,6 @@
         if (approveBtn) approveBtn.replaceWith(approvedActionButton());
     }
 
-    function markShopifyApproved() {
-        const card = document.querySelector(".publish-shopify-card");
-        if (card) {
-            const approveBtn = card.querySelector('[data-publish-approve="shopify"]');
-            if (approveBtn) approveBtn.replaceWith(approvedActionButton());
-        }
-        const section = card ? card.closest(".stage-card") : null;
-        const head = section ? section.querySelector(".section-head") : null;
-        if (head && !head.querySelector(".badge.badge-ok")) {
-            const badge = document.createElement("span");
-            badge.className = "badge badge-ok";
-            badge.textContent = "Approved";
-            head.appendChild(badge);
-        }
-        const authorize = document.getElementById("authorize-publish-btn");
-        if (authorize) authorize.setAttribute("data-shopify-approved", "1");
-    }
-
     function socialChannelSettled(channel) {
         const card = socialApproveCard(channel);
         if (!card) return false;
@@ -1911,11 +1893,8 @@
         if (!channel || (btn && btn.dataset.busy === "1")) return;
         if (btn) btn.dataset.busy = "1";
         const scrollY = window.scrollY || window.pageYOffset || 0;
-        if (channel === "shopify") markShopifyApproved();
-        else {
-            markSocialChannelApproved(channel);
-            syncSocialApproveChrome();
-        }
+        markSocialChannelApproved(channel);
+        syncSocialApproveChrome();
         window.scrollTo(0, scrollY);
         try {
             await postPublishApproval(`/ui/publish/approve/${encodeURIComponent(channel)}`);
@@ -2138,17 +2117,18 @@
 
     /** Confirm, then publish YouTube, TikTok, and Instagram together. */
     window.startPublishAuthorize = async function (btn) {
-        const shopifyApproved = Boolean(btn && btn.getAttribute("data-shopify-approved") === "1");
+        const merchCard = document.getElementById("merch-image-card");
+        const withMerch = Boolean(btn && btn.getAttribute("data-merch-publish") === "1"
+            && merchCard && merchCard.getAttribute("data-approved") === "1");
         if (typeof window.openAppConfirm !== "function") {
             return runSocialPublishAll(btn);
         }
         window.openAppConfirm({
-            title: shopifyApproved ? "Check everything before publish" : "Shopify is not approved",
-            message: shopifyApproved
-                ? "Shopify is approved. Check the YouTube, TikTok, Instagram, and Shopify details carefully before publishing. Confirm to post this episode to all three social platforms."
-                : "Shopify is not approved. YouTube, TikTok, and Instagram can still publish. Do you still want to proceed with Publish?",
+            title: "Check everything before publish",
+            message: "Check the YouTube, TikTok, and Instagram details carefully before publishing. Confirm to post this episode to all three social platforms."
+                + (withMerch ? " The merch image will also be sent to Printify and Shopify." : ""),
             confirmLabel: "Confirm",
-            kind: shopifyApproved ? "action" : "warn",
+            kind: "action",
             action: {
                 type: "callback",
                 run: function () {
@@ -2160,7 +2140,9 @@
     };
     window.startDummyPublishAuthorize = window.startPublishAuthorize;
 
-    document.body.addEventListener("htmx:afterSwap", () => {
+    document.body.addEventListener("htmx:afterSwap", (evt) => {
+        const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/merch/") && !path.includes("/ui/merch/update")) return;
         const overlay = document.getElementById("publish-run-overlay");
         if (overlay) overlay.hidden = true;
         document.body.classList.remove("publish-run-open");

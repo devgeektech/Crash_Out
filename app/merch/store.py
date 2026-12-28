@@ -18,11 +18,18 @@ logger = logging.getLogger("app.merch.store")
 _lock = threading.RLock()
 _JSON_PATH = os.path.join(DATA_DIR, "merch_store.json")
 
+_COLORS = "Black, White"
+_APPAREL_SIZES = "S, M, L, XL, 2XL"
+_BLANKS_VERSION = 2
+_ready = False
+
 DEFAULT_BLANKS = [
     {
         "id": "oversized-tee",
-        "label": "Oversized T-shirt",
+        "label": "T-shirt",
         "product_type": "Apparel",
+        "colors": _COLORS,
+        "sizes": _APPAREL_SIZES,
         "print_width": 4500,
         "print_height": 5400,
         "retail_price_usd": 34.00,
@@ -33,6 +40,8 @@ DEFAULT_BLANKS = [
         "id": "hoodie",
         "label": "Hoodie",
         "product_type": "Apparel",
+        "colors": _COLORS,
+        "sizes": _APPAREL_SIZES,
         "print_width": 4500,
         "print_height": 5400,
         "retail_price_usd": 54.00,
@@ -40,36 +49,72 @@ DEFAULT_BLANKS = [
         "sort_order": 2,
     },
     {
+        "id": "sweatshirt",
+        "label": "Sweatshirt",
+        "product_type": "Apparel",
+        "colors": _COLORS,
+        "sizes": _APPAREL_SIZES,
+        "print_width": 4500,
+        "print_height": 5400,
+        "retail_price_usd": 48.00,
+        "collection_under_15": False,
+        "sort_order": 3,
+    },
+    {
         "id": "mug",
-        "label": "Mug / Tumbler",
+        "label": "Mug",
         "product_type": "Drinkware",
+        "colors": _COLORS,
+        "sizes": "11oz",
         "print_width": 2700,
         "print_height": 1140,
         "retail_price_usd": 22.00,
         "collection_under_15": False,
-        "sort_order": 3,
+        "sort_order": 4,
     },
     {
         "id": "cap",
         "label": "Cap",
         "product_type": "Accessories",
+        "colors": _COLORS,
+        "sizes": "One size",
         "print_width": 1650,
         "print_height": 750,
         "retail_price_usd": 28.00,
         "collection_under_15": False,
-        "sort_order": 4,
-    },
-    {
-        "id": "sticker",
-        "label": "Sticker / Magnet",
-        "product_type": "Accessories",
-        "print_width": 1800,
-        "print_height": 1800,
-        "retail_price_usd": 8.00,
-        "collection_under_15": True,
         "sort_order": 5,
     },
 ]
+
+DESIGN_FIELDS = (
+    "design_url",
+    "design_preview_url",
+    "cap_design_url",
+    "cap_preview_url",
+    "design_source",
+    "design_note",
+)
+
+STATUS_LABELS = {
+    "approved": "Not created yet",
+    "designing": "Creating image",
+    "design_failed": "Image failed",
+    "designed": "Ready for approval",
+    "ready": "Approved",
+    "rejected": "Design rejected",
+    "syncing": "Publishing",
+    "pending_sync": "Waiting for Shopify",
+    "live": "Live",
+    "failed": "Publish failed",
+    "pending": "Pending",
+    "skipped": "Skipped",
+    "none": "Not created yet",
+}
+
+
+def status_label(status: Optional[str]) -> str:
+    key = str(status or "none")
+    return STATUS_LABELS.get(key, key.replace("_", " ").capitalize())
 
 
 def new_id(prefix: str) -> str:
@@ -147,6 +192,8 @@ def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
             variants = json.loads(variants)
         except Exception:
             variants = [v.strip() for v in variants.split(",") if v.strip()]
+    if isinstance(variants, int):
+        variants = [variants]
     return {
         "id": str(raw.get("id") or ""),
         "label": str(raw.get("label") or ""),
@@ -162,13 +209,25 @@ def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
         "collection_under_15": bool(raw.get("collection_under_15")),
         "enabled": bool(raw.get("enabled")),
         "sort_order": int(raw.get("sort_order") or 0),
+        "print_position": str(raw.get("print_position") or "front"),
+        "design_kind": "cap" if str(raw.get("design_kind") or "") == "cap" else "main",
+        "catalog_title": str(raw.get("catalog_title") or ""),
     }
 
 
 def ensure_ready() -> None:
     """Seed default blanks and a connections row."""
+    global _ready
+    if _ready:
+        return
     with _lock:
         if _pg_ok():
+            try:
+                from app.db import init_db
+
+                init_db()
+            except Exception:
+                logger.exception("Merch migrations could not be applied")
             try:
                 with get_conn() as conn:
                     conn.execute(
@@ -182,8 +241,9 @@ def ensure_ready() -> None:
                             """
                             INSERT INTO merch_blanks (
                                 id, label, product_type, print_width, print_height,
-                                retail_price_usd, collection_under_15, enabled, sort_order
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, ?)
+                                retail_price_usd, collection_under_15, enabled, sort_order,
+                                colors, sizes, design_kind
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)
                             ON CONFLICT (id) DO NOTHING
                             """,
                             (
@@ -195,18 +255,31 @@ def ensure_ready() -> None:
                                 blank["retail_price_usd"],
                                 blank["collection_under_15"],
                                 blank["sort_order"],
+                                blank["colors"],
+                                blank["sizes"],
+                                blank.get("design_kind") or "main",
                             ),
                         )
+                _ready = True
                 return
             except Exception:
                 logger.exception("Postgres merch seed failed; using JSON store")
         data = _read_json()
-        if not data.get("blanks"):
-            data["blanks"] = [
-                _blank_row({**blank, "enabled": False, "variant_ids": []})
-                for blank in DEFAULT_BLANKS
-            ]
+        if not data.get("blanks") or int(data.get("blanks_version") or 0) < _BLANKS_VERSION:
+            current = {str(b.get("id")): b for b in data.get("blanks") or []}
+            sticker = current.get("sticker")
+            if sticker and not sticker.get("printify_blueprint_id"):
+                current.pop("sticker")
+            for blank in DEFAULT_BLANKS:
+                old = current.get(blank["id"]) or {}
+                if old.get("printify_blueprint_id"):
+                    current[blank["id"]] = {**old, "design_kind": blank.get("design_kind") or "main"}
+                    continue
+                current[blank["id"]] = _blank_row({**old, **blank, "enabled": True, "variant_ids": []})
+            data["blanks"] = list(current.values())
+            data["blanks_version"] = _BLANKS_VERSION
             _write_json(data)
+        _ready = True
 
 
 def get_connections(*, include_secrets: bool = False) -> Dict[str, Any]:
@@ -329,7 +402,10 @@ def list_blanks(*, enabled_only: bool = False) -> List[Dict[str, Any]]:
     ensure_ready()
     pg_rows = _pg_rows("SELECT * FROM merch_blanks ORDER BY sort_order, label")
     if pg_rows is None:
-        rows = [_blank_row(r) for r in (_read_json().get("blanks") or [])]
+        rows = sorted(
+            (_blank_row(r) for r in (_read_json().get("blanks") or [])),
+            key=lambda r: (r["sort_order"], r["label"]),
+        )
     else:
         rows = [_blank_row(r) for r in pg_rows]
     if enabled_only:
@@ -350,8 +426,9 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                     INSERT INTO merch_blanks (
                         id, label, product_type, printify_blueprint_id, printify_provider_id,
                         variant_ids, colors, sizes, print_width, print_height, retail_price_usd,
-                        collection_under_15, enabled, sort_order, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                        collection_under_15, enabled, sort_order, print_position, design_kind,
+                        catalog_title, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                     ON CONFLICT (id) DO UPDATE SET
                         label = EXCLUDED.label,
                         product_type = EXCLUDED.product_type,
@@ -366,6 +443,9 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                         collection_under_15 = EXCLUDED.collection_under_15,
                         enabled = EXCLUDED.enabled,
                         sort_order = EXCLUDED.sort_order,
+                        print_position = EXCLUDED.print_position,
+                        design_kind = EXCLUDED.design_kind,
+                        catalog_title = EXCLUDED.catalog_title,
                         updated_at = NOW()
                     """,
                     (
@@ -383,6 +463,9 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                         blank["collection_under_15"],
                         blank["enabled"],
                         blank["sort_order"],
+                        blank["print_position"],
+                        blank["design_kind"],
+                        blank["catalog_title"],
                     ),
                 )
             return blank
@@ -413,85 +496,6 @@ def _pg_rows(query: str, params: tuple = ()) -> Optional[List[Dict[str, Any]]]:
     except Exception:
         logger.exception("Merch Postgres query failed")
         return None
-
-
-def list_candidates(episode_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    ensure_ready()
-    if episode_id:
-        rows = _pg_rows(
-            "SELECT * FROM merch_candidates WHERE episode_id = ? ORDER BY created_at",
-            (episode_id,),
-        )
-    else:
-        rows = _pg_rows("SELECT * FROM merch_candidates ORDER BY created_at DESC")
-    if rows is None:
-        rows = list(_read_json().get("candidates") or [])
-        if episode_id:
-            rows = [r for r in rows if r.get("episode_id") == episode_id]
-    return rows
-
-
-def save_candidate(payload: Dict[str, Any]) -> Dict[str, Any]:
-    ensure_ready()
-    row = {
-        "id": str(payload.get("id") or new_id("cand")),
-        "episode_id": str(payload.get("episode_id") or ""),
-        "punchline": str(payload.get("punchline") or "").strip(),
-        "character_id": str(payload.get("character_id") or "").strip().lower(),
-        "status": str(payload.get("status") or "pending"),
-        "source": str(payload.get("source") or "generated"),
-        "created_at": payload.get("created_at") or _now(),
-        "updated_at": _now(),
-    }
-    if not row["episode_id"] or not row["punchline"]:
-        raise ValueError("Candidate needs an episode and punchline.")
-    if _pg_ok():
-        try:
-            with get_conn() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO merch_candidates (
-                        id, episode_id, punchline, character_id, status, source, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())
-                    ON CONFLICT (id) DO UPDATE SET
-                        punchline = EXCLUDED.punchline,
-                        character_id = EXCLUDED.character_id,
-                        status = EXCLUDED.status,
-                        source = EXCLUDED.source,
-                        updated_at = NOW()
-                    """,
-                    (
-                        row["id"],
-                        row["episode_id"],
-                        row["punchline"],
-                        row["character_id"],
-                        row["status"],
-                        row["source"],
-                    ),
-                )
-            return row
-        except Exception:
-            logger.exception("Could not save merch candidate to Postgres")
-    data = _read_json()
-    items = list(data.get("candidates") or [])
-    replaced = False
-    for idx, item in enumerate(items):
-        if item.get("id") == row["id"]:
-            items[idx] = {**item, **row}
-            replaced = True
-            break
-    if not replaced:
-        items.append(row)
-    data["candidates"] = items
-    _write_json(data)
-    return row
-
-
-def get_candidate(candidate_id: str) -> Optional[Dict[str, Any]]:
-    for row in list_candidates():
-        if row.get("id") == candidate_id:
-            return row
-    return None
 
 
 def list_drops(episode_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -534,17 +538,23 @@ def save_drop(payload: Dict[str, Any]) -> Dict[str, Any]:
         "error_message": str(payload.get("error_message") or ""),
         "created_at": payload.get("created_at") or _now(),
         "updated_at": _now(),
+        **{field: str(payload.get(field) or "") for field in DESIGN_FIELDS},
     }
+    design_cols = ", ".join(DESIGN_FIELDS)
+    design_marks = ", ".join("?" for _ in DESIGN_FIELDS)
+    design_updates = ", ".join(f"{field} = EXCLUDED.{field}" for field in DESIGN_FIELDS)
     if _pg_ok():
         try:
             with get_conn() as conn:
                 conn.execute(
-                    """
+                    f"""
                     INSERT INTO merch_drops (
                         id, episode_id, candidate_id, punchline, character_id, pose_id,
-                        status, shopify_collection_handle, error_message, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                        status, shopify_collection_handle, error_message, {design_cols},
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {design_marks}, NOW(), NOW())
                     ON CONFLICT (id) DO UPDATE SET
+                        {design_updates},
                         punchline = EXCLUDED.punchline,
                         character_id = EXCLUDED.character_id,
                         pose_id = EXCLUDED.pose_id,
@@ -563,6 +573,7 @@ def save_drop(payload: Dict[str, Any]) -> Dict[str, Any]:
                         row["status"],
                         row["shopify_collection_handle"],
                         row["error_message"],
+                        *(row[field] for field in DESIGN_FIELDS),
                     ),
                 )
             return get_drop(row["id"]) or row
@@ -678,16 +689,71 @@ def episode_drop_summary(episode_id: str) -> Dict[str, Any]:
     latest = drops[0] if drops else None
     products = []
     if latest:
-        products = list_drop_products(str(latest.get("id")))
+        products = [p for p in list_drop_products(str(latest.get("id"))) if p.get("status") != "skipped"]
+        products.sort(key=lambda p: 0 if p.get("mockup_url") else 1)
     urls = [p.get("shopify_url") for p in products if p.get("shopify_url")]
+    status = (latest or {}).get("status") or "none"
     return {
         "drop_count": len(drops),
         "live_count": len(live),
         "latest": latest,
         "products": products,
         "urls": urls,
-        "status": (latest or {}).get("status") or "none",
+        "status": status,
+        "status_label": status_label(status),
     }
+
+
+_live_cache: Dict[str, Any] = {"at": 0.0, "rows": {}}
+_LIVE_TTL_SEC = 30.0
+
+
+def invalidate_live_products() -> None:
+    _live_cache["at"] = 0.0
+
+
+def live_products_by_episode() -> Dict[str, List[Dict[str, Any]]]:
+    """Live Shopify products per episode, cached briefly for the public website."""
+    now = time.time()
+    if now - float(_live_cache["at"]) < _LIVE_TTL_SEC:
+        return _live_cache["rows"]
+    found: Dict[str, List[Dict[str, Any]]] = {}
+    try:
+        rows = _pg_rows(
+            """
+            SELECT p.*, d.episode_id, d.character_id, b.label AS blank_label, b.sort_order AS blank_order
+            FROM merch_drop_products p
+            JOIN merch_drops d ON d.id = p.drop_id
+            LEFT JOIN merch_blanks b ON b.id = p.blank_id
+            WHERE p.status = 'live' AND p.shopify_url <> ''
+            ORDER BY d.created_at DESC, b.sort_order
+            """
+        )
+        if rows is None:
+            data = _read_json()
+            drops = {d.get("id"): d for d in data.get("drops") or []}
+            blanks = {b.get("id"): b for b in data.get("blanks") or []}
+            rows = []
+            for p in data.get("products") or []:
+                drop = drops.get(p.get("drop_id"))
+                if not drop or p.get("status") != "live" or not p.get("shopify_url"):
+                    continue
+                blank = blanks.get(p.get("blank_id")) or {}
+                rows.append({
+                    **p,
+                    "episode_id": drop.get("episode_id"),
+                    "character_id": drop.get("character_id"),
+                    "blank_label": blank.get("label") or "",
+                    "blank_order": blank.get("sort_order") or 0,
+                })
+            rows.sort(key=lambda r: int(r.get("blank_order") or 0))
+        for row in rows:
+            found.setdefault(str(row.get("episode_id") or ""), []).append(row)
+    except Exception:
+        logger.exception("Could not load live merch products")
+    _live_cache["rows"] = found
+    _live_cache["at"] = now
+    return found
 
 
 def dashboard_snapshot() -> Dict[str, Any]:

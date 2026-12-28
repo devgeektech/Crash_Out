@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import Any, Dict, List, Optional
 
@@ -11,7 +12,7 @@ from app.merch import store
 
 logger = logging.getLogger("app.merch.shopify")
 
-API_VERSION = "2025-10"
+API_VERSION = (os.getenv("SHOPIFY_API_VERSION") or "2026-10").strip()
 _TOKEN: Dict[str, Any] = {"value": "", "expires_at": 0.0, "shop": ""}
 
 
@@ -95,40 +96,119 @@ def test_connection() -> Dict[str, Any]:
     }
 
 
-def collection_id(handle: str) -> Optional[str]:
-    handle = (handle or "").strip()
-    if not handle:
-        return None
+def collection_tag(handle: str) -> str:
+    return f"crashout-{handle}"
+
+
+def _collection_title(handle: str) -> str:
+    return {"episode-drops": "Episode Drops", "under-15": "Under $15"}.get(handle, handle.replace("-", " ").title())
+
+
+def _tag_source(handle: str) -> Dict[str, Any]:
+    tag = collection_tag(handle)
+    return {
+        "source": {
+            "title": f"Tagged {tag}",
+            "inclusion": {
+                "matchType": "ALL",
+                "conditions": [{"productTag": {"relation": "TAGGED_WITH", "values": [tag], "matchType": "ANY"}}],
+            },
+        }
+    }
+
+
+def _errors(data: Dict[str, Any], key: str) -> None:
+    errors = (data.get(key) or {}).get("userErrors") or []
+    if errors:
+        raise ShopifyError(f"{key} failed: {errors}")
+
+
+def _publish_like_product(collection_gid: str, product_gid: str) -> None:
+    """Show a new collection wherever its product is shown. Needs the publications scopes."""
+    try:
+        data = graphql(
+            """
+            query($id: ID!) {
+              product(id: $id) { resourcePublicationsV2(first: 20) { nodes { publication { id } } } }
+            }
+            """,
+            {"id": product_gid},
+        )
+        nodes = (((data.get("product") or {}).get("resourcePublicationsV2") or {}).get("nodes")) or []
+        targets = [{"publicationId": n["publication"]["id"]} for n in nodes if (n.get("publication") or {}).get("id")]
+        if not targets:
+            return
+        result = graphql(
+            """
+            mutation($id: ID!, $input: [PublicationInput!]!) {
+              publishablePublish(id: $id, input: $input) { userErrors { field message } }
+            }
+            """,
+            {"id": collection_gid, "input": targets},
+        )
+        _errors(result, "publishablePublish")
+    except Exception as exc:
+        logger.info("Could not publish collection %s: %s", collection_gid, exc)
+
+
+def ensure_collection(handle: str, product_gid: str = "") -> str:
+    """Find or create a collection that holds every product tagged for it."""
     data = graphql(
-        "query($handle: String!) { collectionByHandle(handle: $handle) { id } }",
-        {"handle": handle},
+        """
+        query($identifier: CollectionIdentifierInput!) {
+          collectionByIdentifier(identifier: $identifier) { id sources { title } }
+        }
+        """,
+        {"identifier": {"handle": handle}},
     )
-    node = data.get("collectionByHandle") or {}
-    return node.get("id")
+    node = data.get("collectionByIdentifier") or {}
+    source = _tag_source(handle)
+    if node.get("id"):
+        titles = {s.get("title") for s in node.get("sources") or []}
+        if source["source"]["title"] not in titles:
+            result = graphql(
+                """
+                mutation($collection: CollectionUpdateInput!) {
+                  collectionUpdate(collection: $collection) { userErrors { field message } }
+                }
+                """,
+                {"collection": {"id": node["id"], "sourcesToCreate": [source]}},
+            )
+            _errors(result, "collectionUpdate")
+        return node["id"]
+    result = graphql(
+        """
+        mutation($collection: CollectionCreateInput!) {
+          collectionCreate(collection: $collection) { collection { id } userErrors { field message } }
+        }
+        """,
+        {"collection": {"title": _collection_title(handle), "handle": handle, "sources": [source]}},
+    )
+    _errors(result, "collectionCreate")
+    cid = ((result.get("collectionCreate") or {}).get("collection") or {}).get("id")
+    if not cid:
+        raise ShopifyError(f"Shopify did not create collection {handle}.")
+    if product_gid:
+        _publish_like_product(cid, product_gid)
+    return cid
 
 
 def add_product_to_collections(product_gid: str, handles: List[str]) -> List[str]:
+    handles = [h for h in handles if h]
+    if not handles:
+        return []
+    result = graphql(
+        "mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { field message } } }",
+        {"id": product_gid, "tags": [collection_tag(h) for h in handles]},
+    )
+    _errors(result, "tagsAdd")
     added = []
     for handle in handles:
-        cid = collection_id(handle)
-        if not cid:
-            logger.info("Shopify collection handle not found: %s", handle)
-            continue
-        data = graphql(
-            """
-            mutation($id: ID!, $productIds: [ID!]!) {
-              collectionAddProducts(id: $id, productIds: $productIds) {
-                userErrors { field message }
-              }
-            }
-            """,
-            {"id": cid, "productIds": [product_gid]},
-        )
-        errors = ((data.get("collectionAddProducts") or {}).get("userErrors") or [])
-        if errors:
-            logger.warning("collectionAddProducts %s: %s", handle, errors)
-            continue
-        added.append(handle)
+        try:
+            ensure_collection(handle, product_gid)
+            added.append(handle)
+        except ShopifyError as exc:
+            logger.warning("Shopify collection %s: %s", handle, exc)
     return added
 
 

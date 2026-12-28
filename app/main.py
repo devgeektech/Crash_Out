@@ -146,6 +146,18 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         pass
 
+    if os.getenv("CRASHOUT_DEV_RELOAD") == "1":
+        try:
+            # Keep the local Instagram HTTPS listener up across dev reloads.
+            from app.paths import LOCAL_TLS_CERT
+
+            if os.path.isfile(LOCAL_TLS_CERT):
+                from app.publish.instagram_local_relay import start_local_relay
+
+                start_local_relay()
+        except Exception:
+            pass
+
     # Warm Trend Research board off the request path so cold /studio paints fast.
     try:
         from app.trends.research_ui import _refresh_board_cache_background
@@ -161,6 +173,12 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        try:
+            from app.publish.instagram_local_relay import stop_local_relay
+
+            stop_local_relay()
+        except Exception:
+            pass
         try:
             from app.infra.storage import stop_video_offload
 
@@ -257,6 +275,14 @@ def serve_output_file(file_path: str, request: Request):
     local_path = media_storage.local_path_for_output(file_path)
     if local_path is None:
         raise HTTPException(status_code=404, detail="Not found")
+
+    from app.merch import media as merch_media
+
+    if merch_media.is_media_path(file_path) and not os.path.isfile(local_path):
+        download_name = os.path.basename(file_path) if request.query_params.get("download") else ""
+        signed = merch_media.signed_url(file_path, download_name=download_name, head=request.method == "HEAD")
+        if signed:
+            return RedirectResponse(signed, status_code=307, headers={"Cache-Control": "private, max-age=1800"})
 
     is_zip = file_path.lower().endswith(".zip")
     if media_storage.s3_enabled() and (media_storage.is_video_name(file_path) or is_zip):
@@ -1060,7 +1086,7 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
         )
 
     orchestrator.approve_gateway(ep.id, 3, payload)
-    orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
+    orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch image...")
     deploy_result = publisher_agent.prepare_deployment(
         episode_id=ep.id,
         episode_title=ep.title,
@@ -1068,14 +1094,16 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     )
 
     ep.social_posts = deploy_result.get("social", {})
-    ep.merch_listing = deploy_result.get("merch", {})
-    ep.merch_mockup_url = deploy_result.get("mockup_url")
-    from app.ui import _default_publish_approvals
+    if not (ep.merch_listing or {}).get("drop_id"):
+        ep.merch_listing = deploy_result.get("merch", {})
+        ep.merch_mockup_url = deploy_result.get("mockup_url")
+    from app.ui import _default_publish_approvals, start_merch_image
 
     ep.publish_approvals = _default_publish_approvals()
     # Gate 3 stays in Studio; Episode Management is Gate 5 only.
     set_production_status(ep, "review")
     state_manager.save()
+    start_merch_image(ep)
     return ep.dict()
 
 

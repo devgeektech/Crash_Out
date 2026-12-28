@@ -11,7 +11,7 @@ from fastapi import Request
 
 from app.paths import abspath_from_public
 from app.public_api import repository
-from app.public_api.common import absolute, shop_base_url
+from app.public_api.common import absolute, live_merch, shop_base_url
 from app.public_api.services import episodes as catalog
 
 
@@ -48,12 +48,15 @@ def list_items(request: Request) -> List[Dict[str, Any]]:
     ]
 
 
-def _mockup_url(request: Request, record: Dict[str, Any], ep: Any) -> str:
-    """The merch mockup if its file can be found, else the episode poster."""
-    listing = ep.merch_listing or {}
-    stored = ep.merch_mockup_url or listing.get("mockup_preview_url") or ""
+def _mockup_url(request: Request, record: Dict[str, Any], product: Dict[str, Any]) -> str:
+    """The merch mockup if it can be found, else the episode poster."""
+    from app.merch.media import is_media_url
+
+    stored = str(product.get("mockup_url") or "")
     if stored.startswith(("http://", "https://")):
         return stored
+    if is_media_url(stored):
+        return absolute(request, stored)
     # Older episodes keep a link from before folders moved under outputs/episodes/.
     for url in (stored, stored.replace("/outputs/ep_", "/outputs/episodes/ep_", 1)):
         if url and os.path.isfile(abspath_from_public(url)):
@@ -61,26 +64,29 @@ def _mockup_url(request: Request, record: Dict[str, Any], ep: Any) -> str:
     return catalog.poster_url(request, record)
 
 
-def _merch(request: Request, featured: List[catalog.Published]) -> List[Dict[str, Any]]:
-    """Episode merch the character appears in. Needs a store to link to."""
+def _merch(request: Request, featured: List[catalog.Published], character_id: str = "") -> List[Dict[str, Any]]:
+    """Live merch from the character's episodes, the character's own designs first."""
     if not shop_base_url():
         return []
-    merch = []
+    rows = []
     for record, ep in featured:
-        listing = ep.merch_listing or {}
-        if not listing.get("product_title"):
+        products = live_merch(ep)
+        if not products:
             continue
-        merch.append(
-            {
-                "id": f"merch-{record['number']:02d}",
-                "type_label": "Tee",
-                "title": listing["product_title"],
-                "price": float(listing.get("retail_price_usd") or 0),
-                "image_url": _mockup_url(request, record, ep),
-                "href": shop_base_url(),
-            }
-        )
-    return merch[:6]
+        own = [p for p in products if p.get("character_id") == character_id]
+        rows.append((0 if own else 1, record, (own or products)[0]))
+    rows.sort(key=lambda r: r[0])
+    return [
+        {
+            "id": f"merch-{record['number']:02d}",
+            "type_label": product.get("blank_label") or "Merch",
+            "title": product["title"],
+            "price": float(product.get("retail_price_usd") or 0),
+            "image_url": _mockup_url(request, record, product),
+            "href": product["shopify_url"],
+        }
+        for _, record, product in rows[:6]
+    ]
 
 
 def detail(request: Request, character_id: str) -> Optional[Dict[str, Any]]:
@@ -106,5 +112,5 @@ def detail(request: Request, character_id: str) -> Optional[Dict[str, Any]]:
         "highlight_episodes": [
             catalog.episode_item(request, record, ep, names) for record, ep in featured[:6]
         ],
-        "merch": _merch(request, featured),
+        "merch": _merch(request, featured, character_id),
     }
