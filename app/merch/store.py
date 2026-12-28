@@ -20,71 +20,29 @@ _JSON_PATH = os.path.join(DATA_DIR, "merch_store.json")
 
 _COLORS = "Black, White"
 _APPAREL_SIZES = "S, M, L, XL, 2XL"
-_BLANKS_VERSION = 2
+_BLANKS_VERSION = 3
 _ready = False
 
+# Starting raw products from the Printify catalog. Users change these in Settings.
 DEFAULT_BLANKS = [
-    {
-        "id": "oversized-tee",
-        "label": "T-shirt",
-        "product_type": "Apparel",
-        "colors": _COLORS,
-        "sizes": _APPAREL_SIZES,
-        "print_width": 4500,
-        "print_height": 5400,
-        "retail_price_usd": 34.00,
-        "collection_under_15": False,
-        "sort_order": 1,
-    },
-    {
-        "id": "hoodie",
-        "label": "Hoodie",
-        "product_type": "Apparel",
-        "colors": _COLORS,
-        "sizes": _APPAREL_SIZES,
-        "print_width": 4500,
-        "print_height": 5400,
-        "retail_price_usd": 54.00,
-        "collection_under_15": False,
-        "sort_order": 2,
-    },
-    {
-        "id": "sweatshirt",
-        "label": "Sweatshirt",
-        "product_type": "Apparel",
-        "colors": _COLORS,
-        "sizes": _APPAREL_SIZES,
-        "print_width": 4500,
-        "print_height": 5400,
-        "retail_price_usd": 48.00,
-        "collection_under_15": False,
-        "sort_order": 3,
-    },
-    {
-        "id": "mug",
-        "label": "Mug",
-        "product_type": "Drinkware",
-        "colors": _COLORS,
-        "sizes": "11oz",
-        "print_width": 2700,
-        "print_height": 1140,
-        "retail_price_usd": 22.00,
-        "collection_under_15": False,
-        "sort_order": 4,
-    },
-    {
-        "id": "cap",
-        "label": "Cap",
-        "product_type": "Accessories",
-        "colors": _COLORS,
-        "sizes": "One size",
-        "print_width": 1650,
-        "print_height": 750,
-        "retail_price_usd": 28.00,
-        "collection_under_15": False,
-        "sort_order": 5,
-    },
+    {"id": "oversized-tee", "label": "T-shirt", "product_type": "T-shirts", "printify_blueprint_id": 1382,
+     "catalog_title": "Unisex Oversized Boxy Tee · Bella+Canvas 3010", "colors": _COLORS,
+     "sizes": _APPAREL_SIZES, "retail_price_usd": 34.00, "sort_order": 1},
+    {"id": "hoodie", "label": "Hoodie", "product_type": "Hoodies", "printify_blueprint_id": 77,
+     "catalog_title": "Unisex Heavy Blend™ Hooded Sweatshirt · Gildan 18500", "colors": _COLORS,
+     "sizes": _APPAREL_SIZES, "retail_price_usd": 54.00, "sort_order": 2},
+    {"id": "sweatshirt", "label": "Sweatshirt", "product_type": "Sweatshirts", "printify_blueprint_id": 49,
+     "catalog_title": "Unisex Heavy Blend™ Crewneck Sweatshirt · Gildan 18000", "colors": _COLORS,
+     "sizes": _APPAREL_SIZES, "retail_price_usd": 48.00, "sort_order": 3},
+    {"id": "mug", "label": "Mug", "product_type": "Mugs", "printify_blueprint_id": 478,
+     "catalog_title": "Ceramic Mug, (11oz, 15oz) · Generic brand", "colors": "",
+     "sizes": "11oz, 15oz", "retail_price_usd": 22.00, "sort_order": 4},
+    {"id": "cap", "label": "Cap", "product_type": "Caps", "printify_blueprint_id": 1447,
+     "catalog_title": "Classic Dad Cap · Yupoong 6245CM", "colors": _COLORS,
+     "sizes": "One size", "retail_price_usd": 28.00, "sort_order": 5},
 ]
+for _blank in DEFAULT_BLANKS:
+    _blank.update(printify_provider_id=99, enabled=True)
 
 DESIGN_FIELDS = (
     "design_url",
@@ -99,7 +57,11 @@ STATUS_LABELS = {
     "approved": "Not created yet",
     "designing": "Creating image",
     "design_failed": "Image failed",
-    "designed": "Ready for approval",
+    "designed": "Choose products",
+    "creating": "Creating previews",
+    "create_failed": "Printify failed",
+    "created": "Draft in Printify",
+    "preview": "Review previews",
     "ready": "Approved",
     "rejected": "Design rejected",
     "syncing": "Publishing",
@@ -185,8 +147,8 @@ def _dec(value: str) -> str:
         return ""
 
 
-def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
-    variants = raw.get("variant_ids") or []
+def _ids(raw: Any) -> List[int]:
+    variants = raw or []
     if isinstance(variants, str):
         try:
             variants = json.loads(variants)
@@ -194,13 +156,17 @@ def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
             variants = [v.strip() for v in variants.split(",") if v.strip()]
     if isinstance(variants, int):
         variants = [variants]
+    return [int(v) for v in variants if str(v).strip().isdigit()]
+
+
+def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": str(raw.get("id") or ""),
         "label": str(raw.get("label") or ""),
         "product_type": str(raw.get("product_type") or ""),
         "printify_blueprint_id": raw.get("printify_blueprint_id") or None,
         "printify_provider_id": raw.get("printify_provider_id") or None,
-        "variant_ids": [int(v) for v in variants if str(v).strip().isdigit()],
+        "variant_ids": _ids(raw.get("variant_ids")),
         "colors": str(raw.get("colors") or ""),
         "sizes": str(raw.get("sizes") or ""),
         "print_width": int(raw.get("print_width") or 4500),
@@ -212,6 +178,7 @@ def _blank_row(raw: Dict[str, Any]) -> Dict[str, Any]:
         "print_position": str(raw.get("print_position") or "front"),
         "design_kind": "cap" if str(raw.get("design_kind") or "") == "cap" else "main",
         "catalog_title": str(raw.get("catalog_title") or ""),
+        "image_url": str(raw.get("image_url") or ""),
     }
 
 
@@ -236,46 +203,18 @@ def ensure_ready() -> None:
                         ON CONFLICT (id) DO NOTHING
                         """
                     )
-                    for blank in DEFAULT_BLANKS:
-                        conn.execute(
-                            """
-                            INSERT INTO merch_blanks (
-                                id, label, product_type, print_width, print_height,
-                                retail_price_usd, collection_under_15, enabled, sort_order,
-                                colors, sizes, design_kind
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)
-                            ON CONFLICT (id) DO NOTHING
-                            """,
-                            (
-                                blank["id"],
-                                blank["label"],
-                                blank["product_type"],
-                                blank["print_width"],
-                                blank["print_height"],
-                                blank["retail_price_usd"],
-                                blank["collection_under_15"],
-                                blank["sort_order"],
-                                blank["colors"],
-                                blank["sizes"],
-                                blank.get("design_kind") or "main",
-                            ),
-                        )
                 _ready = True
                 return
             except Exception:
                 logger.exception("Postgres merch seed failed; using JSON store")
         data = _read_json()
-        if not data.get("blanks") or int(data.get("blanks_version") or 0) < _BLANKS_VERSION:
+        if int(data.get("blanks_version") or 0) < _BLANKS_VERSION:
             current = {str(b.get("id")): b for b in data.get("blanks") or []}
-            sticker = current.get("sticker")
-            if sticker and not sticker.get("printify_blueprint_id"):
-                current.pop("sticker")
+            current.pop("sticker", None)
             for blank in DEFAULT_BLANKS:
                 old = current.get(blank["id"]) or {}
-                if old.get("printify_blueprint_id"):
-                    current[blank["id"]] = {**old, "design_kind": blank.get("design_kind") or "main"}
-                    continue
-                current[blank["id"]] = _blank_row({**old, **blank, "enabled": True, "variant_ids": []})
+                if not old.get("printify_blueprint_id"):
+                    current[blank["id"]] = _blank_row({**old, **blank, "variant_ids": []})
             data["blanks"] = list(current.values())
             data["blanks_version"] = _BLANKS_VERSION
             _write_json(data)
@@ -319,6 +258,8 @@ def get_connections(*, include_secrets: bool = False) -> Dict[str, Any]:
         "has_shopify_client_id": bool(client_id),
         "has_shopify_client_secret": bool(client_secret),
         "has_printify_token": bool(token),
+        # Printify tokens are very long, so the mask stays short.
+        "printify_token_masked": f"••••...{token[-4:]}" if len(token) > 8 else ("••••" if token else ""),
     }
     if include_secrets:
         out.update(
@@ -427,8 +368,8 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                         id, label, product_type, printify_blueprint_id, printify_provider_id,
                         variant_ids, colors, sizes, print_width, print_height, retail_price_usd,
                         collection_under_15, enabled, sort_order, print_position, design_kind,
-                        catalog_title, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                        catalog_title, image_url, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                     ON CONFLICT (id) DO UPDATE SET
                         label = EXCLUDED.label,
                         product_type = EXCLUDED.product_type,
@@ -446,6 +387,7 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                         print_position = EXCLUDED.print_position,
                         design_kind = EXCLUDED.design_kind,
                         catalog_title = EXCLUDED.catalog_title,
+                        image_url = EXCLUDED.image_url,
                         updated_at = NOW()
                     """,
                     (
@@ -466,6 +408,7 @@ def save_blank(payload: Dict[str, Any]) -> Dict[str, Any]:
                         blank["print_position"],
                         blank["design_kind"],
                         blank["catalog_title"],
+                        blank["image_url"],
                     ),
                 )
             return blank
@@ -602,7 +545,7 @@ def list_drop_products(drop_id: str) -> List[Dict[str, Any]]:
     )
     if rows is None:
         rows = [r for r in (_read_json().get("products") or []) if r.get("drop_id") == drop_id]
-    return rows
+    return [{**r, "variant_ids": _ids(r.get("variant_ids"))} for r in rows]
 
 
 def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -622,6 +565,7 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
         "shopify_url": str(payload.get("shopify_url") or ""),
         "status": str(payload.get("status") or "pending"),
         "error_message": str(payload.get("error_message") or ""),
+        "variant_ids": _ids(payload.get("variant_ids")),
         "updated_at": _now(),
     }
     if _pg_ok():
@@ -632,8 +576,8 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                     INSERT INTO merch_drop_products (
                         id, drop_id, blank_id, title, retail_price_usd, print_file_url, mockup_url,
                         printify_image_id, printify_product_id, shopify_product_id, shopify_handle,
-                        shopify_url, status, error_message, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                        shopify_url, status, error_message, variant_ids, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
                     ON CONFLICT (id) DO UPDATE SET
                         title = EXCLUDED.title,
                         retail_price_usd = EXCLUDED.retail_price_usd,
@@ -646,6 +590,7 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                         shopify_url = EXCLUDED.shopify_url,
                         status = EXCLUDED.status,
                         error_message = EXCLUDED.error_message,
+                        variant_ids = EXCLUDED.variant_ids,
                         updated_at = NOW()
                     """,
                     (
@@ -663,6 +608,7 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                         row["shopify_url"],
                         row["status"],
                         row["error_message"],
+                        json.dumps(row["variant_ids"]),
                     ),
                 )
             return row
@@ -766,7 +712,7 @@ def dashboard_snapshot() -> Dict[str, Any]:
         live_products += len(
             [p for p in list_drop_products(str(drop.get("id"))) if p.get("status") == "live"]
         )
-    connected = bool(conn.get("shopify_connected") and conn.get("printify_connected"))
+    connected = bool(conn.get("printify_connected"))
     return {
         "connected": connected,
         "shopify_connected": bool(conn.get("shopify_connected")),

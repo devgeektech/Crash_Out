@@ -2126,7 +2126,7 @@
         window.openAppConfirm({
             title: "Check everything before publish",
             message: "Check the YouTube, TikTok, and Instagram details carefully before publishing. Confirm to post this episode to all three social platforms."
-                + (withMerch ? " The merch image will also be sent to Printify and Shopify." : ""),
+                + (withMerch ? " The selected merch products will also be published to Shopify." : ""),
             confirmLabel: "Confirm",
             kind: "action",
             action: {
@@ -2140,8 +2140,61 @@
     };
     window.startDummyPublishAuthorize = window.startPublishAuthorize;
 
+    /** Merch product picker beside the merch image. */
+    function merchPickerProblem(catalog) {
+        for (const adjust of catalog.querySelectorAll("[data-merch-adjust]:not([disabled])")) {
+            const name = adjust.closest("[data-merch-option]").querySelector(".merch-option-title").textContent;
+            for (const group of adjust.querySelectorAll("[data-merch-required]")) {
+                if (!group.querySelector("input:checked")) {
+                    return `Choose at least one ${group.getAttribute("data-merch-required")} for ${name}.`;
+                }
+            }
+            const price = Number(adjust.querySelector("[data-merch-price]").value);
+            if (!(price > 0 && price <= 10000)) return `Set a price above $0 for ${name}.`;
+        }
+        return "";
+    }
+
+    function syncMerchPicker(picker) {
+        const catalog = picker && picker.querySelector("[data-merch-catalog]");
+        if (!catalog) return;
+        const max = Number(catalog.getAttribute("data-max")) || 10;
+        const checks = Array.from(catalog.querySelectorAll("[data-merch-check]:not([data-merch-broken])"));
+        const count = checks.filter((c) => c.checked).length;
+        checks.forEach((c) => {
+            c.disabled = !c.checked && count >= max;
+            const adjust = c.closest("[data-merch-option]").querySelector("[data-merch-adjust]");
+            if (adjust) {
+                adjust.hidden = !c.checked;
+                adjust.disabled = !c.checked;
+            }
+        });
+        const label = picker.querySelector("[data-merch-count]");
+        if (label) label.textContent = count >= max ? `${count} selected (limit)` : `${count} selected`;
+        const problem = merchPickerProblem(catalog);
+        const error = picker.querySelector("#merch-picker-error");
+        if (error) error.textContent = problem;
+        const approve = picker.querySelector("[data-merch-approve]");
+        if (approve) approve.disabled = count === 0 || Boolean(problem);
+    }
+
+    document.addEventListener("change", (event) => {
+        const picker = event.target.closest && event.target.closest("[data-merch-picker]");
+        if (picker) syncMerchPicker(picker);
+    });
+    document.addEventListener("input", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-price]")) return;
+        const label = event.target.closest("[data-merch-option]").querySelector("[data-merch-price-label]");
+        const price = Number(event.target.value);
+        if (label && price > 0) label.textContent = `$${price.toFixed(2)}`;
+        syncMerchPicker(event.target.closest("[data-merch-picker]"));
+    });
+
     document.body.addEventListener("htmx:afterSwap", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/merch/") && path.includes("/catalog")) {
+            syncMerchPicker(document.querySelector("[data-merch-picker]"));
+        }
         if (path.includes("/ui/merch/") && !path.includes("/ui/merch/update")) return;
         const overlay = document.getElementById("publish-run-overlay");
         if (overlay) overlay.hidden = true;

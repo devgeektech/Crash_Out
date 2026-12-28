@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import html
+import io
 import logging
+import os
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -26,8 +28,9 @@ from app.studio.episode_info import public_title
 
 logger = logging.getLogger("app.merch.pipeline")
 
-# "designed" waits for approval; "ready" is approved.
+# designed -> creating -> preview -> ready (approved) -> syncing -> live.
 PUBLISHABLE = {"ready", "failed", "pending_sync"}
+MAX_PRODUCTS = 10
 
 _jobs_lock = threading.Lock()
 _episode_lock = threading.Lock()
@@ -38,28 +41,38 @@ _DESIGN_FIELDS = ("design_url", "design_preview_url", "cap_design_url", "cap_pre
 
 
 def connect_stores(payload: Dict[str, Any]) -> Dict[str, Any]:
+    payload = dict(payload)
     store.save_connections(payload)
     errors = []
     shop_name = ""
     shopify_ok = False
     printify_ok = False
     try:
+        # Optional: Printify publishes to its connected Shopify store on its own.
         if shopify_configured():
             info = shopify_test()
             shopify_ok = True
             shop_name = info.get("name") or ""
             if info.get("store_domain") and not payload.get("shopify_store_domain"):
                 payload["shopify_store_domain"] = info["store_domain"]
-        else:
+        elif payload.get("shopify_client_id") or payload.get("shopify_client_secret"):
             errors.append("Shopify credentials are incomplete.")
     except Exception as exc:
         errors.append(f"Shopify: {exc}")
     try:
-        if printify_configured():
-            printify.test_connection()
-            printify_ok = True
-        else:
-            errors.append("Printify token and shop ID are required.")
+        creds = store.get_connections(include_secrets=True)
+        if not creds.get("printify_token"):
+            raise PrintifyError("Enter a Printify token.")
+        shops = [s for s in printify.list_shops() if str(s.get("sales_channel") or "").lower() == "shopify"]
+        if not shops:
+            raise PrintifyError("No Shopify-linked shop was found on this Printify account.")
+        saved_shop = str(creds.get("printify_shop_id") or "")
+        shop = next((s for s in shops if str(s.get("id")) == saved_shop), shops[0])
+        payload["printify_shop_id"] = str(shop["id"])
+        store.save_connections({"printify_shop_id": payload["printify_shop_id"]})
+        info = printify.test_connection()
+        printify_ok = True
+        shop_name = shop_name or info.get("title") or ""
     except Exception as exc:
         errors.append(f"Printify: {exc}")
     saved = store.save_connections(
@@ -74,10 +87,10 @@ def connect_stores(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         from app.publish.tokens import set_shopify_connected
 
-        set_shopify_connected(shopify_ok and printify_ok)
+        set_shopify_connected(printify_ok)
     except Exception:
         pass
-    if errors and not (shopify_ok and printify_ok):
+    if errors:
         raise RuntimeError("; ".join(errors))
     return saved
 
@@ -100,9 +113,8 @@ def disconnect_stores() -> None:
 
 
 def stores_ready() -> bool:
-    conn = store.get_connections()
-    return bool(conn.get("shopify_connected") and conn.get("printify_connected")
-                and printify_configured() and shopify_configured())
+    conn = store.get_connections(include_secrets=True)
+    return bool(conn.get("printify_connected") and conn.get("printify_token") and conn.get("printify_shop_id"))
 
 
 def _product_title(drop: Dict[str, Any], blank: Dict[str, Any]) -> str:
@@ -129,7 +141,7 @@ def _character_for(ep: Any, punch: str) -> str:
 
 def create_drop(ep: Any) -> Dict[str, Any]:
     punch = episode_punchline(ep)
-    drop = store.save_drop(
+    return store.save_drop(
         {
             "episode_id": ep.id,
             "punchline": punch,
@@ -138,17 +150,6 @@ def create_drop(ep: Any) -> Dict[str, Any]:
             "status": "approved",
         }
     )
-    for blank in store.list_blanks(enabled_only=True):
-        store.save_drop_product(
-            {
-                "drop_id": drop["id"],
-                "blank_id": blank["id"],
-                "title": _product_title(drop, blank),
-                "retail_price_usd": blank.get("retail_price_usd") or 0,
-                "status": "pending",
-            }
-        )
-    return store.get_drop(drop["id"]) or drop
 
 
 # ------------------------------------------------------------------ jobs
@@ -200,8 +201,11 @@ def _start_job(drop_id: str, message: str, work: Callable[[], Dict[str, Any]],
 def recover_interrupted(drop: Dict[str, Any]) -> Dict[str, Any]:
     """A busy status with no running job means the server restarted midway."""
     status = drop.get("status")
-    if status not in ("designing", "syncing") or job_status(drop["id"])["status"] == "running":
+    if status not in ("designing", "creating", "syncing") or job_status(drop["id"])["status"] == "running":
         return drop
+    if status == "creating":
+        return store.save_drop({**drop, "status": "create_failed",
+                                "error_message": "Creating the previews was interrupted. Try again."})
     if status == "designing":
         return store.save_drop({**drop, "status": "design_failed",
                                 "error_message": "Design generation was interrupted. Generate it again."})
@@ -228,32 +232,6 @@ def _episode(drop: Dict[str, Any]) -> Any:
 
 
 # ---------------------------------------------------------------- design
-
-def _select_products(drop: Dict[str, Any], blank_ids: List[str]) -> None:
-    blanks = {b["id"]: b for b in store.list_blanks(enabled_only=True)}
-    wanted = [b for b in blanks if b in set(blank_ids)]
-    if not wanted:
-        raise ValueError("Choose at least one enabled product.")
-    existing = {p.get("blank_id"): p for p in store.list_drop_products(drop["id"])}
-    for blank_id, product in existing.items():
-        if blank_id not in wanted and product.get("status") != "skipped":
-            store.save_drop_product({**product, "status": "skipped"})
-    for blank_id in wanted:
-        blank = blanks[blank_id]
-        product = existing.get(blank_id) or {"drop_id": drop["id"], "blank_id": blank_id, "status": "pending"}
-        store.save_drop_product({
-            **product,
-            "title": _product_title(drop, blank),
-            "retail_price_usd": blank.get("retail_price_usd") or 0,
-            "status": "pending" if product.get("status") == "skipped" else product.get("status"),
-        })
-
-
-def _active_blank_ids(drop: Dict[str, Any]) -> List[str]:
-    enabled = [b["id"] for b in store.list_blanks(enabled_only=True)]
-    active = [p.get("blank_id") for p in drop.get("products") or [] if p.get("status") != "skipped"]
-    return [b for b in active if b in enabled] or enabled
-
 
 def _store_design(drop_id: str, art: Image.Image) -> Dict[str, str]:
     url = media.save(drop_id, "main-design", composer.encode(art), "png")
@@ -356,7 +334,6 @@ def start_design_job(drop_id: str, *, punchline: str = "", character_id: str = "
         stale = [drop.get(key) or "" for key in _DESIGN_FIELDS]
         drop = {**drop, "punchline": punch, "character_id": character_id or drop.get("character_id"),
                 **{key: "" for key in _DESIGN_FIELDS}}
-    _select_products(drop, _active_blank_ids(drop))
     if stale:
         for product in store.list_drop_products(drop_id):
             if "-mockup-" in (product.get("mockup_url") or ""):
@@ -392,16 +369,106 @@ def ensure_episode_design(ep: Any) -> Optional[Dict[str, Any]]:
         return store.get_drop(drop["id"])
 
 
-def approve_episode_design(ep: Any) -> Dict[str, Any]:
+def _selected_products(drop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    # Rows without variants are leftovers from before product selection.
+    return [p for p in drop.get("products") or []
+            if p.get("status") != "skipped" and (p.get("variant_ids") or p.get("printify_product_id"))]
+
+
+def _selectable(drop: Dict[str, Any]) -> bool:
+    status = drop.get("status")
+    return status in ("designed", "create_failed") or (status == "ready" and not _selected_products(drop))
+
+
+def _idle_drop(ep: Any) -> Dict[str, Any]:
     drop = episode_drop(ep.id)
     if drop is None or not drop.get("design_url"):
         raise ValueError("The merch image is not ready yet.")
+    drop = recover_interrupted(drop)
     if job_status(drop["id"])["status"] == "running":
-        raise ValueError("The merch image is still being created.")
-    if drop.get("status") == "ready":
-        return drop
-    if drop.get("status") != "designed":
-        raise ValueError("This merch image cannot be approved.")
+        raise ValueError("The merch is busy. Wait for it to finish.")
+    return drop
+
+
+def _discard_draft(product: Dict[str, Any]) -> Dict[str, Any]:
+    """Delete an unpublished Printify draft so it can be replaced."""
+    draft = str(product.get("printify_product_id") or "")
+    if draft:
+        if product.get("shopify_product_id") or product.get("status") in ("live", "pending_sync"):
+            raise ValueError("This product is already on Shopify.")
+        try:
+            printify.delete_product(draft)
+        except PrintifyError as exc:
+            if "(404)" not in str(exc):
+                raise
+    return {**product, "printify_product_id": ""}
+
+
+def create_previews(ep: Any, choices: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Create draft Printify products for the chosen raw products."""
+    drop = _idle_drop(ep)
+    if not _selectable(drop):
+        raise ValueError("These products can no longer be changed.")
+    if not stores_ready():
+        raise ValueError("Connect Printify in Settings first.")
+    if not choices:
+        raise ValueError("Select at least one product.")
+    if len(choices) > MAX_PRODUCTS:
+        raise ValueError(f"Select up to {MAX_PRODUCTS} products.")
+    planned = []
+    for blank_id, choice in choices.items():
+        blank = catalog.resolve(catalog.get(blank_id))
+        price = float(choice.get("price") or blank.get("retail_price_usd") or 0)
+        if not 0 < price <= 10000:
+            raise ValueError(f"Set a price above $0 for {blank.get('label')}.")
+        variants = catalog.selection(blank, choice.get("colors") or [], choice.get("sizes") or [])
+        planned.append((blank, round(price, 2), variants))
+
+    existing = {p.get("blank_id"): p for p in drop.get("products") or []}
+    for blank_id, product in existing.items():
+        if blank_id not in choices and product.get("status") != "skipped":
+            store.save_drop_product({**_discard_draft(product), "status": "skipped", "variant_ids": []})
+    for blank, price, variants in planned:
+        product = existing.get(blank["id"]) or {"drop_id": drop["id"], "blank_id": blank["id"]}
+        unchanged = (product.get("printify_product_id")
+                     and sorted(product.get("variant_ids") or []) == sorted(variants)
+                     and abs(float(product.get("retail_price_usd") or 0) - price) < 0.005)
+        if unchanged:
+            continue
+        product = _discard_draft(product)
+        store.save_drop_product({
+            **product,
+            "title": _product_title(drop, blank),
+            "retail_price_usd": price,
+            "variant_ids": variants,
+            "print_file_url": drop["design_url"],
+            "mockup_url": drop.get("design_preview_url") or drop["design_url"],
+            "printify_image_id": product.get("printify_image_id") if product.get("print_file_url") == drop["design_url"] else "",
+            "status": "designed",
+            "error_message": "",
+        })
+    drop_id = drop["id"]
+    _start_job(
+        drop_id,
+        "Creating previews in Printify…",
+        lambda: create_products(drop_id),
+        before=lambda: store.save_drop({**drop, "status": "creating", "error_message": ""}),
+    )
+    return store.get_drop(drop_id) or drop
+
+
+def edit_selection(ep: Any) -> Dict[str, Any]:
+    drop = _idle_drop(ep)
+    if drop.get("status") not in ("preview", "ready"):
+        raise ValueError("These products can no longer be changed.")
+    return store.save_drop({**drop, "status": "designed", "error_message": ""})
+
+
+def approve_episode_design(ep: Any) -> Dict[str, Any]:
+    """Approve the reviewed previews for publishing to Shopify."""
+    drop = _idle_drop(ep)
+    if drop.get("status") != "preview" or not _selected_products(drop):
+        raise ValueError("Create the product previews first.")
     return store.save_drop({**drop, "status": "ready", "error_message": ""})
 
 
@@ -411,7 +478,7 @@ def episode_design_view(ep: Any) -> Dict[str, Any]:
     drop = episode_drop(ep.id)
     if drop is None:
         return {"status": "none", "status_label": store.status_label("none"), "punchline": punch,
-                "designs": [], "urls": [], "busy": False, "action": "Create merch image"}
+                "designs": [], "busy": False, "action": "Create merch image"}
     drop = recover_interrupted(drop)
     job = job_status(drop["id"])
     busy = job["status"] == "running"
@@ -425,23 +492,36 @@ def episode_design_view(ep: Any) -> Dict[str, Any]:
             action = "Try again"
         elif not designs:
             action = "Create merch image"
-    products = [p for p in drop.get("products") or [] if p.get("status") != "skipped"]
-    can_retry_store = (not busy and status in ("failed", "pending_sync") and stores_ready())
+    products = _selected_products(drop)
+    connected = stores_ready()
+    selecting = not busy and _selectable(drop) and bool(designs)
+    blanks = {b["id"]: b for b in store.list_blanks()} if products else {}
+    labels = {k: b["label"] for k, b in blanks.items()}
+    products.sort(key=lambda p: (blanks.get(p.get("blank_id")) or {}).get("sort_order", 99))
     return {
         "id": drop["id"],
         "status": status,
-        "status_label": store.status_label(status),
+        "status_label": store.status_label("designed" if selecting and status == "ready" else status),
         "punchline": drop.get("punchline") or punch,
-        "can_approve": not busy and status == "designed" and bool(designs),
-        "approved": status in ("ready", "syncing", "pending_sync", "live", "failed"),
+        "selecting": selecting,
+        "reviewing": not busy and status == "preview" and bool(products),
+        "approved": bool(products) and status in ("ready", "syncing", "pending_sync", "live", "failed"),
+        "printify_ready": connected,
+        "auto_store": (os.getenv("PUBLISH_MODE") or "auto").strip().lower() != "dummy",
+        "episode_published": int(getattr(ep, "current_gateway", 1) or 1) >= 5,
+        "products": [
+            {**p, "label": labels.get(p.get("blank_id")) or p.get("title") or "Product"}
+            for p in products
+        ],
         "designs": designs,
-        "urls": [p["shopify_url"] for p in products if p.get("shopify_url")],
         "busy": busy,
         "progress": (job.get("message") or "") if busy else "",
         "error": "" if busy else drop.get("error_message") or "",
         "note": "" if busy else drop.get("design_note") or "",
         "action": action,
-        "can_retry_store": can_retry_store,
+        "can_retry_store": not busy and status in ("failed", "pending_sync") and connected,
+        "can_send_store": not busy and status in ("preview", "ready") and bool(products) and connected,
+        "can_edit": not busy and status in ("preview", "ready") and bool(products) and connected,
     }
 
 
@@ -459,15 +539,35 @@ def _collection_handles(drop: Dict[str, Any], product: Dict[str, Any], blank: Di
     return handles
 
 
+_UPLOAD_LIMIT = 5 * 1024 * 1024
+
+
+def _smaller_png(data: bytes) -> bytes:
+    image = Image.open(io.BytesIO(data)).convert("RGBA")
+    while True:
+        image = image.resize((max(1, int(image.width * 0.8)), max(1, int(image.height * 0.8))), Image.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "PNG", optimize=True)
+        if out.tell() <= _UPLOAD_LIMIT or image.width < 800:
+            return out.getvalue()
+
+
 def _upload_for(product: Dict[str, Any], uploads: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     url = str(product.get("print_file_url") or "")
     if not url:
         raise PrintifyError("Print file is missing. Design the Drop first.")
     if url in uploads:
         return uploads[url]
-    signed = media.signed_url(url, expires_in=3600)
+    # Printify fails to fetch our signed S3 links, so send the file itself.
     name = media.file_name(url)
-    info = printify.upload_image(name, url=signed) if signed else printify.upload_image(name, data=media.read(url))
+    data = media.read(url)
+    try:
+        info = printify.upload_image(name, data=data)
+    except PrintifyError:
+        if len(data) <= _UPLOAD_LIMIT:
+            raise
+        logger.warning("Printify rejected %s; retrying with a smaller copy", name)
+        info = printify.upload_image(name, data=_smaller_png(data))
     uploads[url] = info
     return info
 
@@ -486,49 +586,119 @@ def _shopify_link(external: Dict[str, Any]) -> Tuple[str, str]:
     return handle, (f"https://{domain}/products/{handle}" if domain and handle else "")
 
 
-def _mockup_from(product_info: Dict[str, Any]) -> str:
+def _is_mug(blank: Dict[str, Any]) -> bool:
+    return str(blank.get("product_type") or "").lower() in ("mugs", "drinkware")
+
+
+def _mockup_from(product_info: Dict[str, Any], blank: Optional[Dict[str, Any]] = None) -> str:
     images = [i for i in product_info.get("images") or [] if isinstance(i, dict) and i.get("src")]
     chosen = next((i for i in images if i.get("is_default")), images[0] if images else {})
+    if blank and _is_mug(blank):
+        # The front mug view faces the handle, so show a side view.
+        chosen = next((i for i in images if "camera_label=left" in str(i["src"])), chosen)
     return str(chosen.get("src") or "")
+
+
+def _create_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str, Any],
+                uploads: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Create the product in Printify. It reaches the store only when published."""
+    variants = list(product.get("variant_ids") or blank.get("variant_ids") or [])
+    if not blank.get("printify_blueprint_id") or not blank.get("printify_provider_id") or not variants:
+        raise PrintifyError(f"{blank.get('label') or product.get('blank_id')} is not matched to a Printify product yet.")
+    price = float(product.get("retail_price_usd") or blank.get("retail_price_usd") or 0)
+    if price <= 0:
+        raise PrintifyError("Set a retail price above $0.")
+    handles = _collection_handles(drop, product, blank)
+    info = _upload_for(product, uploads)
+    product = store.save_drop_product({**product, "printify_image_id": str(info["id"])})
+    spot = catalog.placement_for(blank, variants)
+    variants = spot["variant_ids"]
+    area_w, area_h = spot["print_width"], spot["print_height"]
+    wrap = _is_mug(blank) and area_w > area_h * 1.5
+    ep = state_manager.episodes.get(drop["episode_id"])
+    episode = f" From the episode “{html.escape(public_title(ep))}”." if ep is not None else ""
+    created = printify.create_product(
+        title=str(product.get("title") or drop.get("punchline") or "Crash Out Drop"),
+        description=f"<p>Official Crash Out merch: “{html.escape(str(drop.get('punchline') or ''))}”.{episode}</p>",
+        blueprint_id=int(blank["printify_blueprint_id"]),
+        provider_id=int(blank["printify_provider_id"]),
+        variant_ids=variants,
+        images=printify.placements(str(info["id"]), info.get("width"), info.get("height"),
+                                   area_w, area_h, wrap=wrap),
+        position=spot["print_position"],
+        price_cents=int(round(price * 100)),
+        tags=[catalog.GENERATED_TAG, "crash-out", str(drop.get("character_id") or ""),
+              *(collection_tag(h) for h in handles)],
+    )
+    printify_id = str(created.get("id") or "")
+    if not printify_id:
+        raise PrintifyError("Printify did not return a product id.")
+    mockup = _mockup_from(created, blank)
+    if not mockup:
+        try:
+            mockup = _mockup_from(printify.get_product(printify_id), blank)
+        except PrintifyError:
+            logger.warning("No mockup yet for Printify product %s", printify_id)
+    return store.save_drop_product({
+        **product,
+        "printify_product_id": printify_id,
+        "mockup_url": mockup or product.get("mockup_url") or "",
+        "status": "created",
+        "error_message": "",
+    })
+
+
+def _reuse_uploads(products: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    uploads: Dict[str, Dict[str, Any]] = {}
+    for product in products:
+        if product.get("printify_image_id") and product.get("print_file_url") not in uploads:
+            try:
+                uploads[product["print_file_url"]] = printify.get_upload(str(product["printify_image_id"]))
+            except PrintifyError:
+                logger.warning("Could not reuse Printify image %s", product["printify_image_id"])
+    return uploads
+
+
+def create_products(drop_id: str) -> Dict[str, Any]:
+    drop = store.get_drop(drop_id)
+    if not drop:
+        raise ValueError("Drop not found.")
+    failures: List[str] = []
+    try:
+        blanks = {b["id"]: b for b in store.list_blanks()}
+        products = _selected_products(drop)
+        if not products:
+            failures.append("No products were selected.")
+        uploads = _reuse_uploads(products)
+        for index, product in enumerate(products, 1):
+            if product.get("printify_product_id"):
+                continue
+            blank = blanks.get(product.get("blank_id")) or {}
+            label = blank.get("label") or "product"
+            _progress(drop_id, f"Creating the {label} preview ({index} of {len(products)})…")
+            try:
+                _create_one(drop, product, catalog.resolve(blank), uploads)
+            except Exception as exc:
+                logger.exception("Printify create failed for %s", product.get("id"))
+                failures.append(f"{label}: {exc}")
+                latest = next((p for p in store.list_drop_products(drop_id) if p.get("id") == product.get("id")), product)
+                store.save_drop_product({**latest, "status": "failed", "error_message": str(exc)[:500]})
+    except Exception as exc:
+        logger.exception("Printify create for %s failed", drop_id)
+        failures.append(str(exc))
+    status = "create_failed" if failures else "preview"
+    return store.save_drop({**drop, "status": status, "error_message": "; ".join(failures)[:1000]})
 
 
 def _publish_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str, Any],
                  uploads: Dict[str, Dict[str, Any]], *, recheck: bool = False) -> Dict[str, Any]:
     handles = _collection_handles(drop, product, blank)
-    printify_id = str(product.get("printify_product_id") or "")
-    if not printify_id:
+    if not product.get("printify_product_id"):
         if recheck:
             return product
-        if not blank.get("printify_blueprint_id") or not blank.get("printify_provider_id") or not blank.get("variant_ids"):
-            raise PrintifyError(f"{blank.get('label') or product.get('blank_id')} is not matched to a Printify product yet.")
-        price = float(product.get("retail_price_usd") or blank.get("retail_price_usd") or 0)
-        if price <= 0:
-            raise PrintifyError("Set a retail price above $0.")
-        info = _upload_for(product, uploads)
-        product = store.save_drop_product({**product, "printify_image_id": str(info["id"])})
-        area_w, area_h = int(blank.get("print_width") or 4500), int(blank.get("print_height") or 5400)
-        wrap = str(blank.get("product_type") or "").lower() == "drinkware" and area_w > area_h * 1.5
-        ep = state_manager.episodes.get(drop["episode_id"])
-        episode = f" From the episode “{html.escape(public_title(ep))}”." if ep is not None else ""
-        created = printify.create_product(
-            title=str(product.get("title") or drop.get("punchline") or "Crash Out Drop"),
-            description=f"<p>Official Crash Out merch: “{html.escape(str(drop.get('punchline') or ''))}”.{episode}</p>",
-            blueprint_id=int(blank["printify_blueprint_id"]),
-            provider_id=int(blank["printify_provider_id"]),
-            variant_ids=list(blank.get("variant_ids") or []),
-            images=printify.placements(str(info["id"]), info.get("width"), info.get("height"),
-                                       area_w, area_h, wrap=wrap),
-            position=blank.get("print_position") or "front",
-            price_cents=int(round(price * 100)),
-            tags=["crash-out", str(drop.get("character_id") or ""), *(collection_tag(h) for h in handles)],
-        )
-        printify_id = str(created.get("id") or "")
-        if not printify_id:
-            raise PrintifyError("Printify did not return a product id.")
-        product = store.save_drop_product({**product, "printify_product_id": printify_id})
-        current = created
-    else:
-        current = printify.get_product(printify_id)
+        product = _create_one(drop, product, blank, uploads)
+    printify_id = str(product["printify_product_id"])
+    current = printify.get_product(printify_id)
 
     if not (current.get("external") or {}).get("id"):
         if recheck:
@@ -543,7 +713,7 @@ def _publish_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str,
 
     external = published.get("external") or {}
     shopify_numeric = str(external.get("id") or "")
-    mockup = _mockup_from(published) or _mockup_from(current)
+    mockup = _mockup_from(published, blank) or _mockup_from(current, blank)
     old_mockup = product.get("mockup_url") or ""
     if mockup and mockup != old_mockup:
         product = {**product, "mockup_url": mockup}
@@ -600,7 +770,7 @@ def publish_drop(drop_id: str, *, recheck: bool = False) -> Dict[str, Any]:
         raise PrintifyError("Printify is not connected. Add credentials in Settings.")
     store.save_drop({**drop, "status": "syncing", "error_message": ""})
     blanks = {b["id"]: b for b in store.list_blanks()}
-    products = [p for p in store.list_drop_products(drop_id) if p.get("status") != "skipped"]
+    products = _selected_products(drop)
     if not recheck:
         for index, product in enumerate(products):
             if not product.get("printify_product_id") and product.get("print_file_url") != drop["design_url"]:
@@ -612,21 +782,12 @@ def publish_drop(drop_id: str, *, recheck: bool = False) -> Dict[str, Any]:
                 })
             blank = blanks.get(product.get("blank_id") or "")
             if blank and not blank.get("variant_ids") and not product.get("printify_product_id"):
-                _progress(drop_id, f"Finding {blank.get('label') or 'the product'} in Printify…")
+                _progress(drop_id, f"Preparing {blank.get('label') or 'the product'} in Printify…")
                 try:
-                    matched, detail = catalog.auto_match(blank)
-                    if not matched:
-                        logger.warning("Printify match failed for %s: %s", blank["id"], detail)
+                    blanks[blank["id"]] = catalog.resolve(blank)
                 except Exception:
-                    logger.warning("Printify match failed for %s", blank["id"], exc_info=True)
-        blanks = {b["id"]: b for b in store.list_blanks()}
-    uploads: Dict[str, Dict[str, Any]] = {}
-    for product in products:
-        if product.get("printify_image_id") and product.get("print_file_url") not in uploads:
-            try:
-                uploads[product["print_file_url"]] = printify.get_upload(str(product["printify_image_id"]))
-            except PrintifyError:
-                logger.warning("Could not reuse Printify image %s", product["printify_image_id"])
+                    logger.warning("Printify setup failed for %s", blank["id"], exc_info=True)
+    uploads = _reuse_uploads(products) if any(not p.get("printify_product_id") for p in products) else {}
     errors = []
     for index, product in enumerate(products, 1):
         if product.get("status") == "live":
@@ -642,7 +803,7 @@ def publish_drop(drop_id: str, *, recheck: bool = False) -> Dict[str, Any]:
             latest = next((p for p in store.list_drop_products(drop_id) if p.get("id") == product.get("id")), product)
             store.save_drop_product({**latest, "status": "failed", "error_message": str(exc)[:500]})
 
-    active = [p for p in store.list_drop_products(drop_id) if p.get("status") != "skipped"]
+    active = _selected_products({"products": store.list_drop_products(drop_id)})
     live = [p for p in active if p.get("status") == "live"]
     if active and len(live) == len(active):
         status, message = "live", ""
@@ -691,7 +852,7 @@ def publish_episode_design(ep: Any) -> bool:
     drop_id = drop["id"]
     if job_status(drop_id)["status"] == "running":
         return False
-    if drop.get("status") not in PUBLISHABLE or not drop.get("design_url"):
+    if drop.get("status") not in PUBLISHABLE or not drop.get("design_url") or not _selected_products(drop):
         return False
     start_publish_job(drop_id, recheck=drop.get("status") == "pending_sync")
     return True

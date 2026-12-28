@@ -1,17 +1,19 @@
-"""Merch image card on the Publishing step and the store connection in Settings."""
+"""Merch image card on the Publishing step, merch setup in Settings, and dashboard sales."""
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from html import escape
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.auth.middleware import get_current_user
-from app.merch import pipeline
+from app.merch import catalog, pipeline, sales
 from app.state import state_manager
-from app.ui import _merch_publishes_with_episode, templates
+from app.ui import templates
 
 logger = logging.getLogger("app.merch.routes")
 router = APIRouter()
@@ -35,6 +37,17 @@ def _card(request: Request, ep: Any, error: str = "") -> HTMLResponse:
     return templates.TemplateResponse(request, "partials/merch_image_card.html", {"ep": ep, "merch_drop": view})
 
 
+def _price(raw: Any) -> float:
+    try:
+        return float(str(raw or "").replace("$", "").strip() or 0)
+    except ValueError:
+        return 0.0
+
+
+def _int(raw: Any) -> int:
+    return int(raw) if str(raw or "").isdigit() else 0
+
+
 @router.get("/ui/merch/{episode_id}/card", response_class=HTMLResponse)
 def merch_card(request: Request, episode_id: str):
     ep = _episode(request, episode_id)
@@ -56,6 +69,75 @@ def merch_design(request: Request, episode_id: str):
     return _card(request, ep)
 
 
+@router.get("/ui/merch/{episode_id}/catalog", response_class=HTMLResponse)
+def merch_catalog(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    drop = pipeline.episode_drop(ep.id) or {}
+    previous = {p.get("blank_id"): p for p in pipeline._selected_products(drop)}
+    rows: List[Dict[str, Any]] = []
+    error = ""
+    try:
+        rows = catalog.views()
+        for row in rows:
+            row["price"] = row.get("retail_price_usd") or 0
+            row["selected"] = row["id"] in previous
+            prior = previous.get(row["id"])
+            if prior and not row.get("error"):
+                row["price"] = float(prior.get("retail_price_usd") or row["price"])
+                if prior.get("variant_ids"):
+                    chosen = catalog.chosen_from(row, prior["variant_ids"])
+                    row["chosen_colors"], row["chosen_sizes"] = chosen["colors"], chosen["sizes"]
+    except Exception as exc:
+        logger.warning("Merch products could not load: %s", exc)
+        error = "The merch products could not be loaded."
+    return templates.TemplateResponse(request, "partials/merch_catalog_picker.html", {
+        "ep": ep, "groups": catalog.grouped(rows), "error": error, "max_products": pipeline.MAX_PRODUCTS,
+    })
+
+
+def _choices(form: Any) -> Dict[str, Dict[str, Any]]:
+    return {
+        blank_id: {
+            "colors": form.getlist(f"colors-{blank_id}"),
+            "sizes": form.getlist(f"sizes-{blank_id}"),
+            "price": _price(form.get(f"price-{blank_id}")),
+        }
+        for blank_id in dict.fromkeys(form.getlist("blank_id"))
+    }
+
+
+@router.post("/ui/merch/{episode_id}/previews", response_class=HTMLResponse)
+async def merch_previews(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    choices = _choices(await request.form())
+    try:
+        await run_in_threadpool(pipeline.create_previews, ep, choices)
+    except Exception as exc:
+        logger.warning("Merch previews for %s could not start: %s", episode_id, exc)
+        # Keep the picker as it is so the choices are not lost.
+        return HTMLResponse(
+            f'<p id="merch-picker-error" class="merch-error" role="alert">{escape(str(exc))}</p>',
+            headers={"HX-Retarget": "#merch-picker-error", "HX-Reswap": "outerHTML"},
+        )
+    return await run_in_threadpool(_card, request, ep)
+
+
+@router.post("/ui/merch/{episode_id}/edit", response_class=HTMLResponse)
+def merch_edit(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    try:
+        pipeline.edit_selection(ep)
+    except Exception as exc:
+        return _card(request, ep, str(exc))
+    return _card(request, ep)
+
+
 @router.post("/ui/merch/{episode_id}/approve", response_class=HTMLResponse)
 def merch_approve(request: Request, episode_id: str):
     ep = _episode(request, episode_id)
@@ -64,11 +146,8 @@ def merch_approve(request: Request, episode_id: str):
     try:
         pipeline.approve_episode_design(ep)
     except Exception as exc:
-        logger.warning("Merch image for %s could not be approved: %s", episode_id, exc)
+        logger.warning("Merch for %s could not be approved: %s", episode_id, exc)
         return _card(request, ep, str(exc))
-    # The episode was already published, so send the merch now.
-    if int(getattr(ep, "current_gateway", 1) or 1) >= 5 and _merch_publishes_with_episode():
-        pipeline.publish_episode_design(ep)
     return _card(request, ep)
 
 
@@ -77,36 +156,122 @@ def merch_publish(request: Request, episode_id: str):
     ep = _episode(request, episode_id)
     if ep is None:
         return Response(status_code=204)
+    drop = pipeline.episode_drop(ep.id) or {}
+    try:
+        if drop.get("status") == "preview":
+            pipeline.approve_episode_design(ep)
+    except Exception as exc:
+        return _card(request, ep, str(exc))
     if not pipeline.publish_episode_design(ep):
-        return _card(request, ep, "Connect Shopify and Printify in Settings first.")
+        return _card(request, ep, "These products could not be sent to Shopify right now.")
     return _card(request, ep)
+
+
+# ------------------------------------------------------------- settings
+
+def _setup(request: Request, *, error: str = "", notice: str = "", editor: Optional[Dict[str, Any]] = None) -> HTMLResponse:
+    connected = pipeline.stores_ready()
+    rows = catalog.views() if connected else catalog.products()
+    return templates.TemplateResponse(request, "partials/merch_setup.html", {
+        "connected": connected, "groups": catalog.grouped(rows), "error": error, "notice": notice, "editor": editor,
+    })
+
+
+@router.get("/ui/merch-setup", response_class=HTMLResponse)
+def merch_setup(request: Request):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    return _setup(request)
+
+
+@router.get("/ui/merch-setup/search", response_class=HTMLResponse)
+def merch_setup_search(request: Request, q: str = ""):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    results: List[Dict[str, Any]] = []
+    error = ""
+    if len(q.strip()) >= 2:
+        try:
+            results = catalog.search(q)
+        except Exception as exc:
+            logger.warning("Printify catalog search failed: %s", exc)
+            error = "The Printify catalog could not be searched."
+    return templates.TemplateResponse(request, "partials/merch_setup_search.html",
+                                      {"q": q.strip(), "results": results, "error": error})
+
+
+@router.get("/ui/merch-setup/editor", response_class=HTMLResponse)
+def merch_setup_editor(request: Request, blueprint_id: str = "", provider_id: str = "", blank_id: str = "",
+                       label: str = "", category: str = "", price: str = ""):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    try:
+        editor = catalog.editor(_int(blueprint_id), _int(provider_id), blank_id)
+        # Keep what was typed when the provider changes.
+        if label.strip():
+            editor["label"] = label.strip()
+        if category in editor["categories"]:
+            editor["category"] = category
+        if _price(price) > 0:
+            editor["price"] = _price(price)
+    except Exception as exc:
+        logger.warning("Merch product editor failed: %s", exc)
+        return templates.TemplateResponse(request, "partials/merch_setup_editor.html",
+                                          {"editor": None, "error": str(exc)})
+    return templates.TemplateResponse(request, "partials/merch_setup_editor.html", {"editor": editor, "error": ""})
+
+
+@router.post("/ui/merch-setup/save", response_class=HTMLResponse)
+def merch_setup_save(
+    request: Request,
+    blank_id: str = Form(""),
+    blueprint_id: str = Form(""),
+    provider_id: str = Form(""),
+    label: str = Form(""),
+    category: str = Form(""),
+    price: str = Form(""),
+    colors: List[str] = Form([]),
+    sizes: List[str] = Form([]),
+):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    try:
+        saved = catalog.save(blank_id=blank_id, blueprint_id=_int(blueprint_id), provider_id=_int(provider_id),
+                             label=label, category=category, price=_price(price), colors=colors, sizes=sizes)
+    except Exception as exc:
+        logger.warning("Merch product could not be saved: %s", exc)
+        try:
+            editor = catalog.editor(_int(blueprint_id), _int(provider_id), blank_id)
+            editor.update(label=label, category=category, price=_price(price),
+                          chosen_colors=colors, chosen_sizes=sizes)
+        except Exception:
+            editor = None
+        return _setup(request, error=str(exc), editor=editor)
+    return _setup(request, notice=f"Saved {saved['label']}.")
+
+
+@router.post("/ui/merch-setup/remove", response_class=HTMLResponse)
+def merch_setup_remove(request: Request, blank_id: str = Form("")):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    try:
+        catalog.remove(blank_id)
+    except Exception as exc:
+        return _setup(request, error=str(exc))
+    return _setup(request, notice="Product removed.")
 
 
 @router.post("/settings/merch/connect")
 def merch_settings_connect(
     request: Request,
-    shopify_shop: str = Form(""),
-    shopify_store_domain: str = Form(""),
-    shopify_client_id: str = Form(""),
-    shopify_client_secret: str = Form(""),
     printify_token: str = Form(""),
-    printify_shop_id: str = Form(""),
 ):
     if not get_current_user(request):
         return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
     try:
-        pipeline.connect_stores(
-            {
-                "shopify_shop": shopify_shop,
-                "shopify_store_domain": shopify_store_domain,
-                "shopify_client_id": shopify_client_id,
-                "shopify_client_secret": shopify_client_secret,
-                "printify_token": printify_token,
-                "printify_shop_id": printify_shop_id,
-            }
-        )
+        pipeline.connect_stores({"printify_token": printify_token})
         return RedirectResponse(
-            "/settings?focus=publishing&toast=Shopify%20and%20Printify%20connected&toast_kind=ok#publishing",
+            "/settings?focus=publishing&toast=Printify%20connected&toast_kind=ok#publishing",
             status_code=303,
         )
     except Exception as exc:
@@ -114,3 +279,21 @@ def merch_settings_connect(
             "/settings?focus=publishing&toast=" + quote(str(exc)) + "&toast_kind=error#publishing",
             status_code=303,
         )
+
+
+# ------------------------------------------------------------ dashboard
+
+@router.get("/ui/dashboard/merch-sales", response_class=HTMLResponse)
+def merch_sales(request: Request):
+    if not get_current_user(request):
+        return Response(status_code=204)
+    totals, error = None, False
+    if pipeline.stores_ready():
+        try:
+            totals = sales.totals()
+        except Exception as exc:
+            logger.warning("Merch sales could not load: %s", exc)
+            error = True
+    return templates.TemplateResponse(request, "partials/dashboard_merch_sales.html",
+                                      {"sales": totals, "sales_error": error, "sales_loading": False,
+                                       "sales_connected": pipeline.stores_ready()})

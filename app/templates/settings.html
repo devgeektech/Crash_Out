@@ -139,7 +139,7 @@
                 <div>
                     <h2>Publishing connections</h2>
                     <p class="muted settings-secure-note">
-                        Connect YouTube, TikTok, and Instagram here. Credentials stay encrypted. Shopify and Printify use the merch form below.
+                        Connect YouTube, TikTok, Instagram, and Printify/Shopify here. Credentials stay encrypted.
                     </p>
                 </div>
             </header>
@@ -269,7 +269,7 @@
 
                 <div class="settings-publish-card">
                     <div class="settings-publish-card-head">
-                        <h3>Shopify</h3>
+                        <h3>Printify/Shopify</h3>
                         {% if shop.get('connected') or shop.get('oauth_complete') %}
                         <span class="publish-status-pill is-connected">Connected</span>
                         {% else %}
@@ -277,43 +277,49 @@
                         {% endif %}
                     </div>
                     <p class="muted" style="margin: 0; font-size: var(--fs-body); font-weight: 400;">
-                        {% if shop.get('shop_name') %}{{ shop.shop_name }}{% else %}Shopify Dev Dashboard app + Printify shop.{% endif %}
-                        {% if shop.get('last_error') %} · {{ shop.last_error }}{% endif %}
+                        Add a Printify token to publish merch to your linked Shopify store.
+                        {% if shop.get('connected') and shop.get('shop_name') %}<br>Active: {{ shop.shop_name }}{% endif %}
                     </p>
-                    <p class="muted" style="margin: 0.35rem 0 0; font-size: var(--fs-body); font-weight: 400;">
-                        Shopify app scopes: read_products, write_products, read_publications, write_publications. Use the Printify shop that is connected to this Shopify store.
-                    </p>
-                    <form method="post" action="/settings/merch/connect" class="settings-merch-grid">
-                        <label>Shopify shop
-                            <input class="input" name="shopify_shop" value="{{ shop.shopify_shop or '' }}" placeholder="crashout-tv">
+                    {% if shop.get('last_error') %}
+                    <p class="merch-error" style="margin: 0.35rem 0 0; font-size: var(--fs-body);">{{ shop.last_error }}</p>
+                    {% endif %}
+                    <form method="post" action="/settings/merch/connect" class="settings-merch-form" autocomplete="off">
+                        {% if shop.get('connected') and shop.get('printify_token_masked') %}
+                        <div class="settings-key-status">
+                            <span class="status-chip status-ok">Token on file</span>
+                            <span class="mono muted settings-key-mask">{{ shop.printify_token_masked }}</span>
+                        </div>
+                        {% endif %}
+                        <label class="field">
+                            <span class="field-label">{% if shop.get('connected') %}New Printify token{% else %}Printify token{% endif %}</span>
+                            <input class="input" type="password" name="printify_token" value="" placeholder="{% if shop.get('has_printify_token') %}Paste token to replace — leave blank to keep current{% else %}Personal access token{% endif %}" autocomplete="off">
                         </label>
-                        <label>Store domain
-                            <input class="input" name="shopify_store_domain" value="{{ shop.shopify_store_domain or '' }}" placeholder="shop.crashout.tv">
-                        </label>
-                        <label>Client ID
-                            <input class="input" name="shopify_client_id" value="" placeholder="{% if shop.has_shopify_client_id %}Saved{% else %}From Dev Dashboard{% endif %}" autocomplete="off">
-                        </label>
-                        <label>Client secret
-                            <input class="input" type="password" name="shopify_client_secret" value="" placeholder="{% if shop.has_shopify_client_secret %}Saved{% else %}From Dev Dashboard{% endif %}" autocomplete="off">
-                        </label>
-                        <label>Printify token
-                            <input class="input" type="password" name="printify_token" value="" placeholder="{% if shop.has_printify_token %}Saved{% else %}Personal access token{% endif %}" autocomplete="off">
-                        </label>
-                        <label>Printify shop ID
-                            <input class="input" name="printify_shop_id" value="{{ shop.printify_shop_id or '' }}">
-                        </label>
-                        <div class="settings-publish-actions" style="grid-column: 1 / -1;">
-                            <button class="btn btn-sm btn-connect" type="submit">Save and test connection</button>
+                        <div class="settings-publish-actions">
+                            <button class="btn btn-sm btn-connect" type="submit">{% if shop.get('connected') %}Save and test{% else %}Connect{% endif %}</button>
                             {% if shop.get('connected') or shop.get('oauth_complete') %}
                             <button
                                 class="btn btn-sm btn-disconnect"
                                 type="button"
-                                onclick="openPublishDisconnectModal('shopify', 'Shopify')"
+                                onclick="openPublishDisconnectModal('shopify', 'Printify/Shopify')"
                             >Disconnect</button>
                             {% endif %}
                         </div>
                     </form>
                 </div>
+            </div>
+        </article>
+
+        <article class="panel settings-panel settings-panel-wide" id="merch-products">
+            <header class="panel-header">
+                <div>
+                    <h2>Merch products</h2>
+                    <p class="muted settings-secure-note">
+                        Raw products from the Printify catalog. Each episode's merch is created from these.
+                    </p>
+                </div>
+            </header>
+            <div id="merch-setup" hx-get="/ui/merch-setup" hx-trigger="load" hx-swap="outerHTML">
+                <p class="merch-products-hint" role="status">Loading merch products…</p>
             </div>
         </article>
 
@@ -643,6 +649,9 @@ document.querySelectorAll('.settings-page form').forEach(function (form) {
         }
     } else if (wantNotifications) {
         scrollSettingsToNotifications();
+    } else if (hash === '#merch-products') {
+        var merchPanel = document.getElementById('merch-products');
+        if (merchPanel) window.addEventListener('load', function () { merchPanel.scrollIntoView({ block: 'start' }); });
     }
     // Drop toast query params after load so refresh stays a clean GET (no resubmit prompt).
     if (params.has('toast') && window.history && window.history.replaceState) {

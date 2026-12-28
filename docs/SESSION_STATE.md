@@ -10,6 +10,52 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-28 19:06 — Approved Pitches status shows the current agent
+- The Status column on Approved Pitches now names the agent the episode is at, such as A1 Scriptwriter or A3 Publishing & Merchandising, using the same stage the Open button resumes.
+- Files: `app/ui.py`, `app/templates/partials/stages/stage_0_history.html`.
+
+### 2026-12-28 18:52 — Removed store links from the merch card
+- The Publishing step no longer lists Shopify store links under the merch products. The links are still saved.
+- Files: `app/templates/partials/merch_image_card.html`, `app/merch/pipeline.py`, `app/static/css/app.css`.
+
+### 2026-12-28 18:30 — Social platform logos on the Publishing step
+- Replaced the YT, TT, and IG labels on the social cards with the YouTube, TikTok, and Instagram logos.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/css/app.css`.
+
+### 2026-12-28 18:05 — Merch built from raw Printify catalog products
+- Replaced the picker of existing Printify products with raw catalog products configured in a new Settings section, Merch products (search the catalog, set provider, colors, sizes, and price).
+- On the Publishing step, each selected product can have its colors, sizes, and price adjusted. Create previews makes Printify drafts and shows mockups; Approve queues them for Shopify with the episode, or Publish to Shopify now sends them immediately. Edit selection replaces only changed drafts.
+- Printify image upload now sends the file contents, because Printify failed to fetch signed S3 links.
+- Dashboard Total Merch Sales now comes from Printify orders.
+- Files: `migrations/009_merch_raw_products.sql`, `app/merch/{catalog,pipeline,routes,store,printify_client,sales}.py`, `app/templates/settings.html`, `app/templates/dashboard.html`, `app/templates/partials/{merch_image_card,merch_catalog_picker,merch_options,merch_setup,merch_setup_search,merch_setup_editor,dashboard_merch_sales}.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 15:27 — Cleaner Printify option labels
+- Option rows in the merch picker are labeled Colors and Sizes, and product details load in parallel.
+- Files: `app/merch/catalog.py`.
+
+### 2026-12-28 15:23 — Grouped Printify products and showed their options
+- The merch picker groups the user's Printify products by category and shows each product's enabled colors, sizes, and other options.
+- Files: `app/merch/catalog.py`, `app/merch/routes.py`, `app/templates/partials/merch_catalog_picker.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 14:15 — Merch picker lists only the user's Printify products
+- The picker now shows the products under My products in the connected Printify shop instead of the full Printify catalog.
+- Each selected product is used as a template: the new product keeps its blueprint, print provider, enabled variants, per-variant prices, and print area, and gets the episode's merch image.
+- Products created by the app are tagged `crash-out-studio` and left out of the picker. Templates are stored as `pf-<product id>` blanks.
+- Files: `app/merch/catalog.py`, `app/merch/printify_client.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_image_card.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 14:10 — Simplified Printify/Shopify settings card
+- Renamed the Shopify settings card to Printify/Shopify and kept only the Printify token input. The Shopify-linked Printify shop is found automatically.
+- A connected token is shown as a short masked value (`••••...abcd`).
+- Tidied the product picker against the live Printify catalog: removed tie-dye tees, blankets, steins, color-changing mugs, and duplicate entries.
+- Files: `app/templates/settings.html`, `app/static/css/app.css`, `app/merch/routes.py`, `app/merch/pipeline.py`, `app/merch/store.py`, `app/merch/catalog.py`, `app/publish/credentials.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 13:55 — Printify product selection beside the merch image
+- The merch card on the Publishing step loads the Printify catalog beside the image, grouped into T-shirts, hoodies, sweatshirts, mugs, and caps, with filtering and search.
+- Approve creates the selected products in Printify with the merch image, choosing a print provider and black/white variants. They are published to Shopify when the episode is published.
+- New drops no longer get the fixed set of five products; selected catalog products are stored as `bp-<blueprint id>` blanks.
+- Printify can be connected on its own; Shopify app credentials are optional.
+- Files: `app/merch/catalog.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/merch/store.py`, `app/merch/printify_client.py`, `app/publish/credentials.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/settings.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
 ### 2026-12-28 13:29 — Removed the Merch punchline/Title badge
 - The Scriptwriter step no longer shows the "Merch punchline/Title" badge beside the punchline.
 - Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`.

@@ -1,0 +1,61 @@
+{% from "partials/merch_options.html" import chips %}
+{% if error %}
+<p class="merch-error" role="alert">{{ error }}</p>
+{% elif editor %}
+{% set e = editor %}
+<form class="merch-editor" hx-post="/ui/merch-setup/save" hx-target="#merch-setup" hx-swap="outerHTML" hx-disabled-elt="find [type=submit]">
+    <input type="hidden" name="blank_id" value="{{ e.id }}">
+    <input type="hidden" name="blueprint_id" value="{{ e.blueprint.id }}">
+    <div class="merch-option-main">
+        {% if e.blueprint.image %}<img class="merch-editor-image" src="{{ e.blueprint.image }}" alt="">{% endif %}
+        <span class="merch-option-text">
+            <h3>{{ 'Edit' if e.id else 'Add' }} {{ e.label }}</h3>
+            <span class="merch-option-meta">{{ e.blueprint.title }}{% if e.blueprint.brand %} · {{ e.blueprint.brand }} {{ e.blueprint.model }}{% endif %}</span>
+        </span>
+    </div>
+    <div class="merch-editor-fields">
+        <label class="field">
+            <span class="field-label">Name</span>
+            <input class="input" type="text" name="label" value="{{ e.label }}" maxlength="80" required>
+        </label>
+        <label class="field">
+            <span class="field-label">Category</span>
+            <select class="input" name="category">
+                {% for c in e.categories %}<option value="{{ c }}" {% if c == e.category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Print provider</span>
+            <select class="input" name="provider_id"
+                hx-get="/ui/merch-setup/editor"
+                hx-trigger="change"
+                hx-include="closest form"
+                hx-target="#merch-setup-editor"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this">
+                {% for pr in e.providers %}<option value="{{ pr.id }}" {% if pr.id == e.provider_id %}selected{% endif %}>{{ pr.title }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Price ($)</span>
+            <input class="input" type="number" name="price" value="{{ '%.2f'|format(e.price) }}" min="0.01" max="10000" step="0.01" required>
+        </label>
+    </div>
+    {% if e.available.colors %}
+    <div class="merch-adjust-group">
+        <span class="field-label">Colors</span>
+        {{ chips('colors', e.available.colors, e.chosen_colors, e.swatches) }}
+    </div>
+    {% endif %}
+    {% if e.available.sizes %}
+    <div class="merch-adjust-group">
+        <span class="field-label">Sizes</span>
+        {{ chips('sizes', e.available.sizes, e.chosen_sizes) }}
+    </div>
+    {% endif %}
+    <div class="merch-setup-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('merch-setup-editor').replaceChildren()">Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit">{{ 'Save changes' if e.id else 'Add product' }}</button>
+    </div>
+</form>
+{% endif %}

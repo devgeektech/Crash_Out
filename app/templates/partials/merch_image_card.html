@@ -4,7 +4,7 @@
 <section
     id="merch-image-card"
     class="panel stage-card"
-    data-approved="{{ '1' if m.status == 'ready' else '0' }}"
+    data-approved="{{ '1' if m.approved and m.status == 'ready' else '0' }}"
     {% if m.busy %}
     hx-get="/ui/merch/{{ ep.id }}/card"
     hx-trigger="every 4s"
@@ -15,12 +15,12 @@
     <div class="section-head">
         <div>
             <h3>Merch Image</h3>
-            <p>Created automatically from the episode's merch punchline for Printify and Shopify. Episode publishing does not wait for it.</p>
+            <p>Created automatically from the episode's merch punchline. Choose the products that should carry it, then review the previews.</p>
         </div>
-        <span class="badge {% if m.status in ['ready', 'live'] %}badge-ok{% elif m.status in ['design_failed', 'failed'] %}badge-warn{% endif %}">{{ m.status_label or 'Not created yet' }}</span>
+        <span class="badge {% if m.approved and m.status in ['ready', 'live'] %}badge-ok{% elif m.status in ['design_failed', 'create_failed', 'failed'] %}badge-warn{% endif %}">{{ m.status_label or 'Not created yet' }}</span>
     </div>
 
-    <article class="publish-platform-card publish-shopify-card {% if m.status == 'live' %}is-published{% elif m.status == 'ready' %}is-approved{% endif %}">
+    <article class="publish-platform-card publish-shopify-card {% if m.status == 'live' %}is-published{% elif m.approved and m.status == 'ready' %}is-approved{% endif %}">
         <div class="publish-platform-head">
             <div class="publish-platform-identity">
                 <span class="publish-platform-mark publish-platform-mark-shop">SH</span>
@@ -43,33 +43,20 @@
             {% endif %}
 
             <div class="merch-image-layout">
-                {% if designs %}
-                <div class="merch-image-frame">
-                    <img src="{{ design.preview }}" alt="Merch image: {{ m.punchline }}">
-                </div>
-                {% else %}
-                <div class="merch-image-empty">
-                    {% if m.busy %}The merch image will appear here when it is ready.{% else %}No merch image yet.{% endif %}
-                </div>
-                {% endif %}
-
-                {% if designs or m.action or m.can_retry_store %}
-                <div class="merch-image-actions">
-                    {% if m.can_approve %}
-                    <button
-                        class="btn btn-primary"
-                        type="button"
-                        hx-post="/ui/merch/{{ ep.id }}/approve"
-                        hx-target="#merch-image-card"
-                        hx-swap="outerHTML"
-                        hx-disabled-elt="this"
-                    >Approve</button>
-                    {% elif m.approved %}
-                    <button class="btn btn-ghost" type="button" disabled>Approved</button>
+                <div class="merch-image-side">
+                    {% if designs %}
+                    <div class="merch-image-frame">
+                        <img src="{{ design.preview }}" alt="Merch image: {{ m.punchline }}">
+                    </div>
+                    <a class="btn btn-ghost merch-download" href="{{ design.url }}?download=1" download>Download print file</a>
+                    {% else %}
+                    <div class="merch-image-empty">
+                        {% if m.busy %}The merch image will appear here when it is ready.{% else %}No merch image yet.{% endif %}
+                    </div>
                     {% endif %}
                     {% if m.action %}
                     <button
-                        class="btn btn-primary"
+                        class="btn btn-primary merch-download"
                         type="button"
                         hx-post="/ui/merch/{{ ep.id }}/design"
                         hx-target="#merch-image-card"
@@ -77,33 +64,93 @@
                         hx-disabled-elt="this"
                     >{{ m.action }}</button>
                     {% endif %}
-                    {% if m.can_retry_store %}
-                    <button
-                        class="btn btn-ghost"
-                        type="button"
-                        hx-post="/ui/merch/{{ ep.id }}/publish"
-                        hx-target="#merch-image-card"
-                        hx-swap="outerHTML"
-                        hx-disabled-elt="this"
-                    >Retry sending to Shopify</button>
+                </div>
+
+                {% if m.selecting and m.printify_ready %}
+                <div class="merch-products" data-merch-picker>
+                    <div class="merch-products-head">
+                        <h5>Products</h5>
+                        <span class="merch-products-count"><span data-merch-count>0 selected</span> · <a href="/settings#merch-products">Manage</a></span>
+                    </div>
+                    <div
+                        id="merch-catalog"
+                        class="merch-catalog"
+                        hx-get="/ui/merch/{{ ep.id }}/catalog"
+                        hx-trigger="load"
+                        hx-target="this"
+                        hx-swap="innerHTML"
+                    >
+                        <p class="merch-products-hint" role="status">Loading products…</p>
+                    </div>
+                    <p id="merch-picker-error" class="merch-error" role="alert"></p>
+                    <div class="merch-image-actions">
+                        <p class="merch-products-hint">Printify makes draft previews for you to review. Nothing is published yet.</p>
+                        <button class="btn btn-primary" type="submit" form="merch-picker-form" data-merch-approve disabled>Create previews</button>
+                    </div>
+                </div>
+                {% elif m.selecting %}
+                <div class="merch-products">
+                    <div class="merch-products-head"><h5>Products</h5></div>
+                    <div class="merch-image-empty">
+                        Connect Printify to choose products.
+                    </div>
+                    <div class="merch-image-actions">
+                        <a class="btn btn-primary" href="/settings?focus=publishing#publishing">Connect Printify</a>
+                    </div>
+                </div>
+                {% elif m.products %}
+                <div class="merch-products">
+                    <div class="merch-products-head">
+                        <h5>{{ 'Product previews' if m.status in ['creating', 'preview', 'ready'] else 'Products' }}</h5>
+                        <span class="merch-products-count">{{ m.products|length }} product{{ '' if m.products|length == 1 else 's' }}</span>
+                    </div>
+                    <ul class="merch-previews">
+                        {% for p in m.products %}
+                        <li>
+                            <div class="merch-preview-frame">
+                                {% if p.printify_product_id and p.mockup_url %}
+                                <a href="{{ p.mockup_url }}" target="_blank" rel="noopener noreferrer" aria-label="Open the {{ p.label }} preview">
+                                    <img src="{{ p.mockup_url }}" alt="{{ p.label }} with {{ m.punchline }}" loading="lazy">
+                                </a>
+                                {% elif m.busy %}
+                                <span class="merch-option-meta">Creating preview…</span>
+                                {% else %}
+                                <span class="merch-option-meta">No preview</span>
+                                {% endif %}
+                            </div>
+                            <span class="merch-option-text">
+                                <span class="merch-option-title">{{ p.label }}</span>
+                                <span class="merch-option-meta">
+                                    ${{ '%.2f'|format(p.retail_price_usd or 0) }} ·
+                                    {% if p.status == 'live' %}Live on Shopify{% elif p.status == 'created' %}Draft in Printify{% elif p.status == 'pending_sync' %}Waiting for Shopify{% elif p.status == 'failed' %}Failed{% else %}Waiting{% endif %}
+                                </span>
+                            </span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% if not m.busy %}
+                    {% if m.reviewing %}
+                    <p class="merch-products-hint">Check each preview. {% if m.auto_store and not m.episode_published %}Approve sends them to Shopify when the episode is published.{% else %}Approve keeps them ready to send to Shopify.{% endif %}</p>
+                    {% elif m.approved and m.status == 'ready' and m.auto_store and not m.episode_published %}
+                    <p class="merch-products-hint">These products go live on Shopify when the episode is published.</p>
                     {% endif %}
-                    {% if designs %}
-                    <a class="btn btn-ghost" href="{{ design.url }}?download=1" download>Download print file</a>
+                    <div class="merch-image-actions merch-review-actions">
+                        {% if m.can_edit %}
+                        <button class="btn btn-ghost" type="button" hx-post="/ui/merch/{{ ep.id }}/edit" hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Edit selection</button>
+                        {% endif %}
+                        {% if m.can_send_store %}
+                        <button class="btn {{ 'btn-ghost' if m.reviewing else 'btn-primary' }}" type="button" hx-post="/ui/merch/{{ ep.id }}/publish" hx-confirm="Publish these products to your Shopify store now?" hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Publish to Shopify now</button>
+                        {% elif m.can_retry_store %}
+                        <button class="btn btn-primary" type="button" hx-post="/ui/merch/{{ ep.id }}/publish" hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Retry sending to Shopify</button>
+                        {% endif %}
+                        {% if m.reviewing %}
+                        <button class="btn btn-primary" type="button" hx-post="/ui/merch/{{ ep.id }}/approve" hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Approve</button>
+                        {% endif %}
+                    </div>
                     {% endif %}
                 </div>
                 {% endif %}
             </div>
-
-            {% if m.urls %}
-            <div class="publish-field merch-store-links">
-                <div class="publish-field-label">Store links</div>
-                <div class="publish-field-value">
-                    {% for url in m.urls %}
-                    <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% if not loop.last %}<br>{% endif %}
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
         </div>
     </article>
 </section>

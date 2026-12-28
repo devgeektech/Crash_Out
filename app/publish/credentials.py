@@ -54,7 +54,7 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
         from app.merch.store import get_connections
 
         merch_conn = get_connections()
-        shop_connected = bool(merch_conn.get("shopify_connected") and merch_conn.get("printify_connected"))
+        shop_connected = bool(merch_conn.get("printify_connected"))
     except Exception:
         merch_conn = {}
         shop_connected = shopify_is_connected()
@@ -126,9 +126,7 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
             "shopify",
             {
                 "connected": shop_connected,
-                "client_configured": bool(
-                    merch_conn.get("has_shopify_client_id") and merch_conn.get("has_printify_token")
-                ),
+                "client_configured": bool(merch_conn.get("has_printify_token")),
                 "oauth_complete": shop_connected,
                 "stub": False,
                 "shopify_shop": merch_conn.get("shopify_shop") or "",
@@ -139,6 +137,7 @@ def publishing_credentials_status(user_id: Optional[int] = None) -> Dict[str, An
                 "has_shopify_client_id": bool(merch_conn.get("has_shopify_client_id")),
                 "has_shopify_client_secret": bool(merch_conn.get("has_shopify_client_secret")),
                 "has_printify_token": bool(merch_conn.get("has_printify_token")),
+                "printify_token_masked": merch_conn.get("printify_token_masked") or "",
             },
         ),
     }

@@ -1409,6 +1409,27 @@ def _format_queue_status(ep: Optional[Episode]) -> str:
     return status_raw.replace("_", " ").title() if status_raw else "Draft"
 
 
+_AGENT_LABELS = {
+    0: "A0 Approved Pitches",
+    1: "A1 Scriptwriter",
+    2: "A2 Animation & Rendering",
+    3: "A3 Publishing & Merchandising",
+    4: "A4 Community & Promotion",
+}
+
+
+def _format_agent_status(ep: Optional[Episode]) -> str:
+    """The agent an episode is at, named like the studio steps (A0 to A4)."""
+    if not ep:
+        return "Not started"
+    prod = str(getattr(ep, "production_status", None) or "").strip().lower()
+    gw = int(getattr(ep, "current_gateway", 1) or 1)
+    if prod == "published" or str(getattr(ep, "status", "") or "").upper() == "COMPLETED" or gw >= 6:
+        return "Published"
+    # Studio stages 1 to 5 are agents A0 to A4; stage 0 is Trend Research, before A0.
+    return _AGENT_LABELS.get(max(0, _stage_for_selected_episode(ep) - 1), _AGENT_LABELS[0])
+
+
 def _catalog_cards(user_id: Optional[int] = None) -> list:
     cards = []
     for index, item in enumerate(list_catalog_items(user_id=user_id), start=1):
@@ -1445,7 +1466,7 @@ def _catalog_cards(user_id: Optional[int] = None) -> list:
                 "id_num": card_id_num,
                 "episode": latest,
                 "concepts": (latest.available_concepts if latest and latest.available_concepts else None) or concepts_for_catalog(item.get("id")),
-                "episode_status": _format_queue_status(latest),
+                "episode_status": _format_agent_status(latest),
                 "gateway": latest.current_gateway if latest else None,
             }
         )
@@ -1498,7 +1519,7 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
                 "id_num": ep_num,
                 "episode": ep,
                 "concepts": ep.available_concepts or (concepts_for_catalog(ep.catalog_id) if ep.catalog_id else []),
-                "episode_status": _format_queue_status(ep),
+                "episode_status": _format_agent_status(ep),
                 "gateway": ep.current_gateway,
                 "custom": bool(ep.catalog_id and str(ep.catalog_id).startswith("custom_")),
             }

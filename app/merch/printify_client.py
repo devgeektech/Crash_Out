@@ -180,8 +180,60 @@ def publish_product(product_id: str) -> Dict[str, Any]:
     )
 
 
+def get_blueprint(blueprint_id: int) -> Dict[str, Any]:
+    def load() -> List[Dict[str, Any]]:
+        b = _request("GET", f"/catalog/blueprints/{int(blueprint_id)}.json") or {}
+        return [{
+            "id": int(blueprint_id),
+            "title": str(b.get("title") or ""),
+            "brand": str(b.get("brand") or ""),
+            "model": str(b.get("model") or ""),
+            "image": (b.get("images") or [""])[0],
+        }]
+    return _cached(f"b{int(blueprint_id)}", load)[0]
+
+
 def get_product(product_id: str) -> Dict[str, Any]:
     return _request("GET", f"/shops/{_shop_id()}/products/{product_id}.json")
+
+
+def delete_product(product_id: str) -> None:
+    _request("DELETE", f"/shops/{_shop_id()}/products/{product_id}.json")
+
+
+def list_orders(*, max_pages: int = 50) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    shop = _shop_id()
+    for page in range(1, max_pages + 1):
+        data = _request("GET", f"/shops/{shop}/orders.json", params={"limit": 10, "page": page})
+        rows.extend(o for o in (data or {}).get("data") or [] if isinstance(o, dict))
+        if page >= int((data or {}).get("last_page") or 1):
+            break
+    return rows
+
+
+def list_blueprints() -> List[Dict[str, Any]]:
+    def load() -> List[Dict[str, Any]]:
+        data = _request("GET", "/catalog/blueprints.json")
+        return [
+            {
+                "id": int(b.get("id")),
+                "title": str(b.get("title") or ""),
+                "brand": str(b.get("brand") or ""),
+                "model": str(b.get("model") or ""),
+                "image": (b.get("images") or [""])[0],
+            }
+            for b in (data if isinstance(data, list) else [])
+            if b.get("id")
+        ]
+    return _cached("blueprints", load)
+
+
+def list_providers(blueprint_id: int) -> List[Dict[str, Any]]:
+    def load() -> List[Dict[str, Any]]:
+        data = _request("GET", f"/catalog/blueprints/{int(blueprint_id)}/print_providers.json")
+        return data if isinstance(data, list) else []
+    return _cached(f"p{int(blueprint_id)}", load)
 
 
 def wait_for_shopify_product(product_id: str, *, timeout_sec: int = 90) -> Dict[str, Any]:
@@ -196,37 +248,24 @@ def wait_for_shopify_product(product_id: str, *, timeout_sec: int = 90) -> Dict[
     return last
 
 
-_BLUEPRINTS: Dict[str, Any] = {"at": 0.0, "rows": []}
+_CATALOG_CACHE: Dict[str, Any] = {}
 
 
-def list_blueprints() -> List[Dict[str, Any]]:
-    if _BLUEPRINTS["rows"] and time.time() - _BLUEPRINTS["at"] < 3600:
-        return _BLUEPRINTS["rows"]
-    data = _request("GET", "/catalog/blueprints.json")
-    rows = [
-        {
-            "id": int(b.get("id")),
-            "title": str(b.get("title") or ""),
-            "brand": str(b.get("brand") or ""),
-            "model": str(b.get("model") or ""),
-            "image": (b.get("images") or [""])[0],
-        }
-        for b in (data if isinstance(data, list) else [])
-        if b.get("id")
-    ]
-    _BLUEPRINTS.update(at=time.time(), rows=rows)
+def _cached(key: str, load: Any) -> List[Dict[str, Any]]:
+    hit = _CATALOG_CACHE.get(key)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    rows = load()
+    _CATALOG_CACHE[key] = (time.time(), rows)
     return rows
 
 
-def list_providers(blueprint_id: int) -> List[Dict[str, Any]]:
-    data = _request("GET", f"/catalog/blueprints/{int(blueprint_id)}/print_providers.json")
-    return data if isinstance(data, list) else []
-
-
 def list_variants(blueprint_id: int, provider_id: int) -> List[Dict[str, Any]]:
-    data = _request(
-        "GET",
-        f"/catalog/blueprints/{int(blueprint_id)}/print_providers/{int(provider_id)}/variants.json",
-        params={"show-out-of-stock": 1},
-    )
-    return list((data or {}).get("variants") or []) if isinstance(data, dict) else []
+    def load() -> List[Dict[str, Any]]:
+        data = _request(
+            "GET",
+            f"/catalog/blueprints/{int(blueprint_id)}/print_providers/{int(provider_id)}/variants.json",
+            params={"show-out-of-stock": 1},
+        )
+        return list((data or {}).get("variants") or []) if isinstance(data, dict) else []
+    return _cached(f"v{int(blueprint_id)}-{int(provider_id)}", load)
