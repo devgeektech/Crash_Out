@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from app.merch import store
+from app.merch import network, store
 
 logger = logging.getLogger("app.merch.printify")
 
@@ -52,9 +52,11 @@ def _request(method: str, path: str, **kwargs: Any) -> Any:
     headers = _headers()
     for attempt in range(3):
         try:
-            resp = requests.request(method, url, headers=headers, timeout=120, **kwargs)
+            resp = network.send(
+                lambda: requests.request(method, url, headers=headers, timeout=(20, 120), **kwargs), "Printify")
         except requests.RequestException as exc:
-            raise PrintifyError(f"Printify {method} {path} could not be reached: {exc}") from exc
+            logger.warning("Printify %s %s could not be reached: %s", method, path, exc)
+            raise PrintifyError("Could not reach Printify. Check the internet connection and try again.") from exc
         if resp.status_code != 429 or attempt == 2:
             break
         wait = str(resp.headers.get("Retry-After") or "")

@@ -67,7 +67,14 @@
             <p class="merch-progress" role="status"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span><span>{{ m.progress or 'Working…' }} This updates on its own.</span></p>
             {% endif %}
             {% if m.error %}
-            <p class="merch-error merch-card-error" role="alert">{{ m.error }}</p>
+            <div class="merch-error merch-card-error" role="alert">
+                <span>{{ m.error }}</span>
+                {% if m.can_dismiss %}
+                <button class="merch-error-dismiss" type="button" aria-label="Dismiss error" title="Dismiss"
+                    hx-post="/ui/merch/{{ ep.id }}/dismiss-error" hx-target="#merch-image-card" hx-swap="outerHTML"
+                    hx-disabled-elt="this">×</button>
+                {% endif %}
+            </div>
             {% endif %}
             {% if m.note %}
             <p class="merch-note">{{ m.note }}</p>

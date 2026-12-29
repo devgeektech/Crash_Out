@@ -73,7 +73,7 @@ def _merch(request: Request, featured: List[catalog.Published], character_id: st
         products = live_merch(ep)
         if not products:
             continue
-        own = [p for p in products if p.get("character_id") == character_id]
+        own = [p for p in products if p.get("character_id") in (character_id, "all")]
         rows.append((0 if own else 1, record, (own or products)[0]))
     rows.sort(key=lambda r: r[0])
     return [

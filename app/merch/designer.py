@@ -13,7 +13,10 @@ import requests
 from PIL import Image
 
 from app.config import config
-from app.merch import composer
+from app.core.prompts import height_scale_phrase, should_attach_height_ref
+from app.merch import composer, network
+from app.merch.composer import ALL_CHARACTERS, NO_CHARACTER
+from app.paths import HEIGHT_REF_PATH, HEIGHT_REF_SOURCE_PATH
 from app.studio import artwork
 from app.studio.characters import find_character
 
@@ -27,22 +30,87 @@ def _size() -> str:
     return (os.getenv("MERCH_IMAGE_SIZE") or _SIZE).strip()
 
 
+_PURPOSE = ("Create one complete, original merchandise graphic that will be printed on t-shirts, hoodies, "
+            "mugs and caps.")
+
+
+def _cast() -> List[Tuple[str, str, str]]:
+    rows = composer.cast()[:composer.MAX_CAST]
+    if not rows:
+        raise RuntimeError("No character reference images are available.")
+    return rows
+
+
+def _height_chart(ids: List[str]) -> str:
+    chart = HEIGHT_REF_SOURCE_PATH if os.path.isfile(HEIGHT_REF_SOURCE_PATH) else HEIGHT_REF_PATH
+    return chart if should_attach_height_ref(ids) and os.path.isfile(chart) else ""
+
+
 def build_prompt(punchline: str, character_id: str, *, transparent: bool = True,
                  pose: str = "", template: str = "", description: str = "") -> str:
     # Raw episode text stays out: it can trip image moderation.
 
-    entry = find_character(character_id) or {}
-    name = entry.get("name") or character_id.title()
+    wordless = not punchline.strip()
     acting = (
         f"Pose: {pose}." if pose
+        else "Choose a funny, expressive pose and facial expression that fit the character's personality." if wordless
         else "Choose the pose and facial expression that best act out the punchline."
     )
-    layout = (
-        f"The attached image is the official model sheet of {name}. Create one complete, original "
-        f"merchandise graphic that will be printed on t-shirts, hoodies, mugs and caps. {acting} "
-        "Show the character from the waist or chest up, large and expressive, integrated with the "
-        "lettering into a single compact composition that stays readable at a small size."
-    )
+    composition = ("as a single compact composition that stays clear at a small size." if wordless else
+                   "integrated with the lettering into a single compact composition that stays readable at a small size.")
+    subject = "every letter and the character"
+    if character_id == NO_CHARACTER:
+        layout = (
+            f"{_PURPOSE} This is a text-only typography design: the lettering is the whole graphic. "
+            "Stack it into a single compact composition that stays readable at a small size."
+        )
+        likeness = [
+            "Draw no characters, people, faces, animals, mascots, objects or illustrations. Only the "
+            "lettering and its backing shape.",
+        ]
+        subject = "every letter"
+    elif character_id == ALL_CHARACTERS:
+        rows = _cast()
+        ids = [cid for cid, _, _ in rows]
+        names = [name for _, name, _ in rows]
+        attached = [f"official model sheet of {name}" for name in names]
+        heights = height_scale_phrase(ids) if _height_chart(ids) else ""
+        if heights:
+            attached.append("the cast height chart")
+        group_acting = f"Pose for each character: {pose}." if pose else (
+            "Give each character a funny, expressive pose and facial expression that fit their personality."
+            if wordless else
+            "Give each character a pose and facial expression that together act out the punchline.")
+        layout = (
+            "Attached images in order: " + ", ".join(f"{i}. {what}" for i, what in enumerate(attached, 1)) + ". "
+            f"{_PURPOSE} Show the whole cast together in one group portrait, close together and facing the "
+            f"viewer, with every face fully visible. {group_acting} Show them from the waist or knees up, "
+            f"large and expressive, {composition}"
+        )
+        likeness = [
+            "Draw each character exactly as on their model sheet: same face shape, eyes, hairstyle, "
+            f"proportions and outfit. Show only these characters, each exactly once: {', '.join(names)}.",
+        ]
+        if heights:
+            likeness.append(
+                f"Heights, tallest to shortest: {heights}. Keep the relative heights from the height chart. "
+                "Use the chart only for height: ignore its backdrop and lines, and do not add anyone from it "
+                "who is not listed above."
+            )
+        subject = "every character" if wordless else "every letter and character"
+    else:
+        entry = find_character(character_id) or {}
+        name = entry.get("name") or character_id.title()
+        layout = (
+            f"The attached image is the official model sheet of {name}. {_PURPOSE} {acting} "
+            f"Show the character from the waist or chest up, large and expressive, {composition}"
+        )
+        if wordless:
+            subject = "the character"
+        likeness = [
+            f"Draw {name} exactly as on the model sheet: same face shape, eyes, hairstyle, proportions and "
+            f"outfit. {name} is the only character.",
+        ]
     direction = []
     if template:
         direction.append(f"Layout template: {template}.")
@@ -57,22 +125,32 @@ def build_prompt(punchline: str, character_id: str, *, transparent: bool = True,
         else "The area around the graphic is one flat, uniform pure green (#00FF00) background with "
         "nothing else in it. Do not use that green anywhere inside the graphic."
     )
+    lettering = (
+        "This is a character-only design with no lettering at all. No words, letters, numbers, logos, "
+        "watermarks, captions or empty banners."
+        if wordless else
+        f'Lettering, spelled exactly and in full: "{punchline.upper()}". Use big, bold, highly legible '
+        "comic lettering. No other words, letters, numbers, logos or watermarks."
+    )
+    verb = "reads" if wordless or character_id == NO_CHARACTER else "read"
     lines = [
         layout,
         *direction,
-        f"Draw {name} exactly as on the model sheet: same face shape, eyes, hairstyle, proportions and "
-        f"outfit. {name} is the only character.",
-        f'Lettering, spelled exactly and in full: "{punchline.upper()}". Use big, bold, highly legible '
-        "comic lettering. No other words, letters, numbers, logos or watermarks.",
+        *likeness,
+        lettering,
         "This single graphic is printed on BOTH black and white products. Back the whole graphic with "
         "one solid, opaque coloured shape (for example a comic burst, badge or sticker shape) with a "
-        "strong contrasting outline, so every letter and the character read clearly on black and on "
-        "white. No thin lines, soft glows, shadows, gradients fading out or semi-transparent areas.",
+        f"strong contrasting outline, so {subject} {verb} clearly "
+        "on black and on white. No thin lines, soft glows, shadows, gradients fading out or "
+        "semi-transparent areas.",
         "Style: clean 2D cartoon, bold black outlines, flat cel-shading, vivid colours, never photoreal.",
-        "EYES: every eye is a plain white eyeball with exactly ONE small solid black pupil.",
-        f"Draw only the flat print artwork itself, front-on. Do not draw a shirt, cap, mug, mockup or "
-        f"scene. {background} Leave a small empty margin on every side.",
     ]
+    if character_id != NO_CHARACTER:
+        lines.append("EYES: every eye is a plain white eyeball with exactly ONE small solid black pupil.")
+    lines.append(
+        f"Draw only the flat print artwork itself, front-on. Do not draw a shirt, cap, mug, mockup or "
+        f"scene. {background} Leave a small empty margin on every side."
+    )
     return "\n".join(lines)
 
 
@@ -86,21 +164,42 @@ def _request(api_key: str, refs: List[Tuple[str, bytes]], prompt: str, size: str
         "output_format": "png",
         "background": "transparent" if transparent else "opaque",
     }
-    return requests.post(
-        "https://api.openai.com/v1/images/edits",
-        headers={"Authorization": f"Bearer {api_key}"},
-        files=[("image[]", (name, blob, "image/png")) for name, blob in refs],
-        data=data,
-        timeout=600,
-    )
+    headers = {"Authorization": f"Bearer {api_key}"}
+    if refs:
+        url = "https://api.openai.com/v1/images/edits"
+        body = {"files": [("image[]", (name, blob, "image/png")) for name, blob in refs], "data": data}
+    else:
+        url = "https://api.openai.com/v1/images/generations"
+        body = {"json": {**data, "n": 1}}
+    try:
+        return network.send(lambda: requests.post(url, headers=headers, timeout=(20, 600), **body), "OpenAI")
+    except requests.exceptions.ConnectionError as exc:
+        logger.warning("OpenAI image request failed: %s", exc)
+        raise RuntimeError("Could not reach OpenAI. Check the internet connection and try again.") from exc
+    except requests.exceptions.Timeout as exc:
+        raise RuntimeError("OpenAI took too long to create the image. Try again.") from exc
+
+
+def _references(character_id: str) -> List[Tuple[str, bytes]]:
+    if character_id == NO_CHARACTER:
+        return []
+    if character_id == ALL_CHARACTERS:
+        rows = _cast()
+        side = 1344 if len(rows) <= 6 else 1024
+        refs = [(f"{cid}.png", artwork._png(path, side)) for cid, _, path in rows]
+        chart = _height_chart([cid for cid, _, _ in rows])
+        if chart:
+            refs.append(("height-chart.png", artwork._png(chart, 1344)))
+        return refs
+    path = composer.pose_path(character_id)
+    if not path:
+        raise RuntimeError(f"No reference image for {character_id}.")
+    return [(f"{character_id}.png", artwork._png(path, 1344))]
 
 
 def _render(ep: Any, api_key: str, punchline: str, character_id: str,
             direction: Optional[Dict[str, str]] = None) -> Image.Image:
-    path = composer.pose_path(character_id)
-    if not path:
-        raise RuntimeError(f"No reference image for {character_id}.")
-    refs = [(f"{character_id}.png", artwork._png(path, 1344))]
+    refs = _references(character_id)
 
     size = _size()
     transparent = True
@@ -160,12 +259,12 @@ def read_text(ep: Any, api_key: str, image: Image.Image) -> Optional[str]:
         }],
     }
     try:
-        resp = requests.post(
+        resp = network.send(lambda: requests.post(
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json=payload,
             timeout=90,
-        )
+        ), "OpenAI")
         if resp.status_code != 200:
             logger.warning("Merch text check status %s: %s", resp.status_code, resp.text[:200])
             return None
@@ -200,6 +299,8 @@ def generate(ep: Any, punchline: str, character_id: str, *, pose: str = "", temp
 
     note = ""
     image = _render_transparent(ep, api_key, punchline, character_id, direction)
+    if not punchline.strip():
+        return composer.prepare_print(image), "ai", note
     seen = read_text(ep, api_key, image)
     if seen is not None and not text_matches(punchline, seen):
         logger.info("Merch lettering mismatch for %s; regenerating once", ep.id)

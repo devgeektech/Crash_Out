@@ -10,6 +10,54 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-29 18:45 — Character-only merch images
+- Leaving the Custom merch line empty in the merch Design settings generates an image of the chosen character, or the whole cast, with no lettering.
+- Preset templates drop their lettering for these designs, and the lettering check is skipped. The offline fallback layout also shows only the character.
+- The episode keeps its own punchline. Products get a character-based title. An empty line is refused when the character is None.
+- Files: `app/merch/designer.py`, `app/merch/composer.py`, `app/merch/design_options.py`, `app/merch/pipeline.py`, `app/merch/suggestions.py`, `app/merch/routes.py`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:39 — Images for merch poses and templates
+- Created example images for the 10 poses and 8 templates with the configured GPT image model, stored in `app/static/assets/merch-options/`.
+- The Pose and Template fields in the merch Design settings now open an image grid and show the chosen image. The plain dropdown remains when no images exist.
+- `python -m app.merch.option_images` creates missing images; pass option ids or `--force` to redo them.
+- Files: `app/merch/option_images.py`, `app/merch/design_options.py`, `app/paths.py`, `app/templates/partials/merch_design_form.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/static/assets/merch-options/`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:32 — Readable, dismissable merch errors
+- Raw connection errors already saved on merch are shown as a short message.
+- An error left by a failed change on usable merch can be dismissed with an × button.
+- Files: `app/merch/network.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:29 — Retry merch requests that cannot connect
+- A brief DNS outage made merch image generation and the Printify catalog fail with a raw connection error.
+- OpenAI image and Printify requests now retry twice when the connection could not be opened. Requests that may have reached the server are not resent.
+- The UI shows a short message asking to check the internet connection.
+- Files: `app/merch/network.py`, `app/merch/designer.py`, `app/merch/printify_client.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:26 — Recover from a stuck dev server reload
+- The merch form failed with a missing `punchlines` value because the dev server's reload hung and kept running old code with the new templates. The stuck worker was restarted.
+- On Windows, `run.py` now forces the worker to stop if a reload takes longer than 8 seconds, and limits graceful shutdown to 3 seconds.
+- Files: `run.py`.
+
+### 2026-12-29 18:21 — Three punchline suggestions per episode
+- Each episode now has three merch punchline suggestions: the original punchline and two alternatives written from its dialogue. They are stored on the script as `merch_punchline_suggestions`.
+- New scripts get them when written; existing episodes load them the first time the dropdown is shown. Without OpenAI, short phrases from the dialogue are used.
+- Suggestions follow the merch line limits and the script check that a key word is spoken in the dialogue.
+- The dropdown appears on the Scriptwriter step and as the Merch line in the merch Design settings, with a Custom option for typing your own.
+- Files: `app/merch/suggestions.py`, `app/agents/agent_1_scriptwriter.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/ui.py`, `app/templates/partials/punchline_select.html`, `app/templates/partials/merch_design_form.html`, `app/templates/partials/stages/stage_2.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_punchline_suggestions.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:15 — None and All in the merch character selection
+- Added None and All to the Character dropdown in the merch Design settings, stored as `none` and `all` in `character_id`.
+- None generates a text-only design through OpenAI image generations, hides Pose, and uses text-only template wording.
+- All sends every character's reference image and the height chart to generate a group design.
+- The offline fallback supports both. Products are titled "Crash Out '…'", and All joins each character's collection.
+- Files: `app/merch/composer.py`, `app/merch/design_options.py`, `app/merch/designer.py`, `app/merch/pipeline.py`, `app/templates/partials/merch_design_form.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/studio/characters.py`, `app/public_api/services/characters.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:08 — Transparent Characters Library portraits on live
+- Applied only the transparent portrait change to live and restarted `crashout.service`. The other local work stays local.
+- Verified the live Characters Library shows the transparent portraits.
+- Backup: `/home/ubuntu/deploy-backups/20261229_123727_character_display/`.
+- Files: `app/studio/character_display.py`, `app/studio/characters.py`, `app/ui.py`, `app/paths.py`, `app/templates/characters.html`, `app/static/css/app.css`, `.gitignore`, `tests/test_character_display.py`.
+
 ### 2026-12-29 18:04 — Transparent portraits in the Characters Library
 - The roster and editor preview show transparent character portraits. Matching transparent sources or uploads are used when available, and otherwise a plain white background is removed.
 - The stored Vidu reference portraits keep their white background. Display copies are cached in the ignored `characters/display/` folder.
@@ -32,6 +80,10 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 - Publishing to Shopify shows a loader immediately on click and while the job runs, and each product being sent reads "Publishing…".
 - Live merch has an Edit Merch button that adds colors or sizes to live products and adds new products. The image, existing variants, and their prices stay unchanged. New variants are added in Printify and only variants and images are republished to Shopify.
 - Files: `app/merch/pipeline.py`, `app/merch/printify_client.py`, `app/merch/store.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:47 — Tech stack document
+- Added an overview of the technologies used by the application.
+- Files: `docs/TECH_STACK.md`.
 
 ### 2026-12-29 17:08 — Account that can open every user's episodes
 - Created the `vikasrana.geeks@gmail.com` account on local and production.

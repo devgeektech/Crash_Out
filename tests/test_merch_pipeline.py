@@ -340,6 +340,113 @@ class MerchPipelineTest(unittest.TestCase):
         again = pipeline.episode_design_view(self.ep, editing=True)["design_form"]["values"]
         self.assertEqual((again["pose"], again["pose_custom"], again["template"]), ("custom", "Holding a trophy", "round-badge"))
 
+    def test_none_and_all_character_choices(self):
+        self.ep.merch_punchline = "Meeting crashout"
+        options = pipeline.episode_design_view(self.ep)["design_form"]["characters"]
+        self.assertEqual([o["label"] for o in options[:2]], ["None", "All"])
+        form = {"punchline": "Meeting crashout", "character_id": "none", "pose": "custom", "template": "round-badge"}
+        with self._sync_jobs(), patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")) as gen:
+            drop = pipeline.generate_episode_design(self.ep, form)
+            self.assertEqual(gen.call_args.args[2], "none")
+            self.assertEqual(gen.call_args.kwargs["pose"], "")
+            self.assertNotIn("character", gen.call_args.kwargs["template"])
+            page = self._client().get("/ui/merch/ep_1/card?edit=1").text
+            self.assertIn('data-merch-choice="pose" hidden', page)
+            self.assertEqual(pipeline._product_title(drop, {"label": "Tee"}), "Crash Out 'Meeting crashout' Tee")
+            self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), ["episode-drops"])
+            drop = pipeline.generate_episode_design(self.ep, {**form, "character_id": "all", "pose": "shrug"})
+        self.assertEqual(gen.call_args.args[2], "all")
+        self.assertIn("shrugging", gen.call_args.kwargs["pose"])
+        self.assertIn("the group", gen.call_args.kwargs["template"])
+        cast = [cid for cid, _, _ in composer.cast()]
+        self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), [*cast, "episode-drops"])
+
+    def test_none_and_all_renders(self):
+        ep = SimpleNamespace(id="ep_1", user_id=None)
+        good = MagicMock(status_code=200)
+        good.json.return_value = {"data": [{"b64_json": base64.b64encode(composer.encode(_art())).decode()}]}
+        with patch.object(designer.artwork, "_record_usage"), \
+                patch.object(designer.requests, "post", return_value=good) as post:
+            designer._render(ep, "k", "Hello there", "none")
+            self.assertTrue(post.call_args.args[0].endswith("/images/generations"))
+            prompt = post.call_args.kwargs["json"]["prompt"]
+            self.assertIn("text-only", prompt)
+            self.assertNotIn("model sheet", prompt)
+            designer._render(ep, "k", "Hello there", "all")
+        self.assertTrue(post.call_args.args[0].endswith("/images/edits"))
+        files = [f[1][0] for f in post.call_args.kwargs["files"]]
+        prompt = post.call_args.kwargs["data"]["prompt"]
+        for cid, name, _ in composer.cast():
+            self.assertIn(f"{cid}.png", files)
+            self.assertIn(f"official model sheet of {name}", prompt)
+        self.assertIn("group portrait", prompt)
+        for choice in ("none", "all"):
+            self.assertEqual(composer.compose_fallback("Hello there", choice).size, (1500, 1800))
+
+    def test_punchline_suggestions_load_into_the_design_form(self):
+        from app.merch import suggestions
+
+        self.ep.merch_punchline = "Meeting crashout"
+        client = self._client()
+        self.assertIn("/ui/merch/ep_1/punchlines", client.get("/ui/merch/ep_1/card").text)
+        with patch("app.studio.artwork.api_key_for", return_value=""), patch("app.state.state_manager", MagicMock()):
+            loaded = client.get("/ui/merch/ep_1/punchlines", params={"current": "Meeting crashout"}).text
+        self.assertEqual(loaded.count("<option"), 4)
+        self.assertIn("Custom…", loaded)
+        self.assertEqual(len(self.ep.script[suggestions.KEY]), 3)
+        self.assertNotIn("/ui/merch/ep_1/punchlines", client.get("/ui/merch/ep_1/card").text)
+
+    def test_stored_connection_error_is_readable_and_dismissable(self):
+        drop = self._designed()
+        raw = "HTTPSConnectionPool(host='api.openai.com', port=443): Max retries exceeded with url: /v1/images/edits"
+        store.save_drop({**drop, "error_message": raw})
+        view = pipeline.episode_design_view(self.ep)
+        self.assertEqual(view["error"], "Could not reach OpenAI. Check the internet connection and try again.")
+        self.assertTrue(view["can_dismiss"])
+        page = self._client().post("/ui/merch/ep_1/dismiss-error").text
+        self.assertNotIn("Could not reach OpenAI", page)
+        self.assertEqual(store.get_drop(drop["id"])["error_message"], "")
+        store.save_drop({**drop, "status": "design_failed", "error_message": "boom"})
+        self.assertEqual(pipeline.dismiss_error(self.ep)["error_message"], "boom")
+
+    def test_pose_and_template_choices_show_images(self):
+        from app.merch import design_options
+
+        self.ep.merch_punchline = "Meeting crashout"
+        folder = os.path.join(self.tmp.name, "options")
+        with patch.object(design_options, "MERCH_OPTIONS_DIR", folder):
+            client = self._client()
+            self.assertNotIn("data-merch-choice-menu", client.get("/ui/merch/ep_1/card").text)
+            os.makedirs(os.path.join(folder, "pose"))
+            _art((128, 128)).save(design_options.image_path("pose", "shrug"), "WEBP")
+            page = client.get("/ui/merch/ep_1/card").text
+        self.assertEqual(page.count("data-merch-choice-menu"), 1)
+        self.assertIn("/static/assets/merch-options/pose/shrug.webp", page)
+        self.assertIn('data-value="custom"', page)
+
+    def test_empty_merch_line_makes_a_character_only_design(self):
+        self.ep.merch_punchline = "Meeting crashout"
+        form = {"punchline": "", "character_id": "chloe", "template": "round-badge"}
+        with self._sync_jobs(), patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")) as gen:
+            self._client().post("/ui/merch/ep_1/design", data=form)
+        self.assertEqual(gen.call_args.args[1:], ("", "chloe"))
+        self.assertNotIn("lettering", gen.call_args.kwargs["template"])
+        drop = pipeline.episode_drop("ep_1")
+        self.assertEqual(drop["punchline"], "")
+        self.assertEqual(self.ep.merch_punchline, "Meeting crashout")
+        self.assertEqual(pipeline._product_title(drop, {"label": "Tee"}), "Chloe Crash Out Tee")
+        self.assertEqual(pipeline.episode_design_view(self.ep)["punchline"], "Chloe design")
+        again = pipeline.episode_design_view(self.ep, editing=True)["design_form"]
+        self.assertEqual(again["values"]["punchline"], "")
+        self.assertTrue(again["punchlines"]["custom"])
+        with self.assertRaisesRegex(ValueError, "merch line or choose a character"):
+            pipeline.generate_episode_design(self.ep, {**form, "character_id": "none"})
+        for cid in ("chloe", "all"):
+            prompt = designer.build_prompt("", cid)
+            self.assertIn("character-only", prompt)
+            self.assertNotIn("punchline", prompt)
+            self.assertEqual(composer.compose_fallback("", cid).size, (1500, 1800))
+
     def test_invalid_design_settings_are_refused(self):
         good = {"punchline": "Meeting crashout", "character_id": "gary"}
         for bad in ({"punchline": "no"}, {"character_id": "nobody"}, {"pose": "custom"}, {"template": "x"}):
@@ -722,6 +829,31 @@ class MerchPartsTest(unittest.TestCase):
                 patch.object(designer, "_request", side_effect=[bad, good]) as req:
             designer._render(ep, "k", "Hello", "gary")
         self.assertFalse(req.call_args.args[4])
+
+    def test_connection_failures_are_retried(self):
+        import socket
+        import requests
+        from app.merch import network
+
+        with patch("socket.getaddrinfo", side_effect=socket.gaierror(11001, "getaddrinfo failed")):
+            try:
+                requests.post("https://api.openai.com/v1/images/edits", timeout=5)
+            except requests.ConnectionError as exc:
+                offline = exc
+        self.assertTrue(network.not_connected(offline))
+        self.assertFalse(network.not_connected(requests.ConnectionError("reset")))
+        good = MagicMock(status_code=200)
+        with patch.object(network, "DELAYS", (0, 0)), patch.object(network, "_down_until", 0.0):
+            with patch.object(designer.requests, "post", side_effect=[offline, good]) as post:
+                self.assertIs(designer._request("k", [], "p", "1024x1024", True), good)
+            self.assertEqual(post.call_count, 2)
+            with patch.object(designer.requests, "post", side_effect=offline) as post:
+                with self.assertRaisesRegex(RuntimeError, "Could not reach OpenAI"):
+                    designer._request("k", [], "p", "1024x1024", True)
+                self.assertEqual(post.call_count, 3)
+                with self.assertRaises(RuntimeError):
+                    designer._request("k", [], "p", "1024x1024", True)
+                self.assertEqual(post.call_count, 4)
 
     def test_shopify_creates_missing_collection(self):
         calls = []

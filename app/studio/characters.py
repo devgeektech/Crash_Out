@@ -711,7 +711,8 @@ def create_character(
 
     cid = slug
     counter = 1
-    while cid in chars or (cid in CHAR_IDS and cid not in deleted):
+    # "none" and "all" are reserved merch design choices.
+    while cid in chars or cid in ("none", "all") or (cid in CHAR_IDS and cid not in deleted):
         cid = f"{slug}_{counter}"
         counter += 1
 

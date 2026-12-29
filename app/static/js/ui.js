@@ -2282,6 +2282,161 @@
         if (approve) approve.disabled = changed === 0 || Boolean(problem);
     }
 
+    function punchlineInput(picker) {
+        if (picker.dataset.punchlinePicker === "design") return picker.querySelector('input[name="punchline"]');
+        return picker.parentElement.querySelector(".merch-punchline-input");
+    }
+
+    document.addEventListener("change", (event) => {
+        const select = event.target;
+        if (!select.matches || !select.matches("[data-punchline-choice]")) return;
+        const picker = select.closest("[data-punchline-picker]");
+        const input = picker && punchlineInput(picker);
+        if (!input) return;
+        const line = select.value;
+        if (picker.dataset.punchlinePicker === "design") {
+            input.hidden = Boolean(line);
+            if (line) {
+                input.value = line;
+            } else {
+                input.focus();
+                input.select();
+            }
+            return;
+        }
+        input.readOnly = false;
+        if (line) {
+            input.value = line;
+            finishEpisodeRename(input, { submit: true });
+        } else {
+            input.classList.add("is-editing");
+            autosizeTitleField(input);
+            input.focus();
+            input.select();
+        }
+    });
+
+    document.addEventListener("invalid", (event) => {
+        const input = event.target;
+        if (input.hidden && input.closest && input.closest("[data-punchline-picker]")) input.hidden = false;
+    }, true);
+
+    // Keep the field usable if the suggestions could not be loaded.
+    function punchlineLoadFailed(event) {
+        const slot = event.detail && event.detail.elt;
+        const select = slot && slot.matches && slot.matches(".punchline-slot") && slot.querySelector("[aria-busy]");
+        if (!select) return;
+        select.disabled = false;
+        select.removeAttribute("aria-busy");
+        select.add(new Option("Custom…", ""));
+    }
+    document.addEventListener("htmx:responseError", punchlineLoadFailed);
+    document.addEventListener("htmx:sendError", punchlineLoadFailed);
+
+    // A text-only design has no character to pose.
+    document.addEventListener("change", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-character]")) return;
+        const field = event.target.form.querySelector('[data-merch-choice="pose"]');
+        if (!field) return;
+        const select = field.querySelector("select");
+        const custom = field.querySelector("input");
+        const off = event.target.value === "none";
+        field.hidden = off;
+        select.disabled = off;
+        custom.hidden = custom.disabled = off || select.value !== "custom";
+    });
+
+    // Pose and template pickers with example images. The hidden select keeps the form value.
+    function syncMerchChoice(field) {
+        const select = field.querySelector("select");
+        const trigger = field.querySelector("[data-merch-choice-trigger]");
+        if (!select || !trigger) return;
+        let chosen = null;
+        field.querySelectorAll(".merch-choice-option").forEach((option) => {
+            const on = option.dataset.value === select.value;
+            option.setAttribute("aria-selected", String(on));
+            if (on) chosen = option;
+        });
+        if (!chosen) return;
+        const thumb = chosen.querySelector(".merch-choice-thumb").cloneNode(true);
+        trigger.querySelector("[data-merch-choice-thumb]").replaceChildren(...thumb.childNodes);
+        trigger.querySelector("[data-merch-choice-value]").textContent = chosen.querySelector(".merch-choice-label").textContent;
+    }
+
+    function closeMerchChoices(except) {
+        document.querySelectorAll("[data-merch-choice-menu]:not([hidden])").forEach((menu) => {
+            if (menu === except) return;
+            menu.hidden = true;
+            menu.parentElement.querySelector("[data-merch-choice-trigger]").setAttribute("aria-expanded", "false");
+        });
+    }
+
+    function openMerchChoice(trigger) {
+        const menu = trigger.parentElement.querySelector("[data-merch-choice-menu]");
+        closeMerchChoices(menu);
+        menu.hidden = false;
+        menu.classList.remove("is-right");
+        if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8) menu.classList.add("is-right");
+        trigger.setAttribute("aria-expanded", "true");
+        const current = menu.querySelector('[aria-selected="true"]') || menu.querySelector(".merch-choice-option");
+        current.focus({ preventScroll: true });
+        menu.scrollIntoView({ block: "nearest" });
+    }
+
+    function initMerchChoices(root) {
+        (root || document).querySelectorAll("[data-merch-choice]").forEach((field) => {
+            const trigger = field.querySelector("[data-merch-choice-trigger]");
+            if (!trigger || !trigger.hidden) return;
+            field.querySelector("select").hidden = true;
+            trigger.hidden = false;
+            syncMerchChoice(field);
+        });
+    }
+    initMerchChoices();
+    document.addEventListener("htmx:load", () => initMerchChoices());
+    document.addEventListener("htmx:afterSettle", () => initMerchChoices());
+
+    document.addEventListener("click", (event) => {
+        const trigger = event.target.closest("[data-merch-choice-trigger]");
+        if (trigger) {
+            if (trigger.getAttribute("aria-expanded") === "true") closeMerchChoices();
+            else openMerchChoice(trigger);
+            return;
+        }
+        const option = event.target.closest(".merch-choice-option");
+        if (option) {
+            const field = option.closest("[data-merch-choice]");
+            const select = field.querySelector("select");
+            closeMerchChoices();
+            field.querySelector("[data-merch-choice-trigger]").focus({ preventScroll: true });
+            select.value = option.dataset.value;
+            syncMerchChoice(field);
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+        }
+        if (!event.target.closest("[data-merch-choice-menu]")) closeMerchChoices();
+    });
+
+    document.addEventListener("keydown", (event) => {
+        const menu = document.querySelector("[data-merch-choice-menu]:not([hidden])");
+        if (!menu) return;
+        const trigger = menu.parentElement.querySelector("[data-merch-choice-trigger]");
+        if (event.key === "Escape" || event.key === "Tab") {
+            if (event.key === "Escape") event.preventDefault();
+            closeMerchChoices();
+            trigger.focus({ preventScroll: true });
+            return;
+        }
+        const options = [...menu.querySelectorAll(".merch-choice-option")];
+        const index = options.indexOf(document.activeElement);
+        if (index < 0) return;
+        const columns = getComputedStyle(menu).gridTemplateColumns.split(" ").length;
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        options[Math.min(options.length - 1, Math.max(0, index + step))].focus();
+    });
+
     document.addEventListener("change", (event) => {
         if (!event.target.matches || !event.target.matches("[data-merch-choice] select")) return;
         const custom = event.target.closest("[data-merch-choice]").querySelector("input");

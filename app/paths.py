@@ -37,6 +37,9 @@ CHARACTER_MERCH_DIR = os.path.join(CHARACTERS_DIR, "merch")
 MERCH_MEDIA_PREFIX = "merch"
 MERCH_MEDIA_DIR = os.path.join(OUTPUT_DIR, MERCH_MEDIA_PREFIX)
 FONTS_DIR = os.path.join(PROJECT_ROOT, "app", "static", "fonts")
+# Example images for the merch pose and template choices.
+MERCH_OPTIONS_PREFIX = "assets/merch-options"
+MERCH_OPTIONS_DIR = os.path.join(PROJECT_ROOT, "app", "static", *MERCH_OPTIONS_PREFIX.split("/"))
 os.makedirs(CHARACTER_SOURCES_DIR, exist_ok=True)
 os.makedirs(CHARACTER_MERCH_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)

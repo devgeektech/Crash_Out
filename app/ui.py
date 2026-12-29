@@ -205,6 +205,15 @@ from app.studio.naming import pitch_name_only as _pitch_name_only
 from app.studio.naming import youtube_title_only as _youtube_title_only
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
+
+
+def _punchline_picker(ep, current=""):
+    from app.merch import suggestions
+
+    return suggestions.view(ep, current)
+
+
+templates.env.globals["punchline_picker"] = _punchline_picker
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
 templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count

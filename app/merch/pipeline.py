@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from app.merch import catalog, composer, design_options, designer, media, store
+from app.merch import catalog, composer, design_options, designer, media, network, store, suggestions
 from app.merch.punchline import character_for_line, episode_punchline
 from app.merch import printify_client as printify
 from app.merch.printify_client import PrintifyError, configured as printify_configured
@@ -126,8 +126,29 @@ def stores_ready() -> bool:
 
 
 def _product_title(drop: Dict[str, Any], blank: Dict[str, Any]) -> str:
-    name = str(drop.get("character_id") or "").title()
-    return f"{name}'s '{drop.get('punchline')}' {blank.get('label') or 'Merch'}"[:255]
+    character = str(drop.get("character_id") or "")
+    label = blank.get("label") or "Merch"
+    if not drop.get("punchline"):
+        who = "Crash Out Cast" if character == design_options.ALL_CHARACTERS else f"{character.title()} Crash Out"
+        return f"{who} {label}"[:255]
+    owner = "Crash Out" if character in (design_options.NO_CHARACTER, design_options.ALL_CHARACTERS) \
+        else f"{character.title()}'s"
+    return f"{owner} '{drop.get('punchline')}' {label}"[:255]
+
+
+def _art_title(drop: Dict[str, Any]) -> str:
+    character = str(drop.get("character_id") or "")
+    return "Cast design" if character == design_options.ALL_CHARACTERS else f"{character.title()} design"
+
+
+def _featured(drop: Dict[str, Any]) -> List[str]:
+    """Characters shown in the design."""
+    character = str(drop.get("character_id") or "").strip().lower()
+    if character == design_options.NO_CHARACTER:
+        return []
+    if character == design_options.ALL_CHARACTERS:
+        return [cid for cid, _, _ in composer.cast()[:composer.MAX_CAST]]
+    return [character] if character else []
 
 
 def _published(drop: Dict[str, Any]) -> bool:
@@ -302,16 +323,20 @@ def _build_products(drop: Dict[str, Any]) -> None:
 
 def _generate_art(ep: Any, wanted: Dict[str, Any]) -> Any:
     _progress(wanted["id"], "Creating the merch image…")
+    character = str(wanted.get("character_id") or "gary")
+    punch = str(wanted.get("punchline") or "")
     return designer.generate(
-        ep, str(wanted.get("punchline") or ""), str(wanted.get("character_id") or "gary"),
-        pose=design_options.instruction(design_options.POSES, wanted.get("design_pose") or ""),
-        template=design_options.instruction(design_options.TEMPLATES, wanted.get("design_template") or ""),
+        ep, punch, character,
+        pose="" if character == design_options.NO_CHARACTER
+        else design_options.instruction(design_options.POSES, wanted.get("design_pose") or ""),
+        template=design_options.template_for(character, wanted.get("design_template") or "", wordless=not punch),
         description=wanted.get("design_description") or "",
     )
 
 
 def _remember_punchline(ep: Any, punch: str) -> None:
-    if punch != episode_punchline(ep):
+    # A character-only design leaves the episode's own punchline alone.
+    if punch and punch != episode_punchline(ep):
         ep.merch_punchline = punch
         if isinstance(getattr(ep, "script", None), dict) and ep.script:
             ep.script["merch_punchline_trigger"] = punch
@@ -415,18 +440,19 @@ def generate_episode_design(ep: Any, form: Dict[str, str]) -> Dict[str, Any]:
             drop = _editable_drop(recover_interrupted(drop)["id"])
         current = (drop or {}).get("punchline") or episode_punchline(ep)
         punch = " ".join(str(form.get("punchline") or "").split())
-        if not punch:
-            raise ValueError("Enter a merch line.")
-        # Same limits as the Scriptwriter step.
-        if punch != current and (len(punch) < 5 or len(punch) > 60 or len(re.findall(r"[A-Za-z0-9']+", punch)) > 8):
+        # Same limits as the Scriptwriter step. An empty line makes a character-only design.
+        if punch and punch != current and (
+                len(punch) < 5 or len(punch) > 60 or len(re.findall(r"[A-Za-z0-9']+", punch)) > 8):
             raise ValueError("Merch line must be 5 to 60 characters and at most 8 words.")
         character = str(form.get("character_id") or "").strip().lower()
-        if character not in {c["id"] for c in design_options.characters()}:
+        if character not in {c["id"] for c in design_options.character_choices()}:
             raise ValueError("Choose a character.")
+        if not punch and character == design_options.NO_CHARACTER:
+            raise ValueError("Enter a merch line or choose a character.")
         choices = {
             "punchline": punch,
             "character_id": character,
-            "design_pose": design_options.encode(
+            "design_pose": "" if character == design_options.NO_CHARACTER else design_options.encode(
                 design_options.POSES, form.get("pose", ""), form.get("pose_custom", ""), "pose"),
             "design_template": design_options.encode(
                 design_options.TEMPLATES, form.get("template", ""), form.get("template_custom", ""), "template"),
@@ -445,14 +471,16 @@ def generate_episode_design(ep: Any, form: Dict[str, str]) -> Dict[str, Any]:
 
 
 def _design_form(ep: Any, drop: Dict[str, Any], punch: str, entered: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    characters = design_options.characters()
+    characters = design_options.character_choices()
     ids = [c["id"] for c in characters]
+    special = (design_options.NO_CHARACTER, design_options.ALL_CHARACTERS)
+    fallback = next((cid for cid in ids if cid not in special), design_options.NO_CHARACTER)
     character = drop.get("character_id") or _character_for(ep, punch)
     pose, pose_custom = design_options.decode(design_options.POSES, drop.get("design_pose") or "")
     template, template_custom = design_options.decode(design_options.TEMPLATES, drop.get("design_template") or "")
     values = {
-        "punchline": drop.get("punchline") or punch,
-        "character_id": character if character in ids or not ids else ids[0],
+        "punchline": str(drop.get("punchline") or "") if drop else punch,
+        "character_id": character if character in ids else fallback,
         "pose": pose,
         "pose_custom": pose_custom,
         "template": template,
@@ -462,6 +490,7 @@ def _design_form(ep: Any, drop: Dict[str, Any], punch: str, entered: Optional[Di
     values.update({k: v for k, v in (entered or {}).items() if k in values})
     return {
         "values": values,
+        "punchlines": suggestions.view(ep, values["punchline"], allow_empty=True),
         "characters": characters,
         "poses": design_options.choices(design_options.POSES),
         "templates": design_options.choices(design_options.TEMPLATES),
@@ -771,11 +800,11 @@ def approve_episode_design(ep: Any) -> Dict[str, Any]:
 
 def _view_error(drop: Dict[str, Any], products: List[Dict[str, Any]], labels: Dict[str, str]) -> str:
     if drop.get("error_message"):
-        return str(drop["error_message"])
+        return network.readable(str(drop["error_message"]))
     status = drop.get("status")
     if status not in ("failed", "pending_sync", "create_failed", "preview"):
         return ""
-    found = [f"{labels.get(p.get('blank_id')) or p.get('title') or 'Product'}: {p['error_message']}"
+    found = [f"{labels.get(p.get('blank_id')) or p.get('title') or 'Product'}: {network.readable(p['error_message'])}"
              for p in products if p.get("error_message") and p.get("status") in ("failed", "pending_sync")]
     if found:
         return "; ".join(found)
@@ -784,6 +813,18 @@ def _view_error(drop: Dict[str, Any], products: List[Dict[str, Any]], labels: Di
     if status == "failed":
         return "Some products did not publish."
     return ""
+
+
+def _dismissable(drop: Dict[str, Any]) -> bool:
+    """An error left over from a failed change while the merch itself is still usable."""
+    return (bool(drop.get("error_message")) and bool(drop.get("design_url"))
+            and drop.get("status") in ("designed", "preview", "ready", "live")
+            and not any(p.get("status") in ("failed", "pending_sync") for p in _selected_products(drop)))
+
+
+def dismiss_error(ep: Any) -> Dict[str, Any]:
+    drop = _idle_drop(ep)
+    return store.save_drop({**drop, "error_message": ""}) if _dismissable(drop) else drop
 
 
 def episode_design_view(ep: Any, *, editing: bool = False,
@@ -836,7 +877,7 @@ def episode_design_view(ep: Any, *, editing: bool = False,
         "id": drop["id"],
         "status": status,
         "status_label": store.status_label("syncing" if publishing else "designed" if selecting and status == "ready" else status),
-        "punchline": drop.get("punchline") or punch,
+        "punchline": drop.get("punchline") or _art_title(drop),
         "selecting": selecting and not show_form,
         "reviewing": not busy and status == "preview" and bool(products) and not missing,
         "approved": bool(products) and status in ("ready", "syncing", "pending_sync", "live", "failed"),
@@ -845,6 +886,7 @@ def episode_design_view(ep: Any, *, editing: bool = False,
         "episode_published": int(getattr(ep, "current_gateway", 1) or 1) >= 5,
         "products": [
             {**_preview_product(p, blanks.get(p.get("blank_id")) or {}), "on_store": _on_store(p),
+             "error_message": network.readable(p.get("error_message") or ""),
              "updating": p.get("id") in edited if edited is not None else bool(_retry_marker(p)),
              "label": labels.get(p.get("blank_id")) or p.get("title") or "Product"}
             for p in products
@@ -853,6 +895,7 @@ def episode_design_view(ep: Any, *, editing: bool = False,
         "busy": busy,
         "progress": (job.get("message") or "") if busy else "",
         "error": error,
+        "can_dismiss": bool(error) and not show_form and not adding and not editing_options and _dismissable(drop),
         "note": "" if busy else drop.get("design_note") or "",
         "design_form": _design_form(ep, drop, punch, entered) if show_form else None,
         "can_redesign": can_design and not show_form,
@@ -865,10 +908,7 @@ def episode_design_view(ep: Any, *, editing: bool = False,
 # --------------------------------------------------------------- publish
 
 def _collection_handles(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str, Any]) -> List[str]:
-    handles = []
-    character = str(drop.get("character_id") or "").strip().lower()
-    if character:
-        handles.append(character)
+    handles = _featured(drop)
     handles.append("episode-drops")
     price = float(product.get("retail_price_usd") or blank.get("retail_price_usd") or 0)
     if blank.get("collection_under_15") or 0 < price <= 15:
@@ -1031,11 +1071,13 @@ def _preview_product(product: Dict[str, Any], blank: Dict[str, Any]) -> Dict[str
 def _description(drop: Dict[str, Any]) -> str:
     ep = state_manager.episodes.get(drop["episode_id"])
     episode = f" From the episode “{html.escape(public_title(ep))}”." if ep is not None else ""
+    if not drop.get("punchline"):
+        return f"<p>Official Crash Out merch.{episode}</p>"
     return f"<p>Official Crash Out merch: “{html.escape(str(drop.get('punchline') or ''))}”.{episode}</p>"
 
 
 def _tags(drop: Dict[str, Any], handles: List[str]) -> List[str]:
-    return [catalog.GENERATED_TAG, "crash-out", str(drop.get("character_id") or ""),
+    return [catalog.GENERATED_TAG, "crash-out", *_featured(drop),
             *(collection_tag(h) for h in handles)]
 
 

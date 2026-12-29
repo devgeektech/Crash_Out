@@ -8,7 +8,13 @@ from typing import List, Optional, Tuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from app.paths import CHARACTER_MERCH_DIR, CHARACTERS_DIR, FONTS_DIR
-from app.studio.characters import find_character
+from app.studio.characters import find_character, list_characters
+
+# Character choices that stand for no character and for the whole cast.
+NO_CHARACTER = "none"
+ALL_CHARACTERS = "all"
+# OpenAI accepts 16 reference images; one is kept for the height chart.
+MAX_CAST = 15
 
 PALETTE = {
     "ink": (11, 11, 15, 255),
@@ -34,6 +40,8 @@ def _font(size: int) -> ImageFont.ImageFont:
 
 def pose_path(character_id: str) -> Optional[str]:
     cid = (character_id or "gary").strip().lower() or "gary"
+    if cid in (NO_CHARACTER, ALL_CHARACTERS):
+        return None
     merch_default = os.path.join(CHARACTER_MERCH_DIR, f"{cid}.png")
     if os.path.isfile(merch_default):
         return merch_default
@@ -43,6 +51,44 @@ def pose_path(character_id: str) -> Optional[str]:
         return portrait
     source = os.path.join(CHARACTERS_DIR, "sources", f"{cid}.png")
     return source if os.path.isfile(source) else None
+
+
+def cast() -> List[Tuple[str, str, str]]:
+    """(id, name, reference image) of every character with a portrait."""
+    rows = []
+    for entry in list_characters():
+        cid = str(entry.get("id") or "").strip().lower()
+        path = pose_path(cid) if cid else None
+        if path:
+            rows.append((cid, str(entry.get("name") or cid.title()), path))
+    return rows
+
+
+def _group(width: int, height: int) -> Optional[Image.Image]:
+    """The cast side by side, slightly overlapping."""
+    from app.studio import character_display
+
+    figures = []
+    for cid, _name, path in cast()[:MAX_CAST]:
+        art = character_display._build(cid, path)
+        box = art.getchannel("A").getbbox()
+        if box:
+            art = art.crop(box)
+        scale = height / art.height
+        figures.append(art.resize((max(1, round(art.width * scale)), height), Image.Resampling.LANCZOS))
+    if not figures:
+        return None
+    total = sum(f.width for f in figures)
+    squeeze = min(1.0, width / total)
+    offsets, x = [], 0.0
+    for figure in figures:
+        offsets.append(round(x))
+        x += figure.width * squeeze
+    right = max(o + f.width for o, f in zip(offsets, figures))
+    group = Image.new("RGBA", (right, height), (0, 0, 0, 0))
+    for offset, figure in zip(offsets, figures):
+        group.alpha_composite(figure, (offset, 0))
+    return group
 
 
 def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> List[str]:
@@ -89,12 +135,18 @@ def compose_fallback(punchline: str, character_id: str) -> Image.Image:
     draw.rounded_rectangle([30, 30, width - 31, height - 31], radius=70, fill=PALETTE["ink"])
     art = None
     path = pose_path(character_id)
-    if path:
+    if character_id == ALL_CHARACTERS:
+        art = _group(1300, 950)
+    elif path:
         with Image.open(path) as im:
             art = im.convert("RGBA")
+    if art and not punchline.strip():
+        art.thumbnail((1300, 1560), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(art, ((width - art.width) // 2, (height - art.height) // 2))
+        return canvas
     text_top = 200
     if art:
-        art.thumbnail((1100, 950), Image.Resampling.LANCZOS)
+        art.thumbnail((1300 if character_id == ALL_CHARACTERS else 1100, 950), Image.Resampling.LANCZOS)
         canvas.alpha_composite(art, ((width - art.width) // 2, 110))
         text_top = 110 + art.height + 50
     _draw_text(draw, punchline, (110, text_top, width - 110, height - 110))

@@ -1382,6 +1382,10 @@ class Agent1Scriptwriter:
                 )
                 # Live QA ratings are deferred to script_job after the UI is unblocked.
                 candidate_script.pop("qa_ratings", None)
+                from app.merch import suggestions as punchline_suggestions
+
+                punchline_suggestions.attach(candidate_script, merch_hook, concept=c, api_key=api_key,
+                                             episode_id=resolved_episode_id, user_id=user_id)
                 try:
                     from types import SimpleNamespace
 

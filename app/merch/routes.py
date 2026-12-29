@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.access import can_access_episode
 from app.auth.middleware import get_current_user
-from app.merch import catalog, pipeline, sales
+from app.merch import catalog, network, pipeline, sales, suggestions
 from app.state import state_manager
 from app.ui import templates
 
@@ -34,7 +34,7 @@ def _episode(request: Request, episode_id: str) -> Optional[Any]:
 def _card(request: Request, ep: Any, error: str = "", **design: Any) -> HTMLResponse:
     view: Dict[str, Any] = pipeline.episode_design_view(ep, **design)
     if error:
-        view = {**view, "error": error}
+        view = {**view, "error": network.readable(error), "can_dismiss": False}
     return templates.TemplateResponse(request, "partials/merch_image_card.html", {"ep": ep, "merch_drop": view})
 
 
@@ -55,6 +55,17 @@ def merch_card(request: Request, episode_id: str, edit: str = "", add: str = "",
     if ep is None:
         return Response(status_code=286)
     return _card(request, ep, editing=edit == "1", adding=add == "1", options=options == "1")
+
+
+@router.get("/ui/merch/{episode_id}/punchlines", response_class=HTMLResponse)
+def merch_punchlines(request: Request, episode_id: str, current: str = ""):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    options = suggestions.ensure(ep)
+    current = " ".join(current.split())
+    picker = {"options": options, "current": current, "custom": current not in options, "pending": False}
+    return templates.TemplateResponse(request, "partials/punchline_select.html", {"ep": ep, "picker": picker})
 
 
 @router.post("/ui/merch/{episode_id}/design", response_class=HTMLResponse)
@@ -193,6 +204,18 @@ def merch_edit(request: Request, episode_id: str):
         return Response(status_code=204)
     try:
         pipeline.edit_selection(ep)
+    except Exception as exc:
+        return _card(request, ep, str(exc))
+    return _card(request, ep)
+
+
+@router.post("/ui/merch/{episode_id}/dismiss-error", response_class=HTMLResponse)
+def merch_dismiss_error(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    try:
+        pipeline.dismiss_error(ep)
     except Exception as exc:
         return _card(request, ep, str(exc))
     return _card(request, ep)
