@@ -1,4 +1,4 @@
-"""Merch image card on the Publishing step, merch setup in Settings, and dashboard sales."""
+"""Merch image card on the Publishing step, the Merch Products page, and dashboard sales."""
 from __future__ import annotations
 
 import logging
@@ -30,8 +30,8 @@ def _episode(request: Request, episode_id: str) -> Optional[Any]:
     return ep
 
 
-def _card(request: Request, ep: Any, error: str = "") -> HTMLResponse:
-    view: Dict[str, Any] = pipeline.episode_design_view(ep)
+def _card(request: Request, ep: Any, error: str = "", **design: Any) -> HTMLResponse:
+    view: Dict[str, Any] = pipeline.episode_design_view(ep, **design)
     if error:
         view = {**view, "error": error}
     return templates.TemplateResponse(request, "partials/merch_image_card.html", {"ep": ep, "merch_drop": view})
@@ -49,23 +49,35 @@ def _int(raw: Any) -> int:
 
 
 @router.get("/ui/merch/{episode_id}/card", response_class=HTMLResponse)
-def merch_card(request: Request, episode_id: str):
+def merch_card(request: Request, episode_id: str, edit: str = ""):
     ep = _episode(request, episode_id)
     if ep is None:
         return Response(status_code=286)
-    return _card(request, ep)
+    return _card(request, ep, editing=edit == "1")
 
 
 @router.post("/ui/merch/{episode_id}/design", response_class=HTMLResponse)
-def merch_design(request: Request, episode_id: str):
+def merch_design(
+    request: Request,
+    episode_id: str,
+    punchline: str = Form(""),
+    character_id: str = Form(""),
+    pose: str = Form("auto"),
+    pose_custom: str = Form(""),
+    template: str = Form("auto"),
+    template_custom: str = Form(""),
+    description: str = Form(""),
+):
     ep = _episode(request, episode_id)
     if ep is None:
         return Response(status_code=204)
+    form = {"punchline": punchline, "character_id": character_id, "pose": pose, "pose_custom": pose_custom,
+            "template": template, "template_custom": template_custom, "description": description}
     try:
-        pipeline.ensure_episode_design(ep)
+        pipeline.generate_episode_design(ep, form)
     except Exception as exc:
         logger.warning("Merch image for %s could not start: %s", episode_id, exc)
-        return _card(request, ep, str(exc))
+        return _card(request, ep, str(exc), editing=True, entered=form)
     return _card(request, ep)
 
 
@@ -167,7 +179,17 @@ def merch_publish(request: Request, episode_id: str):
     return _card(request, ep)
 
 
-# ------------------------------------------------------------- settings
+# ------------------------------------------------------ merch products
+
+@router.get("/merch-products", response_class=HTMLResponse)
+def merch_products_page(request: Request):
+    """Raw Printify products that episode merch is created from."""
+    from app.ui import _shell_context
+
+    if not get_current_user(request):
+        return RedirectResponse(url="/login?next=/merch-products", status_code=303)
+    return templates.TemplateResponse(request, "merch_products.html", _shell_context(request, "merch-products"))
+
 
 def _setup(request: Request, *, error: str = "", notice: str = "", editor: Optional[Dict[str, Any]] = None) -> HTMLResponse:
     connected = pipeline.stores_ready()
@@ -294,6 +316,9 @@ def merch_sales(request: Request):
         except Exception as exc:
             logger.warning("Merch sales could not load: %s", exc)
             error = True
+    from app.merch.store import storefront_url
+
     return templates.TemplateResponse(request, "partials/dashboard_merch_sales.html",
                                       {"sales": totals, "sales_error": error, "sales_loading": False,
-                                       "sales_connected": pipeline.stores_ready()})
+                                       "sales_connected": pipeline.stores_ready(),
+                                       "store_url": storefront_url()})

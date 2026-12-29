@@ -309,20 +309,6 @@
             </div>
         </article>
 
-        <article class="panel settings-panel settings-panel-wide" id="merch-products">
-            <header class="panel-header">
-                <div>
-                    <h2>Merch products</h2>
-                    <p class="muted settings-secure-note">
-                        Raw products from the Printify catalog. Each episode's merch is created from these.
-                    </p>
-                </div>
-            </header>
-            <div id="merch-setup" hx-get="/ui/merch-setup" hx-trigger="load" hx-swap="outerHTML">
-                <p class="merch-products-hint" role="status">Loading merch products…</p>
-            </div>
-        </article>
-
         <article class="panel settings-panel settings-panel-wide" id="notifications">
             <header class="panel-header">
                 <div>
@@ -649,9 +635,6 @@ document.querySelectorAll('.settings-page form').forEach(function (form) {
         }
     } else if (wantNotifications) {
         scrollSettingsToNotifications();
-    } else if (hash === '#merch-products') {
-        var merchPanel = document.getElementById('merch-products');
-        if (merchPanel) window.addEventListener('load', function () { merchPanel.scrollIntoView({ block: 'start' }); });
     }
     // Drop toast query params after load so refresh stays a clean GET (no resubmit prompt).
     if (params.has('toast') && window.history && window.history.replaceState) {

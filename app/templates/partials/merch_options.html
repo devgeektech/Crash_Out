@@ -11,27 +11,46 @@
 {% endmacro %}
 
 {% macro summary(colors, sizes, swatches) %}
-{% if colors %}
+{% set swatches = swatches or {} %}
+{% set color_limit = 4 %}
+{% set color_overflow = colors|length > color_limit + 1 %}
+{% set shown_colors = colors[:color_limit] if color_overflow else colors %}
 <div class="merch-variant-row">
     <span class="merch-variant-name">Colors</span>
     <span class="merch-variant-values">
-        {% for c in colors %}
+        {% if colors %}
+        {% for c in shown_colors %}
         {% if swatches.get(c) %}
         <span class="merch-swatch" title="{{ c }}" role="img" aria-label="{{ c }}" style="background: {{ swatches.get(c) }};"></span>
         {% if colors|length == 1 %}<span class="merch-option-meta">{{ c }}</span>{% endif %}
         {% else %}
-        <span class="merch-size">{{ c }}</span>
+        <span class="merch-size merch-color-name" title="{{ c }}">{{ c }}</span>
         {% endif %}
         {% endfor %}
+        {% else %}
+        <span class="merch-option-meta">—</span>
+        {% endif %}
     </span>
+    {% if color_overflow %}
+    <button class="merch-more" type="button" data-merch-more aria-expanded="false">+{{ colors|length - color_limit }} more</button>
+    <span class="merch-color-pop" hidden>
+        {% for c in colors %}
+        <span class="merch-color-pop-item">
+            {% if swatches.get(c) %}<span class="merch-swatch" style="background: {{ swatches.get(c) }};"></span>{% endif %}
+            <span>{{ c }}</span>
+        </span>
+        {% endfor %}
+    </span>
+    {% endif %}
 </div>
-{% endif %}
-{% if sizes %}
 <div class="merch-variant-row">
     <span class="merch-variant-name">Sizes</span>
     <span class="merch-variant-values">
+        {% if sizes %}
         {% for s in sizes %}<span class="merch-size">{{ s }}</span>{% endfor %}
+        {% else %}
+        <span class="merch-option-meta">—</span>
+        {% endif %}
     </span>
 </div>
-{% endif %}
 {% endmacro %}

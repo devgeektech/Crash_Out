@@ -29,12 +29,18 @@ def _enabled() -> bool:
     }
 
 
-def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] = None) -> dict:
+def run_daily_agent0_job(
+    *,
+    create_shell: bool = False,
+    user_id: Optional[int] = None,
+    clear_manual: bool = True,
+) -> dict:
     """
     Scrape layers into today's raw research feed (no pitch cards).
 
-    Used by Find Trends and the daily schedule; both also clear the
-    Manual / Suggestions tab.
+    The daily 06:00 EST schedule clears the Manual / Suggestions tab.
+    Find Trends refreshes All signals, Mainstream, and Social proof and
+    leaves pasted topics on the board.
 
     Ingest refreshes the trend signals and does not create an episode or
     change the active episode. Work history lists an episode only after its
@@ -50,7 +56,8 @@ def run_daily_agent0_job(*, create_shell: bool = False, user_id: Optional[int] =
     # Topics pasted while the scrape is still running stay on the board.
     started = time.time()
     result = fetch_daily_raw_ingest()
-    clear_manual_briefs_from_board(started)
+    if clear_manual:
+        clear_manual_briefs_from_board(started)
     clear_raw_feed_cache()
     raw_count = int(
         (result.get("meta") or {}).get("raw_count")

@@ -268,6 +268,32 @@
             return;
         }
 
+        const manualDeleteBtn = event.target.closest("[data-delete-manual-signal]");
+        if (manualDeleteBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const signalId = manualDeleteBtn.getAttribute("data-delete-manual-signal") || "";
+            const title = (manualDeleteBtn.getAttribute("data-delete-title") || "this topic").trim() || "this topic";
+            openAppConfirm({
+                title: "Delete topic?",
+                message: `Delete “${title}” from Manual / Suggestions?`,
+                confirmLabel: "Confirm",
+                kind: "danger",
+                action: {
+                    type: "callback",
+                    run: () => {
+                        if (!signalId || typeof htmx === "undefined") return;
+                        htmx.ajax("POST", `/ui/agent0/signals/${encodeURIComponent(signalId)}/delete`, {
+                            target: "#research-root",
+                            swap: "outerHTML",
+                            indicator: "#busy",
+                        });
+                    },
+                },
+            });
+            return;
+        }
+
         const suggestionBtn = event.target.closest("[data-delete-suggestion], [data-reject-suggestion]");
         if (suggestionBtn) {
             event.preventDefault();
@@ -654,6 +680,45 @@
     }
 
     const TOAST_AUTO_HIDE_MS = 60000;
+    const TOAST_RESHOW_DELAY_MS = 12000;
+
+    function toastSnoozed(key) {
+        const until = Number((window.__toastSnoozeUntil || {})[String(key || "")] || 0);
+        return until > Date.now();
+    }
+
+    function clearToastSnooze(key) {
+        const slotKey = String(key || "");
+        if (window.__toastSnoozeUntil) delete window.__toastSnoozeUntil[slotKey];
+        if (window.__toastSnoozeTimers && window.__toastSnoozeTimers[slotKey]) {
+            window.clearTimeout(window.__toastSnoozeTimers[slotKey]);
+            delete window.__toastSnoozeTimers[slotKey];
+        }
+    }
+
+    function snoozeStickyToast(key) {
+        const slotKey = String(key || "");
+        if (slotKey !== "script" && slotKey !== "pitch") return;
+        window.__toastSnoozeUntil = window.__toastSnoozeUntil || {};
+        window.__toastSnoozeUntil[slotKey] = Date.now() + TOAST_RESHOW_DELAY_MS;
+        window.__toastSnoozeTimers = window.__toastSnoozeTimers || {};
+        if (window.__toastSnoozeTimers[slotKey]) {
+            window.clearTimeout(window.__toastSnoozeTimers[slotKey]);
+        }
+        window.__toastSnoozeTimers[slotKey] = window.setTimeout(() => {
+            delete window.__toastSnoozeUntil[slotKey];
+            delete window.__toastSnoozeTimers[slotKey];
+            const sticky = (window.__stickyToasts || {})[slotKey];
+            if (slotKey === "script" && window.__scriptBusy) {
+                const msg = String((sticky && sticky.message) || window.__scriptToastMessage || "").trim();
+                if (msg) paintToastSlot("script", msg, (sticky && sticky.kind) || "info");
+                return;
+            }
+            if (slotKey === "pitch" && sticky && sticky.message) {
+                paintToastSlot("pitch", sticky.message, sticky.kind || "info");
+            }
+        }, TOAST_RESHOW_DELAY_MS);
+    }
 
     function toastMessageText(el) {
         const message = el.querySelector(".toast-message");
@@ -706,10 +771,14 @@
 
     function dismissToastSlot(key) {
         const slotKey = String(key || "ephemeral");
-        if (window.__stickyToasts && window.__stickyToasts[slotKey]) {
+        const stickyJob = slotKey === "script" || slotKey === "pitch";
+        if (stickyJob) {
+            // Keep the job message, but wait before the poller can show it again.
+            snoozeStickyToast(slotKey);
+        } else if (window.__stickyToasts && window.__stickyToasts[slotKey]) {
             delete window.__stickyToasts[slotKey];
         }
-        if (slotKey === "script") window.__scriptToastMessage = "";
+        if (!stickyJob && slotKey === "script") window.__scriptToastMessage = "";
         hideToastSlot(slotKey);
         if (window.__toastLifetimes) delete window.__toastLifetimes[slotKey];
         const el = document.getElementById(toastSlotId(slotKey));
@@ -752,6 +821,7 @@
         Object.keys(stickies).forEach((key) => {
             const sticky = stickies[key];
             if (!sticky || !sticky.message) return;
+            if (toastSnoozed(key)) return;
             if (key === "script" && !window.__scriptBusy) return;
             paintToastSlot(key, sticky.message, sticky.kind || "info");
             any = true;
@@ -760,6 +830,7 @@
         if (
             window.__scriptBusy &&
             window.__scriptToastMessage &&
+            !toastSnoozed("script") &&
             !(stickies.script && stickies.script.message)
         ) {
             paintToastSlot("script", window.__scriptToastMessage, "info");
@@ -786,6 +857,7 @@
             if (stickyKey === "script") {
                 window.__scriptToastMessage = text;
             }
+            if (toastSnoozed(stickyKey)) return;
         }
 
         window.__toastTimers = window.__toastTimers || {};
@@ -832,6 +904,7 @@
     window.clearStickyToast = function(stickyKey) {
         const key = String(stickyKey || "");
         if (!key) return;
+        clearToastSnooze(key);
         if (window.__stickyToasts) delete window.__stickyToasts[key];
         if (key === "script") window.__scriptToastMessage = "";
         hideToastSlot(key);
@@ -1236,6 +1309,7 @@
                 }
             }
             if (window.showInAppToast) {
+                clearToastSnooze("script");
                 window.showInAppToast("Generating Script…", "info", 0, { stickyKey: "script" });
             }
         }
@@ -1676,6 +1750,7 @@
 
     document.body.addEventListener("scriptGenerationStarted", (evt) => {
         const detail = evt.detail || {};
+        clearToastSnooze("script");
         window.startScriptGenerationPolling(detail);
         // Approve Pitch → never show Create Pitch again for this topic.
         const sid =
@@ -2179,6 +2254,41 @@
     }
 
     document.addEventListener("change", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-choice] select")) return;
+        const custom = event.target.closest("[data-merch-choice]").querySelector("input");
+        const on = event.target.value === "custom";
+        custom.hidden = !on;
+        custom.disabled = !on;
+        if (on) custom.focus();
+    });
+
+    function closeMerchColorPops(except) {
+        document.querySelectorAll("[data-merch-more]").forEach((btn) => {
+            if (btn === except) return;
+            btn.setAttribute("aria-expanded", "false");
+            const pop = btn.closest(".merch-variant-row") && btn.closest(".merch-variant-row").querySelector(".merch-color-pop");
+            if (pop) pop.hidden = true;
+        });
+    }
+
+    document.addEventListener("click", (event) => {
+        const more = event.target.closest && event.target.closest("[data-merch-more]");
+        if (more) {
+            event.preventDefault();
+            const pop = more.closest(".merch-variant-row") && more.closest(".merch-variant-row").querySelector(".merch-color-pop");
+            const open = more.getAttribute("aria-expanded") !== "true";
+            closeMerchColorPops(more);
+            more.setAttribute("aria-expanded", open ? "true" : "false");
+            if (pop) pop.hidden = !open;
+            return;
+        }
+        if (!event.target.closest || !event.target.closest(".merch-color-pop")) closeMerchColorPops();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeMerchColorPops();
+    });
+
+    document.addEventListener("change", (event) => {
         const picker = event.target.closest && event.target.closest("[data-merch-picker]");
         if (picker) syncMerchPicker(picker);
     });
@@ -2291,7 +2401,7 @@ window.dashboardMetricsLoadFailed = function (section) {
     const PAGES = {
         "/": "dashboard", "/trend-research": "research", "/studio": "studio", "/agent-m": "agent-m",
         "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
-        "/suggestions": "suggestions", "/newsletter": "newsletter", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
+        "/suggestions": "suggestions", "/newsletter": "newsletter", "/merch-products": "merch-products", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
     };
         const STUDIO_STAGES = { 1: "studio-pitch", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
     const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };
@@ -2357,4 +2467,42 @@ window.dashboardMetricsLoadFailed = function (section) {
 
     // Back/forward can restore this page exactly as it was left.
     window.addEventListener("pageshow", (event) => { if (event.persisted) reset(); });
+
+    let suggestionsSearchTimer = 0;
+    function syncSuggestionsClear(form) {
+        const clear = form && form.querySelector("[data-suggestions-clear]");
+        if (!clear) return;
+        const q = (form.querySelector("[name='q']") || {}).value || "";
+        const category = (form.querySelector("[name='category']") || {}).value || "";
+        const status = (form.querySelector("[name='status']") || {}).value || "";
+        const sort = (form.querySelector("[name='sort']") || {}).value || "newest";
+        clear.hidden = !(q.trim() || category || status || (sort && sort !== "newest"));
+    }
+
+    function runSuggestionsSearch(input) {
+        const form = input && input.form;
+        if (!form || typeof htmx === "undefined") return;
+        const params = new URLSearchParams(new FormData(form));
+        params.set("page", "1");
+        const query = params.toString();
+        syncSuggestionsClear(form);
+        htmx.ajax("GET", `/suggestions/list?${query}`, {
+            target: "#suggestions-panel",
+            swap: "outerHTML",
+        });
+        history.replaceState({}, "", `/suggestions?${query}`);
+    }
+
+    document.addEventListener("input", (event) => {
+        const input = event.target.closest && event.target.closest("[data-suggestions-search]");
+        if (!input) return;
+        window.clearTimeout(suggestionsSearchTimer);
+        suggestionsSearchTimer = window.setTimeout(() => runSuggestionsSearch(input), 220);
+    });
+    document.addEventListener("search", (event) => {
+        const input = event.target.closest && event.target.closest("[data-suggestions-search]");
+        if (!input) return;
+        window.clearTimeout(suggestionsSearchTimer);
+        runSuggestionsSearch(input);
+    });
 })();

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Merch Products — Crash Out{% endblock %}
+
+{% block content %}
+<section class="page-shell">
+    <div class="page-head">
+        <div>
+            <h1>Merch Products</h1>
+            <p class="muted">Raw products from the Printify catalog. Each episode's merch is created from these.</p>
+        </div>
+    </div>
+    <article class="panel settings-panel settings-panel-wide">
+        <div id="merch-setup" hx-get="/ui/merch-setup" hx-trigger="load" hx-swap="outerHTML">
+            <p class="merch-products-hint" role="status">Loading merch products…</p>
+        </div>
+    </article>
+</section>
+{% endblock %}

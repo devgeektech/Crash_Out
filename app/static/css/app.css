@@ -2836,6 +2836,24 @@ a {
     border: 1px solid #fca5a5;
 }
 
+.dash-card-chip {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--fs-meta);
+    font-weight: 700;
+    background: var(--surface-2);
+    color: var(--muted);
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    text-decoration: none;
+}
+
+a.dash-card-chip:hover {
+    color: var(--brand);
+    border-color: var(--brand);
+}
+
 @media (max-width: 900px) {
     .publish-status-tabs {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3220,7 +3238,16 @@ textarea.publish-field-input {
 }
 
 .publish-shopify-card .publish-platform-head {
-    align-items: flex-start;
+    align-items: center;
+}
+
+.merch-manage {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0.28rem 0.7rem;
+    font-size: var(--fs-card);
+    font-weight: 700;
+    line-height: 1.2;
 }
 
 .publish-shopify-kicker {
@@ -7415,6 +7442,40 @@ a.research-tag-social:hover {
     padding-right: 0.15rem;
 }
 
+.research-signal.has-delete {
+    display: flex;
+    align-items: stretch;
+}
+
+.research-signal.has-delete .research-signal-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+}
+
+.research-signal-delete {
+    appearance: none;
+    align-self: center;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    margin: 0 0.75rem 0 0.15rem;
+    padding: 0;
+    border: 1px solid #fecaca;
+    border-radius: var(--radius-sm);
+    background: #fef2f2;
+    color: #dc2626;
+    cursor: pointer;
+}
+
+.research-signal-delete:hover {
+    background: #fff1f2;
+    border-color: #fda4af;
+}
+
 .research-signal-select {
     appearance: none;
     align-self: center;
@@ -9162,11 +9223,40 @@ html, body {
 }
 
 /* Suggestions page */
+.suggestions-page .page-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
 .suggestions-filters {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.5rem;
+}
+
+@media (min-width: 901px) {
+    .suggestions-filters {
+        flex: 1 1 28rem;
+    }
+}
+
+@media (max-width: 900px) {
+    .suggestions-filters {
+        justify-content: flex-start;
+        width: 100%;
+    }
+
+    .suggestions-filters .input,
+    .suggestions-filters input.input {
+        width: 100%;
+    }
+
+    .suggestions-filters input.input {
+        flex: 1 1 12rem;
+        width: auto;
+    }
 }
 
 .suggestions-filters .input {
@@ -9176,8 +9266,12 @@ html, body {
 }
 
 .suggestions-filters input.input {
-    width: 17rem;
+    width: 16rem;
     max-width: 100%;
+}
+
+.suggestions-filters [data-suggestions-clear][hidden] {
+    display: none;
 }
 
 .suggestions-table thead th {
@@ -9194,6 +9288,28 @@ html, body {
 .suggestions-table th.suggestion-center,
 .suggestions-table td.suggestion-center {
     text-align: center;
+}
+
+.suggestions-table th .suggestion-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.suggestions-table th.suggestion-center .suggestion-sort {
+    justify-content: center;
+}
+
+.suggestions-table th .suggestion-sort:hover,
+.suggestions-table th .suggestion-sort.is-active {
+    color: var(--brand-ink);
+}
+
+.suggestions-table th .suggestion-sort span {
+    font-size: var(--fs-meta);
+    font-weight: 700;
 }
 
 .suggestion-from span,
@@ -9554,6 +9670,7 @@ div.artwork-blank {
     min-width: 0;
 }
 .merch-download {
+    width: 100%;
     justify-content: center;
     text-align: center;
     box-sizing: border-box;
@@ -9627,9 +9744,55 @@ div.artwork-blank {
 }
 .merch-option-main { display: flex; align-items: center; gap: 0.55rem; margin: 0; }
 label.merch-option-main { cursor: pointer; }
-.merch-variant-row { display: flex; align-items: flex-start; gap: 0.5rem; }
-.merch-variant-name { flex: 0 0 3.4rem; padding-top: 0.1rem; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
-.merch-variant-values { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; min-width: 0; }
+.merch-variant-row { position: relative; display: flex; align-items: center; gap: 0.5rem; min-height: 1.35rem; }
+.merch-variant-name { flex: 0 0 3.4rem; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.merch-variant-values { display: flex; flex: 1; flex-wrap: nowrap; align-items: center; gap: 0.25rem; min-width: 0; overflow: hidden; }
+.merch-more {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-ink);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.3;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.merch-more:hover,
+.merch-more:focus-visible { text-decoration: underline; }
+.merch-color-pop {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 0.3rem);
+    left: 3.9rem;
+    right: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.65rem;
+    padding: 0.55rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: #fff;
+    box-shadow: var(--shadow);
+}
+.merch-color-pop[hidden] { display: none; }
+.merch-color-pop-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+.merch-option-catalog {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 .merch-swatch {
     flex-shrink: 0;
     width: 16px;
@@ -9647,6 +9810,12 @@ label.merch-option-main { cursor: pointer; }
     font-size: 0.7rem;
     font-weight: 400;
     line-height: 1.3;
+    white-space: nowrap;
+}
+.merch-color-name {
+    max-width: 6.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .merch-option:has([data-merch-check]:checked) {
     grid-column: 1 / -1;
@@ -9747,6 +9916,16 @@ label.merch-option-main { cursor: pointer; }
 }
 .merch-preview-frame a,
 .merch-preview-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.merch-preview-shots { display: grid; grid-template-columns: 1fr; gap: 0.4rem; }
+.merch-preview-shots.is-many { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+.merch-preview-shot { margin: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.merch-preview-shot figcaption {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-muted, #6b5a64);
+    text-align: center;
+    line-height: 1.2;
+}
 .merch-review-actions { flex-wrap: wrap; }
 .merch-review-actions:empty { display: none; }
 .merch-setup { display: flex; flex-direction: column; gap: 0.9rem; }
@@ -9802,8 +9981,29 @@ label.merch-option-main { cursor: pointer; }
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
     gap: 0.6rem;
 }
+.merch-setup .merch-groups { align-items: stretch; }
+.merch-setup .merch-catalog-group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.merch-setup .merch-setup-list {
+    flex: 1;
+    align-items: stretch;
+}
+.merch-setup .merch-option {
+    height: 13.25rem;
+    min-height: 13.25rem;
+}
+.merch-setup .merch-option-text { min-height: 4.4rem; }
+.merch-setup .merch-variant-row { height: 1.5rem; }
 .merch-setup-list { margin: 0; padding: 0; list-style: none; }
-.merch-setup-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
+.merch-setup-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    margin-top: auto;
+}
 .merch-catalog-state { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
 .merch-image-frame {
     display: flex;
@@ -9837,6 +10037,18 @@ label.merch-option-main { cursor: pointer; }
     font-weight: 400;
     text-align: center;
 }
+.merch-design-form { gap: 0.8rem; }
+.merch-design-form .field { margin: 0; min-width: 0; }
+.merch-design-form .input { width: 100%; box-sizing: border-box; }
+.merch-design-form .input[hidden] { display: none; }
+.merch-design-form textarea.input { resize: vertical; }
+.merch-design-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    align-items: start;
+    gap: 0.7rem;
+}
+.merch-design-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .settings-merch-form {
     display: flex;
     flex-direction: column;

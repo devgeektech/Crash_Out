@@ -141,9 +141,16 @@ try:
         """Activity: Agent 0 fetches trends, scores friction, and validates pitch uniqueness via pgvector."""
         from app.agents.agent_0_trend_ingest import trend_ingest_agent
 
+        import time
+
+        from app.trends.store import clear_manual_briefs_from_board
+
         logger.info("[Temporal Activity] Executing Agent 0 Trend Ingestion & Pitch Deduplication...")
+        started = time.time()
         run = trend_ingest_agent.fetch_daily_pitches(force_refresh=True)
         concepts = trend_ingest_agent.fetch_trending_concepts()
+        # Morning schedule clears Manual / Suggestions. Find Trends leaves them.
+        clear_manual_briefs_from_board(started)
         return {"run_date": run.get("run_date"), "pitches": run.get("pitches") or [], "concepts": concepts}
 
     @activity.defn

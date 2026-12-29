@@ -491,10 +491,8 @@ def apply_account_to_runtime(acct: Dict[str, Any]) -> None:
         if acct.get("username"):
             config.tiktok_username = acct["username"]
             os.environ["TIKTOK_USERNAME"] = acct["username"]
-        if acct.get("client_id"):
-            config.tiktok_client_key = acct["client_id"]
-        if acct.get("client_secret"):
-            config.tiktok_client_secret = acct["client_secret"]
+        # App client key/secret stay on the current .env values. A saved
+        # account can still hold an older sandbox app and must not replace them.
 
 
 def bootstrap_from_env(user_id: int) -> List[str]:

@@ -5,12 +5,13 @@ import html
 import io
 import logging
 import os
+import re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from app.merch import catalog, composer, designer, media, store
+from app.merch import catalog, composer, design_options, designer, media, store
 from app.merch.punchline import character_for_line, episode_punchline
 from app.merch import printify_client as printify
 from app.merch.printify_client import PrintifyError, configured as printify_configured
@@ -122,8 +123,14 @@ def _product_title(drop: Dict[str, Any], blank: Dict[str, Any]) -> str:
     return f"{name}'s '{drop.get('punchline')}' {blank.get('label') or 'Merch'}"[:255]
 
 
-def _in_printify(drop: Dict[str, Any]) -> bool:
-    return any(p.get("printify_product_id") for p in drop.get("products") or [])
+def _published(drop: Dict[str, Any]) -> bool:
+    """True once a product is going to Shopify. Drafts in Printify can still be edited."""
+    if (drop.get("status") or "") in ("syncing", "pending_sync", "live"):
+        return True
+    return any(
+        p.get("shopify_product_id") or p.get("status") in ("live", "pending_sync")
+        for p in drop.get("products") or []
+    )
 
 
 def episode_drop(episode_id: str) -> Optional[Dict[str, Any]]:
@@ -219,8 +226,8 @@ def _editable_drop(drop_id: str) -> Dict[str, Any]:
         raise ValueError("Drop not found.")
     if job_status(drop_id)["status"] == "running":
         raise ValueError("This Drop is busy. Wait for it to finish.")
-    if _in_printify(drop):
-        raise ValueError("This Drop is already in Printify and can no longer be redesigned.")
+    if _published(drop):
+        raise ValueError("This merch is already on Shopify and can no longer be redesigned.")
     return drop
 
 
@@ -256,6 +263,7 @@ def _build_products(drop: Dict[str, Any]) -> None:
             **product,
             "print_file_url": url,
             "mockup_url": preview,
+            "mockup_urls": [],
             "printify_image_id": "",
             "status": "designed",
             "error_message": "",
@@ -265,20 +273,30 @@ def _build_products(drop: Dict[str, Any]) -> None:
             media.delete(old)
 
 
-def design_drop(drop_id: str) -> Dict[str, Any]:
+def design_drop(drop_id: str, choices: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Generate the image. New choices are kept only when generation succeeds."""
     drop = store.get_drop(drop_id)
     if not drop:
         raise ValueError("Drop not found.")
     ep = _episode(drop)
     previous = dict(drop)
-    drop = store.save_drop({**drop, "status": "designing", "error_message": ""})
+    if not previous.get("design_url"):
+        previous.update(choices or {})
+    drop = store.save_drop({**previous, "status": "designing", "error_message": ""})
+    wanted = {**drop, **(choices or {})}
     updates: Dict[str, str] = {}
     try:
-        punch, character = str(drop.get("punchline") or ""), str(drop.get("character_id") or "gary")
+        punch, character = str(wanted.get("punchline") or ""), str(wanted.get("character_id") or "gary")
         _progress(drop_id, "Creating the merch image…")
-        art, source, note = designer.generate(ep, punch, character)
+        art, source, note = designer.generate(
+            ep, punch, character,
+            pose=design_options.instruction(design_options.POSES, wanted.get("design_pose") or ""),
+            template=design_options.instruction(design_options.TEMPLATES, wanted.get("design_template") or ""),
+            description=wanted.get("design_description") or "",
+        )
         updates = _store_design(drop_id, art)
-        updated = {**drop, **updates}
+        updated = {**wanted, **updates}
+        _discard_printify_drafts(updated)
         _build_products(updated)
     except Exception as exc:
         logger.exception("Merch design for %s failed", drop_id)
@@ -293,8 +311,10 @@ def design_drop(drop_id: str) -> Dict[str, Any]:
         elif updates:
             for product in store.list_drop_products(drop_id):
                 if product.get("print_file_url") == updates["design_url"]:
-                    store.save_drop_product({**product, "print_file_url": "", "mockup_url": "", "status": "pending"})
-        return store.save_drop({**previous, "status": "design_failed", "error_message": str(exc)[:500]})
+                    store.save_drop_product({**product, "print_file_url": "", "mockup_url": "", "mockup_urls": [], "status": "pending"})
+        # A failed regeneration leaves the earlier image usable.
+        failed = "designed" if choices and previous.get("design_url") else "design_failed"
+        return store.save_drop({**previous, "status": failed, "error_message": str(exc)[:500]})
     saved = store.save_drop({
         **updated,
         "design_source": source,
@@ -303,6 +323,11 @@ def design_drop(drop_id: str) -> Dict[str, Any]:
         "error_message": "",
     })
     ep.merch_mockup_url = saved.get("design_preview_url") or saved.get("design_url")
+    if choices and punch != episode_punchline(ep):
+        ep.merch_punchline = punch
+        if isinstance(getattr(ep, "script", None), dict) and ep.script:
+            ep.script["merch_punchline_trigger"] = punch
+            ep.script["merch_punchline_edited"] = True
     if isinstance(getattr(ep, "merch_listing", None), dict):
         ep.merch_listing = {**ep.merch_listing, "mockup_preview_url": ep.merch_mockup_url}
     try:
@@ -314,59 +339,67 @@ def design_drop(drop_id: str) -> Dict[str, Any]:
     return saved
 
 
-def _queue_design(drop: Dict[str, Any]) -> Dict[str, Any]:
-    drop_id = drop["id"]
-    return _start_job(
-        drop_id,
-        "Starting the merch image…",
-        lambda: design_drop(drop_id),
-        before=lambda: store.save_drop({**drop, "status": "designing", "error_message": ""}),
-    )
-
-
-def start_design_job(drop_id: str, *, punchline: str = "", character_id: str = "") -> Dict[str, Any]:
-    drop = _editable_drop(drop_id)
-    _episode(drop)
-    punch = (punchline or "").strip()[:120]
-    stale: List[str] = []
-    if punch and punch != drop.get("punchline"):
-        # The old artwork shows the old line, so it cannot be kept.
-        stale = [drop.get(key) or "" for key in _DESIGN_FIELDS]
-        drop = {**drop, "punchline": punch, "character_id": character_id or drop.get("character_id"),
-                **{key: "" for key in _DESIGN_FIELDS}}
-    if stale:
-        for product in store.list_drop_products(drop_id):
-            if "-mockup-" in (product.get("mockup_url") or ""):
-                stale.append(product["mockup_url"])
-            store.save_drop_product({
-                **product, "print_file_url": "", "mockup_url": "", "printify_image_id": "",
-                "status": "skipped" if product.get("status") == "skipped" else "pending",
-            })
-    job = _queue_design(drop)
-    for url in stale:
-        media.delete(url)
-    return job
-
-
-def ensure_episode_design(ep: Any) -> Optional[Dict[str, Any]]:
-    """Create the episode's merch image in the background unless a current one exists."""
+def generate_episode_design(ep: Any, form: Dict[str, str]) -> Dict[str, Any]:
+    """Start generating the merch image from the choices made on the Publishing step."""
     with _episode_lock:
-        punch = episode_punchline(ep)
         drop = episode_drop(ep.id)
+        if drop is not None:
+            drop = _editable_drop(recover_interrupted(drop)["id"])
+        current = (drop or {}).get("punchline") or episode_punchline(ep)
+        punch = " ".join(str(form.get("punchline") or "").split())
+        if not punch:
+            raise ValueError("Enter a merch line.")
+        # Same limits as the Scriptwriter step.
+        if punch != current and (len(punch) < 5 or len(punch) > 60 or len(re.findall(r"[A-Za-z0-9']+", punch)) > 8):
+            raise ValueError("Merch line must be 5 to 60 characters and at most 8 words.")
+        character = str(form.get("character_id") or "").strip().lower()
+        if character not in {c["id"] for c in design_options.characters()}:
+            raise ValueError("Choose a character.")
+        choices = {
+            "punchline": punch,
+            "character_id": character,
+            "design_pose": design_options.encode(
+                design_options.POSES, form.get("pose", ""), form.get("pose_custom", ""), "pose"),
+            "design_template": design_options.encode(
+                design_options.TEMPLATES, form.get("template", ""), form.get("template_custom", ""), "template"),
+            "design_description": design_options.clean(form.get("description"), design_options.MAX_DESCRIPTION),
+        }
         if drop is None:
-            drop = create_drop(ep)
-        else:
-            drop = recover_interrupted(drop)
-            current = drop.get("punchline") == punch and drop.get("design_url")
-            if (job_status(drop["id"])["status"] == "running" or _in_printify(drop)
-                    or (current and drop.get("status") != "design_failed")):
-                preview = drop.get("design_preview_url") or drop.get("design_url")
-                if preview and not getattr(ep, "merch_mockup_url", ""):
-                    ep.merch_mockup_url = preview
-                    state_manager.save()
-                return drop
-        start_design_job(drop["id"], punchline=punch, character_id=_character_for(ep, punch))
-        return store.get_drop(drop["id"])
+            drop = store.save_drop({**create_drop(ep), **choices})
+        drop_id = drop["id"]
+        _start_job(
+            drop_id,
+            "Starting the merch image…",
+            lambda: design_drop(drop_id, choices),
+            before=lambda: store.save_drop({**drop, "status": "designing", "error_message": ""}),
+        )
+        return store.get_drop(drop_id) or drop
+
+
+def _design_form(ep: Any, drop: Dict[str, Any], punch: str, entered: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    characters = design_options.characters()
+    ids = [c["id"] for c in characters]
+    character = drop.get("character_id") or _character_for(ep, punch)
+    pose, pose_custom = design_options.decode(design_options.POSES, drop.get("design_pose") or "")
+    template, template_custom = design_options.decode(design_options.TEMPLATES, drop.get("design_template") or "")
+    values = {
+        "punchline": drop.get("punchline") or punch,
+        "character_id": character if character in ids or not ids else ids[0],
+        "pose": pose,
+        "pose_custom": pose_custom,
+        "template": template,
+        "template_custom": template_custom,
+        "description": drop.get("design_description") or "",
+    }
+    values.update({k: v for k, v in (entered or {}).items() if k in values})
+    return {
+        "values": values,
+        "characters": characters,
+        "poses": design_options.choices(design_options.POSES),
+        "templates": design_options.choices(design_options.TEMPLATES),
+        "max_custom": design_options.MAX_CUSTOM,
+        "max_description": design_options.MAX_DESCRIPTION,
+    }
 
 
 def _selected_products(drop: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -388,6 +421,13 @@ def _idle_drop(ep: Any) -> Dict[str, Any]:
     if job_status(drop["id"])["status"] == "running":
         raise ValueError("The merch is busy. Wait for it to finish.")
     return drop
+
+
+def _discard_printify_drafts(drop: Dict[str, Any]) -> None:
+    """Remove unpublished drafts so a new merch image can replace them."""
+    for product in store.list_drop_products(drop["id"]):
+        if product.get("printify_product_id"):
+            store.save_drop_product(_discard_draft(product))
 
 
 def _discard_draft(product: Dict[str, Any]) -> Dict[str, Any]:
@@ -443,6 +483,7 @@ def create_previews(ep: Any, choices: Dict[str, Dict[str, Any]]) -> Dict[str, An
             "variant_ids": variants,
             "print_file_url": drop["design_url"],
             "mockup_url": drop.get("design_preview_url") or drop["design_url"],
+            "mockup_urls": [],
             "printify_image_id": product.get("printify_image_id") if product.get("print_file_url") == drop["design_url"] else "",
             "status": "designed",
             "error_message": "",
@@ -472,13 +513,14 @@ def approve_episode_design(ep: Any) -> Dict[str, Any]:
     return store.save_drop({**drop, "status": "ready", "error_message": ""})
 
 
-def episode_design_view(ep: Any) -> Dict[str, Any]:
+def episode_design_view(ep: Any, *, editing: bool = False,
+                        entered: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """What the Publishing step shows about the episode's merch image."""
     punch = episode_punchline(ep)
     drop = episode_drop(ep.id)
     if drop is None:
         return {"status": "none", "status_label": store.status_label("none"), "punchline": punch,
-                "designs": [], "busy": False, "action": "Create merch image"}
+                "designs": [], "busy": False, "design_form": _design_form(ep, {}, punch, entered)}
     drop = recover_interrupted(drop)
     job = job_status(drop["id"])
     busy = job["status"] == "running"
@@ -486,12 +528,8 @@ def episode_design_view(ep: Any) -> Dict[str, Any]:
     designs = []
     if drop.get("design_url"):
         designs.append({"url": drop["design_url"], "preview": drop.get("design_preview_url") or drop["design_url"]})
-    action = ""
-    if not busy and not _in_printify(drop):
-        if status == "design_failed":
-            action = "Try again"
-        elif not designs:
-            action = "Create merch image"
+    can_design = not busy and not _published(drop)
+    show_form = can_design and (editing or not designs or status == "design_failed")
     products = _selected_products(drop)
     connected = stores_ready()
     selecting = not busy and _selectable(drop) and bool(designs)
@@ -503,14 +541,15 @@ def episode_design_view(ep: Any) -> Dict[str, Any]:
         "status": status,
         "status_label": store.status_label("designed" if selecting and status == "ready" else status),
         "punchline": drop.get("punchline") or punch,
-        "selecting": selecting,
+        "selecting": selecting and not show_form,
         "reviewing": not busy and status == "preview" and bool(products),
         "approved": bool(products) and status in ("ready", "syncing", "pending_sync", "live", "failed"),
         "printify_ready": connected,
         "auto_store": (os.getenv("PUBLISH_MODE") or "auto").strip().lower() != "dummy",
         "episode_published": int(getattr(ep, "current_gateway", 1) or 1) >= 5,
         "products": [
-            {**p, "label": labels.get(p.get("blank_id")) or p.get("title") or "Product"}
+            {**_preview_product(p, blanks.get(p.get("blank_id")) or {}),
+             "label": labels.get(p.get("blank_id")) or p.get("title") or "Product"}
             for p in products
         ],
         "designs": designs,
@@ -518,7 +557,8 @@ def episode_design_view(ep: Any) -> Dict[str, Any]:
         "progress": (job.get("message") or "") if busy else "",
         "error": "" if busy else drop.get("error_message") or "",
         "note": "" if busy else drop.get("design_note") or "",
-        "action": action,
+        "design_form": _design_form(ep, drop, punch, entered) if show_form else None,
+        "can_redesign": can_design and not show_form,
         "can_retry_store": not busy and status in ("failed", "pending_sync") and connected,
         "can_send_store": not busy and status in ("preview", "ready") and bool(products) and connected,
         "can_edit": not busy and status in ("preview", "ready") and bool(products) and connected,
@@ -590,13 +630,91 @@ def _is_mug(blank: Dict[str, Any]) -> bool:
     return str(blank.get("product_type") or "").lower() in ("mugs", "drinkware")
 
 
-def _mockup_from(product_info: Dict[str, Any], blank: Optional[Dict[str, Any]] = None) -> str:
-    images = [i for i in product_info.get("images") or [] if isinstance(i, dict) and i.get("src")]
-    chosen = next((i for i in images if i.get("is_default")), images[0] if images else {})
+def _camera(src: str) -> str:
+    text = str(src or "")
+    if "camera_label=" not in text:
+        return ""
+    return text.split("camera_label=", 1)[1].split("&", 1)[0]
+
+
+def _pick_image(images: List[Dict[str, Any]], blank: Optional[Dict[str, Any]] = None) -> str:
+    usable = [i for i in images if _camera(str(i.get("src") or "")) != "size-chart"] or images
+    chosen = next((i for i in usable if i.get("is_default") and _camera(str(i.get("src") or "")) == "front"), None)
+    chosen = chosen or next((i for i in usable if _camera(str(i.get("src") or "")) == "front"), None)
+    chosen = chosen or next((i for i in usable if i.get("is_default")), usable[0] if usable else {})
     if blank and _is_mug(blank):
         # The front mug view faces the handle, so show a side view.
-        chosen = next((i for i in images if "camera_label=left" in str(i["src"])), chosen)
-    return str(chosen.get("src") or "")
+        chosen = next((i for i in usable if _camera(str(i.get("src") or "")) == "left"), chosen)
+    return str((chosen or {}).get("src") or "")
+
+
+def _variant_color(variant: Dict[str, Any], blank: Optional[Dict[str, Any]] = None) -> str:
+    title = str(variant.get("title") or "")
+    known = catalog.split((blank or {}).get("colors"))
+    if known:
+        parts = [part.strip() for part in title.split("/") if part.strip()]
+        for part in parts:
+            match = next((c for c in known if c.lower() == part.lower()), "")
+            if match:
+                return match
+        lowered = title.lower()
+        return next((c for c in sorted(known, key=len, reverse=True) if c.lower() in lowered), "")
+    return ""
+
+
+def _mockups_from(product_info: Dict[str, Any], blank: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    """One front preview for each enabled color, or a single preview when the product has no colors."""
+    images = [i for i in product_info.get("images") or [] if isinstance(i, dict) and i.get("src")]
+    if not images:
+        return []
+    colors: Dict[int, str] = {}
+    for variant in product_info.get("variants") or []:
+        if not isinstance(variant, dict) or variant.get("is_enabled") is False:
+            continue
+        color = _variant_color(variant, blank)
+        if color and str(variant.get("id") or "").isdigit():
+            colors[int(variant["id"])] = color
+    shots: List[Dict[str, str]] = []
+    for color in dict.fromkeys(colors.values()):
+        ids = {vid for vid, name in colors.items() if name == color}
+        pool = [img for img in images if ids.intersection(int(v) for v in (img.get("variant_ids") or []) if str(v).isdigit())]
+        url = _pick_image(pool or images, blank)
+        if url:
+            shots.append({"color": color, "url": url})
+    if shots:
+        return shots
+    url = _pick_image(images, blank)
+    return [{"color": "", "url": url}] if url else []
+
+
+def _mockup_from(product_info: Dict[str, Any], blank: Optional[Dict[str, Any]] = None) -> str:
+    shots = _mockups_from(product_info, blank)
+    return shots[0]["url"] if shots else ""
+
+
+def _preview_product(product: Dict[str, Any], blank: Dict[str, Any]) -> Dict[str, Any]:
+    shots = store._mockups(product.get("mockup_urls"))
+    colors = []
+    if blank.get("printify_blueprint_id") and product.get("variant_ids"):
+        try:
+            colors = catalog.chosen_from(blank, product.get("variant_ids") or [])["colors"]
+        except Exception:
+            colors = []
+    missing = bool(colors) and {shot.get("color") for shot in shots} != set(colors)
+    if product.get("printify_product_id") and (not shots or missing) and printify_configured():
+        try:
+            shots = _mockups_from(printify.get_product(str(product["printify_product_id"])), blank) or shots
+            if shots:
+                product = store.save_drop_product({
+                    **product,
+                    "mockup_urls": shots,
+                    "mockup_url": shots[0]["url"],
+                })
+        except PrintifyError:
+            logger.warning("Could not refresh color previews for %s", product.get("printify_product_id"))
+    if not shots and product.get("mockup_url"):
+        shots = [{"color": "", "url": product["mockup_url"]}]
+    return {**product, "mockups": shots, "mockup_url": (shots[0]["url"] if shots else product.get("mockup_url") or "")}
 
 
 def _create_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str, Any],
@@ -633,16 +751,23 @@ def _create_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str, 
     printify_id = str(created.get("id") or "")
     if not printify_id:
         raise PrintifyError("Printify did not return a product id.")
-    mockup = _mockup_from(created, blank)
-    if not mockup:
+    shots = _mockups_from(created, blank)
+    wanted = []
+    try:
+        wanted = catalog.chosen_from(blank, variants)["colors"]
+    except Exception:
+        wanted = []
+    if not shots or (wanted and {shot["color"] for shot in shots} != set(wanted)):
         try:
-            mockup = _mockup_from(printify.get_product(printify_id), blank)
+            shots = _mockups_from(printify.get_product(printify_id), blank) or shots
         except PrintifyError:
             logger.warning("No mockup yet for Printify product %s", printify_id)
+    mockup = shots[0]["url"] if shots else ""
     return store.save_drop_product({
         **product,
         "printify_product_id": printify_id,
         "mockup_url": mockup or product.get("mockup_url") or "",
+        "mockup_urls": shots,
         "status": "created",
         "error_message": "",
     })
@@ -713,12 +838,15 @@ def _publish_one(drop: Dict[str, Any], product: Dict[str, Any], blank: Dict[str,
 
     external = published.get("external") or {}
     shopify_numeric = str(external.get("id") or "")
-    mockup = _mockup_from(published, blank) or _mockup_from(current, blank)
+    shots = _mockups_from(published, blank) or _mockups_from(current, blank)
+    mockup = shots[0]["url"] if shots else ""
     old_mockup = product.get("mockup_url") or ""
     if mockup and mockup != old_mockup:
-        product = {**product, "mockup_url": mockup}
+        product = {**product, "mockup_url": mockup, "mockup_urls": shots}
         if "-mockup-" in old_mockup:
             media.delete(old_mockup)
+    elif shots:
+        product = {**product, "mockup_urls": shots}
     if not shopify_numeric:
         return store.save_drop_product({
             **product,
@@ -778,6 +906,7 @@ def publish_drop(drop_id: str, *, recheck: bool = False) -> Dict[str, Any]:
                     **product,
                     "print_file_url": drop["design_url"],
                     "mockup_url": drop.get("design_preview_url") or drop["design_url"],
+                    "mockup_urls": [],
                     "printify_image_id": "",
                 })
             blank = blanks.get(product.get("blank_id") or "")

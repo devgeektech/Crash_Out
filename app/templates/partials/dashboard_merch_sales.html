@@ -10,9 +10,19 @@
                     <div class="muted" style="font-size: var(--fs-meta);">Gross Revenue</div>
                 </div>
             </div>
-            <span style="font-size: var(--fs-meta); font-weight: 700; background: var(--surface-2); color: var(--muted); padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid var(--border);">
+            {% if sales_connected and store_url %}
+            <a
+                class="dash-card-chip"
+                href="{{ store_url }}"
+                target="_blank"
+                rel="noopener"
+                title="Open Shopify store"
+            >Store</a>
+            {% else %}
+            <span class="dash-card-chip">
                 {% if sales_connected %}Store{% else %}Waiting{% endif %}
             </span>
+            {% endif %}
         </div>
         <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
             <span style="font-size: var(--fs-stat); font-weight: 800; color: #10b981; letter-spacing: -0.03em; line-height: 1;">{% if sales %}${{ '{:,.2f}'.format(sales.revenue) }}{% else %}—{% endif %}</span>

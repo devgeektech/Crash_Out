@@ -14,7 +14,7 @@
 {% elif not groups %}
 <div class="merch-catalog-state">
     <p class="merch-products-hint">No merch products are set up yet.</p>
-    <a class="btn btn-ghost btn-sm" href="/settings#merch-products">Add products in Settings</a>
+    <a class="btn btn-ghost btn-sm" href="/merch-products">Add products in Merch Products</a>
 </div>
 {% else %}
 <form
@@ -43,7 +43,7 @@
                         {% if p.image_url %}<img src="{{ p.image_url }}" alt="" loading="lazy">{% endif %}
                         <span class="merch-option-text">
                             <span class="merch-option-title">{{ p.label }}</span>
-                            {% if p.catalog_title %}<span class="merch-option-meta">{{ p.catalog_title }}</span>{% endif %}
+                            {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
                             <span class="merch-option-meta" data-merch-price-label>${{ '%.2f'|format(p.price) }}</span>
                         </span>
                     </label>

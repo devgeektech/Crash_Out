@@ -511,6 +511,9 @@ def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> No
             acct = get_active_account(platform, user_id=uid, include_secrets=True)
             if acct:
                 apply_account_to_runtime(acct)
+        from app.publish.tiktok import use_env_tiktok_app_credentials
+
+        use_env_tiktok_app_credentials()
     except Exception:
         pass
 

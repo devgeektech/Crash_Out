@@ -133,6 +133,12 @@ async def _lifespan(_app: FastAPI):
     start_worker()
     start_agent0_scheduler()
     try:
+        from app.infra.suggestions import start_suggestion_purge
+
+        start_suggestion_purge()
+    except Exception:
+        pass
+    try:
         from app.infra.storage import start_video_offload
 
         start_video_offload()
@@ -1097,13 +1103,12 @@ def approve_gateway_3(payload: Dict[str, Any] = Body(...)):
     if not (ep.merch_listing or {}).get("drop_id"):
         ep.merch_listing = deploy_result.get("merch", {})
         ep.merch_mockup_url = deploy_result.get("mockup_url")
-    from app.ui import _default_publish_approvals, start_merch_image
+    from app.ui import _default_publish_approvals
 
     ep.publish_approvals = _default_publish_approvals()
     # Gate 3 stays in Studio; Episode Management is Gate 5 only.
     set_production_status(ep, "review")
     state_manager.save()
-    start_merch_image(ep)
     return ep.dict()
 
 

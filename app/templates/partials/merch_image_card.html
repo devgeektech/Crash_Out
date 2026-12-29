@@ -15,7 +15,7 @@
     <div class="section-head">
         <div>
             <h3>Merch Image</h3>
-            <p>Created automatically from the episode's merch punchline. Choose the products that should carry it, then review the previews.</p>
+            <p>Set up and generate the merch image, then choose the products that should carry it.</p>
         </div>
         <span class="badge {% if m.approved and m.status in ['ready', 'live'] %}badge-ok{% elif m.status in ['design_failed', 'create_failed', 'failed'] %}badge-warn{% endif %}">{{ m.status_label or 'Not created yet' }}</span>
     </div>
@@ -29,6 +29,7 @@
                     <h4>{{ m.punchline or ep.merch_punchline or 'Merch image' }}</h4>
                 </div>
             </div>
+            <a class="btn btn-ghost merch-manage" href="/merch-products">Manage</a>
         </div>
 
         <div class="publish-platform-body publish-shopify-body">
@@ -51,26 +52,28 @@
                     <a class="btn btn-ghost merch-download" href="{{ design.url }}?download=1" download>Download print file</a>
                     {% else %}
                     <div class="merch-image-empty">
-                        {% if m.busy %}The merch image will appear here when it is ready.{% else %}No merch image yet.{% endif %}
+                        {% if m.busy %}The merch image will appear here when it is ready.{% elif m.design_form %}The merch image will appear here after you generate it.{% else %}No merch image yet.{% endif %}
                     </div>
                     {% endif %}
-                    {% if m.action %}
+                    {% if m.can_redesign %}
                     <button
-                        class="btn btn-primary merch-download"
+                        class="btn btn-ghost merch-download"
                         type="button"
-                        hx-post="/ui/merch/{{ ep.id }}/design"
+                        hx-get="/ui/merch/{{ ep.id }}/card?edit=1"
                         hx-target="#merch-image-card"
                         hx-swap="outerHTML"
                         hx-disabled-elt="this"
-                    >{{ m.action }}</button>
+                    >Edit Merch</button>
                     {% endif %}
                 </div>
 
-                {% if m.selecting and m.printify_ready %}
+                {% if m.design_form %}
+                {% include "partials/merch_design_form.html" %}
+                {% elif m.selecting and m.printify_ready %}
                 <div class="merch-products" data-merch-picker>
                     <div class="merch-products-head">
                         <h5>Products</h5>
-                        <span class="merch-products-count"><span data-merch-count>0 selected</span> · <a href="/settings#merch-products">Manage</a></span>
+                        <span class="merch-products-count"><span data-merch-count>0 selected</span></span>
                     </div>
                     <div
                         id="merch-catalog"
@@ -107,17 +110,29 @@
                     <ul class="merch-previews">
                         {% for p in m.products %}
                         <li>
+                            {% set shots = p.mockups or ([{'color': '', 'url': p.mockup_url}] if p.printify_product_id and p.mockup_url else []) %}
+                            {% if shots %}
+                            <div class="merch-preview-shots{% if shots|length > 1 %} is-many{% endif %}">
+                                {% for shot in shots %}
+                                <figure class="merch-preview-shot">
+                                    <div class="merch-preview-frame">
+                                        <a href="{{ shot.url }}" target="_blank" rel="noopener noreferrer" aria-label="Open the {{ p.label }}{% if shot.color %} {{ shot.color }}{% endif %} preview">
+                                            <img src="{{ shot.url }}" alt="{{ p.label }}{% if shot.color %} {{ shot.color }}{% endif %} with {{ m.punchline }}" loading="lazy">
+                                        </a>
+                                    </div>
+                                    {% if shot.color %}<figcaption>{{ shot.color }}</figcaption>{% endif %}
+                                </figure>
+                                {% endfor %}
+                            </div>
+                            {% else %}
                             <div class="merch-preview-frame">
-                                {% if p.printify_product_id and p.mockup_url %}
-                                <a href="{{ p.mockup_url }}" target="_blank" rel="noopener noreferrer" aria-label="Open the {{ p.label }} preview">
-                                    <img src="{{ p.mockup_url }}" alt="{{ p.label }} with {{ m.punchline }}" loading="lazy">
-                                </a>
-                                {% elif m.busy %}
+                                {% if m.busy %}
                                 <span class="merch-option-meta">Creating preview…</span>
                                 {% else %}
                                 <span class="merch-option-meta">No preview</span>
                                 {% endif %}
                             </div>
+                            {% endif %}
                             <span class="merch-option-text">
                                 <span class="merch-option-title">{{ p.label }}</span>
                                 <span class="merch-option-meta">

@@ -188,7 +188,7 @@
                                     <th>Title</th>
                                     <th style="width: 130px;">Date</th>
                                     <th style="width: 140px;">Pitch</th>
-                                    <th style="width: 220px;">Status</th>
+                                    <th style="width: 250px;">Current Stage</th>
                                     <th style="width: 180px;">Actions</th>
                                 </tr>
                             </thead>
@@ -410,7 +410,7 @@
                         <div class="section-head">
                             <div>
                                 <h3>Merch Image</h3>
-                                <p>Created automatically from the episode's merch punchline for Printify and Shopify. Episode publishing does not wait for it.</p>
+                                <p>Set up and generate the merch image, then choose the products that should carry it.</p>
                             </div>
                         </div>
                         <article class="publish-platform-card publish-shopify-card" style="min-height: 367px; box-sizing: border-box;">
@@ -961,25 +961,38 @@
     </section>
 </template>
 
+<template id="skeleton-merch-products">
+    <section class="page-shell">
+        <div class="page-head">
+            <div>
+                <h1>Merch Products</h1>
+                <p class="muted">Raw products from the Printify catalog. Each episode's merch is created from these.</p>
+            </div>
+        </div>
+        <article class="panel settings-panel settings-panel-wide">
+            <p class="merch-products-hint" role="status">Loading merch products…</p>
+        </article>
+    </section>
+</template>
+
 <template id="skeleton-suggestions">
     <section class="page-shell suggestions-page">
         <div class="page-head">
             <div>
                 <h1>Suggestions</h1>
-                <p class="muted">What website visitors say made them crash out.</p>
+                <p class="muted">Stories submitted by website visitors. Suggestions older than 30 days are removed automatically.</p>
             </div>
             <div class="page-head-actions suggestions-filters">
                 <span class="dashboard-skeleton" style="width: 202px; height: 38px; border-radius: var(--radius-sm);"></span>
                 <span class="dashboard-skeleton" style="width: 126px; height: 38px; border-radius: var(--radius-sm);"></span>
-                <span class="dashboard-skeleton" style="width: 272px; height: 38px; border-radius: var(--radius-sm);"></span>
-                <span class="dashboard-skeleton" style="width: 70px; height: 33px; border-radius: var(--radius-sm);"></span>
+                <span class="dashboard-skeleton" style="width: 216px; height: 38px; border-radius: var(--radius-sm);"></span>
             </div>
         </div>
         <div class="table-card">
             <table class="data-table suggestions-table suggestions-skel-table">
                 <thead>
                     <tr>
-                        <th>ID</th>
+                        <th>Sr.No.</th>
                         <th>From</th>
                         <th>Category</th>
                         <th>What made them crash out</th>

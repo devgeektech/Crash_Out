@@ -259,9 +259,11 @@
                                     <div class="muted" style="font-size: var(--fs-meta);">Episode Punchline Apparel</div>
                                 </div>
                             </div>
-                            <span style="font-size: var(--fs-meta); font-weight: 700; background: var(--surface-2); color: var(--muted); padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid var(--border);">
-                                Catalog
-                            </span>
+                            <a
+                                class="dash-card-chip"
+                                href="{{ merch_dash.catalog_url or '/merch-products' }}"
+                                title="Open merch catalog"
+                            >Catalog</a>
                         </div>
                         <div style="margin: 0.9rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem;">
                             <span style="font-size: var(--fs-stat); font-weight: 800; color: var(--brand); letter-spacing: -0.03em; line-height: 1;">{{ merch_dash.live_product_count or 0 }}</span>
@@ -274,7 +276,7 @@
                 </div>
 
                 <!-- Total Merch Sales -->
-                {% with sales=None, sales_error=False, sales_loading=True, sales_connected=merch_dash.connected %}
+                {% with sales=None, sales_error=False, sales_loading=True, sales_connected=merch_dash.connected, store_url=merch_dash.store_url %}
                 {% include "partials/dashboard_merch_sales.html" %}
                 {% endwith %}
             </div>

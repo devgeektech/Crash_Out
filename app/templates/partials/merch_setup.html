@@ -26,7 +26,7 @@
         {% if editor %}{% with error='' %}{% include "partials/merch_setup_editor.html" %}{% endwith %}{% endif %}
     </div>
     {% else %}
-    <p class="merch-products-hint">Connect Printify above to add or edit merch products.</p>
+    <p class="merch-products-hint">Connect Printify in <a href="/settings?focus=publishing#publishing">Settings</a> to add or edit merch products.</p>
     {% endif %}
 
     {% if not groups %}
@@ -46,7 +46,7 @@
                     {% if p.image_url %}<img src="{{ p.image_url }}" alt="" loading="lazy">{% endif %}
                     <span class="merch-option-text">
                         <span class="merch-option-title">{{ p.label }}</span>
-                        {% if p.catalog_title %}<span class="merch-option-meta">{{ p.catalog_title }}</span>{% endif %}
+                        {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
                         <span class="merch-option-meta">${{ '%.2f'|format(p.retail_price_usd or 0) }}</span>
                     </span>
                 </div>

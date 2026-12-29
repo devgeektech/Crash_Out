@@ -10,6 +10,92 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-29 15:21 — TikTok Connect requests only approved scopes
+- TikTok's authorize page stayed on its loading spinner because Connect requested `user.info.profile` and `user.info.stats`, which the production app does not have.
+- Connect now requests `user.info.basic,video.upload,video.publish` on local and live. The dashboard's fallback TikTok profile lookup uses only basic fields.
+- Verified Connect in Chrome on local and live; both show TikTok Connected. Live backup: `/home/ubuntu/deploy-backups/20261229_095032_tiktok_scopes/`.
+- Files: `app/config.py`, `app/publish/tiktok.py`, `app/studio/channel_metrics.py`, `.env.example`, `docs/CLIENT_OAUTH_LOCAL_REDIRECTS.md`.
+
+### 2026-12-29 15:14 — TikTok Connect uses the current app credentials
+- TikTok Connect now reads the client key and secret from `.env`. A saved TikTok account no longer replaces them with an older sandbox key.
+- PKCE is sent only for localhost redirects. The live HTTPS redirect uses the web Login Kit parameters.
+- Cleared the local sandbox TikTok connection and synced `.env.local` to the new app credentials.
+- Applied the same OAuth change on live and restarted `crashout.service`. Backup: `/home/ubuntu/deploy-backups/20261229_084052_tiktok_oauth_flow/`.
+- Files: `app/publish/tiktok.py`, `app/publish/account_store.py`, `app/publish/oauth_routes.py`, `app/auth/users.py`.
+
+### 2026-12-29 13:23 — Live TikTok app credentials updated
+- Copied the new TikTok client key and secret from local `.env` into live `/var/www/Crash_Out/.env`. The live redirect stays `https://admin.crashout.tv/oauth/tiktok/callback`.
+- Updated the stored TikTok account credentials and cleared the old tokens, because they belonged to the previous app. Restarted `crashout.service`. Login returned 200, and the live authorize URL uses the new client key.
+- Backup: `/home/ubuntu/deploy-backups/20261229_075829_tiktok_oauth/`.
+
+### 2026-12-29 13:22 — Suggestions intro explains the 30-day cleanup
+- The Suggestions subtitle now says these are stories from website visitors, and that suggestions older than 30 days are removed automatically.
+- Files: `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 13:18 — Suggestions search matches words and related meaning
+- Suggestions search runs as you type. It matches individual words, word starts, related terms such as boss/manager, and embedding similarity when OpenAI is available.
+- Files: `app/infra/suggestions.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/static/js/ui.js`.
+
+### 2026-12-29 13:15 — Suggestions header is shorter and search sits with the filters
+- The Suggestions intro is one short line. The Sort dropdown and Search button are gone. Search sits on the filter row and runs when Enter is pressed.
+- Status and Submitted Date still sort from the column headers.
+- Files: `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:40 — Suggestions table uses Sr.No. and can be sorted
+- The Suggestions table shows Sr.No. instead of the database ID. Numbers follow the current page and sort order.
+- Status and Submitted Date can be sorted from the column headers or the Sort dropdown. Filters and row actions keep the chosen sort.
+- Files: `app/infra/suggestions.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/templates/partials/suggestions_list.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:20 — Suggestions older than 30 days are removed
+- The Suggestions list drops submissions older than 30 days. The app deletes them on startup, when the list loads, and once an hour after that.
+- Files: `app/infra/suggestions.py`, `app/main.py`, `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 13:12 — Manual topic delete uses a trash icon
+- Pasted Manual brief and Suggestion rows show a trash icon instead of a Delete label. The icon still opens the Confirm / Cancel alert.
+- Files: `app/templates/partials/stages/stage_0_research.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:10 — Delete on Manual / Suggestions topics
+- Pasted Manual brief and Suggestion rows show Delete instead of the inspect arrow. Delete opens a Confirm / Cancel alert, then removes that topic from Trend Research.
+- Files: `app/templates/partials/stages/stage_0_research.html`, `app/ui.py`, `app/trends/store.py`, `app/static/{js/ui.js,css/app.css}`.
+
+### 2026-12-29 13:05 — Find Trends keeps Manual / Suggestions; job alerts wait to return
+- Find Trends refreshes All signals, Mainstream, and Social proof. Pasted Manual / Suggestions topics stay until the 06:00 EST Agent 0 schedule.
+- Closing a sticky script or pitch alert hides it, then it can appear again after 12 seconds if that job is still running.
+- Files: `app/trends/{scheduler,mockup_job,research_ui}.py`, `app/infra/temporal.py`, `app/static/js/ui.js`, `tests/test_trend_manual_refresh.py`.
+
+### 2026-12-29 13:00 — Dashboard Catalog and Store chips are links
+- On the dashboard merch cards, Catalog opens the Merch Products page. Store opens the connected Shopify storefront in a new tab.
+- Files: `app/templates/dashboard.html`, `app/templates/partials/dashboard_merch_sales.html`, `app/merch/{store,routes}.py`, `app/ui.py`, `app/static/css/app.css`.
+
+### 2026-12-29 12:55 — Merch product cards stay the same size
+- Merch Products cards share one height. Long color lists stay on one line and end with +N more. Opening that control lists every color without changing the card size.
+- Files: `app/templates/partials/{merch_options,merch_setup,merch_catalog_picker}.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+
+### 2026-12-29 12:50 — Merch card Edit Merch and Manage buttons
+- Edit Merch sits under Download print file and reopens the design settings. Unpublished Printify drafts can be edited; generating a new image removes those drafts.
+- Manage is a button on the right of the merch heading, sized to that heading. The Products count no longer includes the Manage link.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/merch/pipeline.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 12:45 — Printify previews show every selected color
+- Printify already created every selected color. The review card kept only the first mockup, so the other colors were hidden.
+- Each product preview now shows one front mockup per selected color. Existing drafts pick up the missing color previews when the card loads.
+- Files: `migrations/011_merch_color_mockups.sql`, `app/merch/{pipeline,store}.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 12:05 — Approved Pitches column renamed to Current Stage
+- The Approved Pitches table header now reads Current Stage instead of Status.
+- Files: `app/templates/partials/stages/stage_0_history.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 11:25 — Merch Products moved to the sidebar
+- Merch Products is now its own left-sidebar menu and page at `/merch-products`. Settings no longer includes that section.
+- Manage and Add products links from the Publishing merch card go to the new page. The page links to Settings when Printify is not connected.
+- Files: `app/templates/merch_products.html`, `app/templates/base.html`, `app/templates/settings.html`, `app/templates/partials/{merch_setup,merch_image_card,merch_catalog_picker,page_skeletons}.html`, `app/merch/routes.py`, `app/static/js/ui.js`.
+
+### 2026-12-29 11:20 — Design settings before generating the merch image
+- Approving the master video no longer starts the merch image. The Merch Image section first asks for the merch line, character, pose, template, and an optional description, then generates on request.
+- Pose and template are preset lists with a Custom option. All choices go into the image prompt and are saved on the drop.
+- Edit design reopens the settings until products exist in Printify. A failed regeneration keeps the earlier image.
+- Files: `migrations/010_merch_design_choices.sql`, `app/merch/{design_options,designer,pipeline,routes,store}.py`, `app/ui.py`, `app/main.py`, `app/templates/partials/{merch_design_form,merch_image_card,page_skeletons}.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
 ### 2026-12-28 19:06 — Approved Pitches status shows the current agent
 - The Status column on Approved Pitches now names the agent the episode is at, such as A1 Scriptwriter or A3 Publishing & Merchandising, using the same stage the Open button resumes.
 - Files: `app/ui.py`, `app/templates/partials/stages/stage_0_history.html`.

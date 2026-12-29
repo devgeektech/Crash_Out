@@ -263,14 +263,15 @@ def tiktok_oauth_start(request: Request, next: Optional[str] = Query(None)):
         url, verifier = build_tiktok_auth_url(redirect_uri=redirect)
         response = RedirectResponse(url, status_code=302)
         # Persist PKCE verifier for the callback exchange (local + desktop Login Kit).
-        response.set_cookie(
-            key=PKCE_COOKIE,
-            value=verifier,
-            max_age=600,
-            httponly=True,
-            samesite="lax",
-            path="/",
-        )
+        if verifier:
+            response.set_cookie(
+                key=PKCE_COOKIE,
+                value=verifier,
+                max_age=600,
+                httponly=True,
+                samesite="lax",
+                path="/",
+            )
         response.set_cookie(
             key=REDIRECT_COOKIE_TT,
             value=redirect,

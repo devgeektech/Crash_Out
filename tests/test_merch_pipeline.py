@@ -190,6 +190,31 @@ class MerchPipelineTest(unittest.TestCase):
         self.assertEqual(self.ep.merch_mockup_url, drop["design_preview_url"])
         self.assertEqual(drop["products"], [])
 
+    def test_previews_keep_a_mockup_for_each_color(self):
+        self._designed()
+        created = self._connect()
+        real = printify_client.create_product.side_effect
+
+        def create(**kwargs):
+            product = real(**kwargs)
+            colors = {10: "Black", 11: "Black", 12: "White", 13: "White", 14: "Navy"}
+            product["variants"] = [
+                {"id": vid, "title": f"M / {colors.get(vid, 'Black')}", "is_enabled": True}
+                for vid in kwargs.get("variant_ids") or []
+            ]
+            product["images"] = [
+                {"src": f"https://img/{product['id']}-{color}.jpg", "is_default": True,
+                 "variant_ids": [vid for vid in kwargs.get("variant_ids") or [] if colors.get(vid) == color]}
+                for color in dict.fromkeys(colors.get(vid, "Black") for vid in kwargs.get("variant_ids") or [])
+            ]
+            return product
+
+        printify_client.create_product.side_effect = create
+        self._previews(("oversized-tee",), colors=["Black", "White"], sizes=["M"])
+        tee = next(p for p in pipeline.episode_design_view(self.ep)["products"] if p["blank_id"] == "oversized-tee")
+        self.assertEqual([shot["color"] for shot in tee["mockups"]], ["Black", "White"])
+        self.assertEqual(len(created), 1)
+
     def test_previews_create_drafts_from_raw_products(self):
         drop = self._designed()
         store.save_drop_product({"drop_id": drop["id"], "blank_id": "cap", "status": "designed"})
@@ -216,6 +241,7 @@ class MerchPipelineTest(unittest.TestCase):
         view = pipeline.episode_design_view(self.ep)
         self.assertTrue(view["reviewing"])
         self.assertTrue(all(p["mockup_url"].startswith("https://img/") for p in view["products"]))
+        self.assertTrue(all(p["mockups"] for p in view["products"]))
         self.assertEqual({p["print_file_url"] for p in view["products"]}, {drop["design_url"]})
 
     def test_editing_replaces_only_changed_drafts(self):
@@ -272,33 +298,59 @@ class MerchPipelineTest(unittest.TestCase):
             return work()
         return patch.object(pipeline, "_start_job", side_effect=run)
 
-    def test_episode_design_uses_episode_punchline_once(self):
+    def test_design_uses_the_chosen_settings(self):
         self.ep.merch_punchline = "Meeting crashout"
+        view = pipeline.episode_design_view(self.ep)
+        self.assertEqual(view["design_form"]["values"]["punchline"], "Meeting crashout")
+        self.assertEqual(view["design_form"]["values"]["character_id"], "gary")
+        self.assertIsNone(pipeline.episode_drop("ep_1"))
+        form = {"punchline": "New line here", "character_id": "chloe", "pose": "custom",
+                "pose_custom": "Holding a trophy", "template": "round-badge", "description": "Mostly purple"}
         with self._sync_jobs(), patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")) as gen:
-            first = pipeline.ensure_episode_design(self.ep)
-            again = pipeline.ensure_episode_design(self.ep)
-            self.assertEqual(gen.call_count, 1)
-            self.assertEqual(first["id"], again["id"])
-            self.assertEqual(first["punchline"], "Meeting crashout")
-            self.assertEqual(first["character_id"], "gary")
+            done = self._client().post("/ui/merch/ep_1/design", data=form)
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(gen.call_args.args[1:], ("New line here", "chloe"))
+        self.assertEqual(gen.call_args.kwargs["pose"], "Holding a trophy")
+        self.assertIn("round badge", gen.call_args.kwargs["template"])
+        self.assertEqual(gen.call_args.kwargs["description"], "Mostly purple")
+        self.assertEqual(self.ep.merch_punchline, "New line here")
+        view = pipeline.episode_design_view(self.ep)
+        self.assertIsNone(view["design_form"])
+        self.assertTrue(view["can_redesign"])
+        again = pipeline.episode_design_view(self.ep, editing=True)["design_form"]["values"]
+        self.assertEqual((again["pose"], again["pose_custom"], again["template"]), ("custom", "Holding a trophy", "round-badge"))
 
-            self.ep.merch_punchline = "New line here"
-            self.assertEqual(pipeline.episode_design_view(self.ep)["action"], "")
-            changed = pipeline.ensure_episode_design(self.ep)
-        self.assertEqual(changed["id"], first["id"])
-        self.assertEqual(changed["punchline"], "New line here")
-        self.assertEqual(len(store.list_drops("ep_1")), 1)
+    def test_invalid_design_settings_are_refused(self):
+        good = {"punchline": "Meeting crashout", "character_id": "gary"}
+        for bad in ({"punchline": "no"}, {"character_id": "nobody"}, {"pose": "custom"}, {"template": "x"}):
+            with self.assertRaises(ValueError):
+                pipeline.generate_episode_design(self.ep, {**good, **bad})
+        page = self._client().post("/ui/merch/ep_1/design", data={**good, "punchline": "no", "description": "Keep me"})
+        self.assertIn("5 to 60 characters", page.text)
+        self.assertIn("Keep me", page.text)
+        self.assertIsNone(pipeline.episode_drop("ep_1"))
+
+    def test_failed_redesign_keeps_image_and_settings(self):
+        drop = self._designed()
+        with self._sync_jobs(), patch.object(designer, "generate", side_effect=RuntimeError("boom")):
+            after = pipeline.generate_episode_design(self.ep, {"punchline": "Another line", "character_id": "chloe"})
+        self.assertEqual((after["status"], after["design_url"], after["punchline"], after["character_id"]),
+                         ("designed", drop["design_url"], "Meeting crashout", "gary"))
+        self.assertEqual(self.ep.merch_punchline, "Meeting crashout")
 
     def test_view_states(self):
-        self.assertEqual(pipeline.episode_design_view(self.ep)["action"], "Create merch image")
         drop = self._designed()
         view = pipeline.episode_design_view(self.ep)
         self.assertEqual([d["url"] for d in view["designs"]], [drop["design_url"]])
-        self.assertEqual(view["action"], "")
         self.assertTrue(view["selecting"])
         store.save_drop({**drop, "status": "design_failed", "error_message": "boom"})
         view = pipeline.episode_design_view(self.ep)
-        self.assertEqual((view["action"], view["error"]), ("Try again", "boom"))
+        self.assertTrue(view["design_form"])
+        self.assertEqual(view["error"], "boom")
+        store.save_drop_product({"drop_id": drop["id"], "blank_id": "hoodie", "printify_product_id": "x"})
+        self.assertIsNotNone(pipeline.episode_design_view(self.ep, editing=True)["design_form"])
+        store.save_drop({**drop, "status": "live"})
+        self.assertIsNone(pipeline.episode_design_view(self.ep, editing=True)["design_form"])
 
     def test_failed_regeneration_keeps_previous_design(self):
         drop = self._designed()
@@ -334,7 +386,11 @@ class MerchPipelineTest(unittest.TestCase):
 
         def create(**kwargs):
             pid = f"pf{next(counter)}"
-            created[pid] = {**kwargs, "id": pid, "images": [{"src": f"https://img/{pid}.jpg", "is_default": True}]}
+            images = [{"src": f"https://img/{pid}.jpg", "is_default": True, "variant_ids": list(kwargs.get("variant_ids") or [])}]
+            created[pid] = {
+                **kwargs, "id": pid, "images": images,
+                "variants": [{"id": vid, "title": "M / Black", "is_enabled": True} for vid in kwargs.get("variant_ids") or []],
+            }
             return created[pid]
 
         def publish(pid):
@@ -426,6 +482,13 @@ class MerchPartsTest(unittest.TestCase):
             printify_client.upload_image("a.png", url="https://s3/a.png")
         self.assertEqual(req.call_args.args[1], "/uploads/images.json")
         self.assertEqual(req.call_args.kwargs["json"]["url"], "https://s3/a.png")
+
+    def test_prompt_includes_design_choices(self):
+        prompt = designer.build_prompt("Hello there", "gary", pose="shrugging", template="a round badge",
+                                       description="Mostly purple")
+        for part in ("Pose: shrugging.", "Layout template: a round badge.", "Mostly purple"):
+            self.assertIn(part, prompt)
+        self.assertIn("Choose the pose", designer.build_prompt("Hello there", "gary"))
 
     def test_placement_fits_area(self):
         spot = printify_client.placements("i", 1000, 2000, 1000, 1000)[0]

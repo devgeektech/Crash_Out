@@ -2491,7 +2491,7 @@ def build_research_context(
     # US-only gate even on stale in-memory boards (e.g. India Gen Z culture hits).
     viral_cards = [c for c in viral_cards if _card_is_us_relevant(c)]
     cards = [c for c in cards if _card_is_us_relevant(c)]
-    # Find Trends and the daily run clear pasted topics from the board.
+    # The daily 06:00 EST run clears pasted topics from the board.
     cleared = cleared_brief_urls()
     if cleared:
         viral_cards = [c for c in viral_cards if str(c.get("url") or "") not in cleared]

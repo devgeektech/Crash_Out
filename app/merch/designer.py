@@ -27,18 +27,30 @@ def _size() -> str:
     return (os.getenv("MERCH_IMAGE_SIZE") or _SIZE).strip()
 
 
-def build_prompt(punchline: str, character_id: str, *, transparent: bool = True) -> str:
-    # Only the punchline and character go in: raw episode text can trip image moderation.
+def build_prompt(punchline: str, character_id: str, *, transparent: bool = True,
+                 pose: str = "", template: str = "", description: str = "") -> str:
+    # Raw episode text stays out: it can trip image moderation.
 
     entry = find_character(character_id) or {}
     name = entry.get("name") or character_id.title()
+    acting = (
+        f"Pose: {pose}." if pose
+        else "Choose the pose and facial expression that best act out the punchline."
+    )
     layout = (
         f"The attached image is the official model sheet of {name}. Create one complete, original "
-        "merchandise graphic that will be printed on t-shirts, hoodies, mugs and caps. Choose the pose "
-        "and facial expression that best act out the punchline. Show the character from the waist or "
-        "chest up, large and expressive, integrated with the lettering into a single compact composition "
-        "that stays readable at a small size."
+        f"merchandise graphic that will be printed on t-shirts, hoodies, mugs and caps. {acting} "
+        "Show the character from the waist or chest up, large and expressive, integrated with the "
+        "lettering into a single compact composition that stays readable at a small size."
     )
+    direction = []
+    if template:
+        direction.append(f"Layout template: {template}.")
+    if description:
+        direction.append(f"Art direction from the designer: {description}")
+    if direction:
+        direction.append("Follow this direction for the artwork only. Never write it as text in the image, "
+                         "and keep the rules below.")
     background = (
         "The area around the graphic is fully transparent."
         if transparent
@@ -47,6 +59,7 @@ def build_prompt(punchline: str, character_id: str, *, transparent: bool = True)
     )
     lines = [
         layout,
+        *direction,
         f"Draw {name} exactly as on the model sheet: same face shape, eyes, hairstyle, proportions and "
         f"outfit. {name} is the only character.",
         f'Lettering, spelled exactly and in full: "{punchline.upper()}". Use big, bold, highly legible '
@@ -82,7 +95,8 @@ def _request(api_key: str, refs: List[Tuple[str, bytes]], prompt: str, size: str
     )
 
 
-def _render(ep: Any, api_key: str, punchline: str, character_id: str) -> Image.Image:
+def _render(ep: Any, api_key: str, punchline: str, character_id: str,
+            direction: Optional[Dict[str, str]] = None) -> Image.Image:
     path = composer.pose_path(character_id)
     if not path:
         raise RuntimeError(f"No reference image for {character_id}.")
@@ -91,7 +105,7 @@ def _render(ep: Any, api_key: str, punchline: str, character_id: str) -> Image.I
     size = _size()
     transparent = True
     for _attempt in range(3):
-        prompt = build_prompt(punchline, character_id, transparent=transparent)
+        prompt = build_prompt(punchline, character_id, transparent=transparent, **(direction or {}))
         resp = _request(api_key, refs, prompt, size, transparent)
         if resp.status_code == 200:
             body = resp.json()
@@ -101,7 +115,7 @@ def _render(ep: Any, api_key: str, punchline: str, character_id: str) -> Image.I
         lowered = error.lower()
         if "moderation_block" in lowered:
             raise RuntimeError(
-                "OpenAI's safety system declined this design. Try again or edit the merch punchline."
+                "OpenAI's safety system declined this design. Try again or edit the merch line or description."
             )
         if resp.status_code == 400 and transparent and ("background" in lowered or "transparen" in lowered):
             transparent = False
@@ -164,29 +178,33 @@ def read_text(ep: Any, api_key: str, image: Image.Image) -> Optional[str]:
         return None
 
 
-def _render_transparent(ep: Any, api_key: str, punchline: str, character_id: str) -> Image.Image:
+def _render_transparent(ep: Any, api_key: str, punchline: str, character_id: str,
+                        direction: Optional[Dict[str, str]] = None) -> Image.Image:
     for _attempt in range(2):
-        image = composer.clear_background(_render(ep, api_key, punchline, character_id))
+        image = composer.clear_background(_render(ep, api_key, punchline, character_id, direction))
         if composer.has_transparency(image):
             return image
         logger.info("Merch image for %s came back without a transparent background", ep.id)
     raise RuntimeError("The merch image did not come out with a transparent background. Try again.")
 
 
-def generate(ep: Any, punchline: str, character_id: str) -> Tuple[Image.Image, str, str]:
+def generate(ep: Any, punchline: str, character_id: str, *, pose: str = "", template: str = "",
+             description: str = "") -> Tuple[Image.Image, str, str]:
     """Return (print-ready image, source, note)."""
+    direction = {k: v for k, v in (("pose", pose), ("template", template), ("description", description)) if v}
     api_key = artwork.api_key_for(ep)
     if not api_key:
         art = composer.prepare_print(composer.compose_fallback(punchline, character_id))
-        return art, "fallback", "No OpenAI key is set, so a basic layout was used."
+        skipped = " The pose, template and description were not applied." if direction else ""
+        return art, "fallback", f"No OpenAI key is set, so a basic layout was used.{skipped}"
 
     note = ""
-    image = _render_transparent(ep, api_key, punchline, character_id)
+    image = _render_transparent(ep, api_key, punchline, character_id, direction)
     seen = read_text(ep, api_key, image)
     if seen is not None and not text_matches(punchline, seen):
         logger.info("Merch lettering mismatch for %s; regenerating once", ep.id)
         try:
-            image = _render_transparent(ep, api_key, punchline, character_id)
+            image = _render_transparent(ep, api_key, punchline, character_id, direction)
             seen = read_text(ep, api_key, image)
         except Exception as exc:
             logger.warning("Merch regeneration failed: %s", exc)

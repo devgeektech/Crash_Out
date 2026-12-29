@@ -745,16 +745,6 @@ def _apply_social_form(ep: Episode, form: Any) -> None:
     ep.social_posts = posts
 
 
-def start_merch_image(ep: Episode) -> None:
-    """Kick off the episode's merch image. Publishing never depends on it."""
-    try:
-        from app.merch.pipeline import ensure_episode_design
-
-        ensure_episode_design(ep)
-    except Exception:
-        logger.exception("Merch image generation could not start for %s", ep.id)
-
-
 def _merch_publishes_with_episode() -> bool:
     try:
         from app.merch.pipeline import stores_ready
@@ -2210,7 +2200,14 @@ def ui_home(request: Request, timeframe: str = "24h"):
 
         merch_dash = dashboard_snapshot()
     except Exception:
-        merch_dash = {"connected": False, "live_product_count": 0, "live_drop_count": 0, "shop_name": ""}
+        merch_dash = {
+            "connected": False,
+            "live_product_count": 0,
+            "live_drop_count": 0,
+            "shop_name": "",
+            "catalog_url": "/merch-products",
+            "store_url": "",
+        }
 
     return templates.TemplateResponse(
         request,
@@ -2575,12 +2572,16 @@ def _signal_ids_with_pitch(user_id: Optional[int] = None) -> set:
     }
 
 
-def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str, Any]:
+def _suggestions_view(
+    q: str, category: str, status: str, page: int, sort: str = ""
+) -> Dict[str, Any]:
     """Template values shared by the Suggestions page and its HTMX list."""
     from app.infra.suggestions import (
+        SORT_OPTIONS,
         STATUSES,
         list_reviewed_pitches,
         list_suggestions,
+        normalize_sort,
         reset_to_new,
     )
 
@@ -2590,7 +2591,10 @@ def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str
         if row["pitch_signal_id"] not in pitched:
             reset_to_new(row["id"])
 
-    suggestions = list_suggestions(page=page, category=category, search=q, status=status)
+    sort = normalize_sort(sort)
+    suggestions = list_suggestions(
+        page=page, category=category, search=q, status=status, sort=sort
+    )
     for item in suggestions["items"]:
         item["has_pitch"] = item["pitch_signal_id"] in pitched
 
@@ -2599,7 +2603,9 @@ def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str
         "search": q.strip(),
         "selected_category": category.strip(),
         "selected_status": status if status in STATUSES else "",
+        "selected_sort": sort,
         "statuses": STATUSES,
+        "sort_options": SORT_OPTIONS,
     }
 
 
@@ -2611,9 +2617,34 @@ def _suggestions_list_response(request: Request, view: Dict[str, Any], toast: st
     )
 
 
+@router.get("/suggestions/list", response_class=HTMLResponse)
+def ui_suggestions_list(
+    request: Request,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    sort: str = "",
+    page: int = 1,
+):
+    """HTMX: refreshed Suggestions table for live search and filters."""
+    if not get_current_user(request):
+        return HTMLResponse("", status_code=401)
+
+    return templates.TemplateResponse(
+        request,
+        "partials/suggestions_list.html",
+        {"request": request, **_suggestions_view(q, category, status, page, sort)},
+    )
+
+
 @router.get("/suggestions", response_class=HTMLResponse)
 def ui_suggestions_page(
-    request: Request, q: str = "", category: str = "", status: str = "", page: int = 1
+    request: Request,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    sort: str = "",
+    page: int = 1,
 ):
     """Submissions from the public website's suggestion form."""
     if not get_current_user(request):
@@ -2622,7 +2653,9 @@ def ui_suggestions_page(
     return templates.TemplateResponse(
         request,
         "suggestions.html",
-        _shell_context(request, "suggestions", **_suggestions_view(q, category, status, page)),
+        _shell_context(
+            request, "suggestions", **_suggestions_view(q, category, status, page, sort)
+        ),
     )
 
 
@@ -2633,6 +2666,7 @@ def ui_suggestion_create_pitch(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: create a pitch from a suggestion (same path as a Trend Research manual topic)."""
@@ -2644,7 +2678,7 @@ def ui_suggestion_create_pitch(
 
     def _done(toast: str, kind: str):
         return _suggestions_list_response(
-            request, _suggestions_view(q, category, status, page), toast, kind
+            request, _suggestions_view(q, category, status, page, sort), toast, kind
         )
 
     row = get_suggestion(suggestion_id)
@@ -2700,6 +2734,7 @@ def ui_reject_suggestion(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: mark one suggestion Rejected and return the refreshed list."""
@@ -2711,7 +2746,7 @@ def ui_reject_suggestion(
     rejected = reject_suggestion(suggestion_id)
     return _suggestions_list_response(
         request,
-        _suggestions_view(q, category, status, page),
+        _suggestions_view(q, category, status, page, sort),
         "Suggestion rejected" if rejected else "This suggestion can no longer be rejected",
         "ok" if rejected else "info",
     )
@@ -2724,6 +2759,7 @@ def ui_delete_suggestion(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: delete one suggestion and return the refreshed list with a toast."""
@@ -2735,7 +2771,7 @@ def ui_delete_suggestion(
     deleted = delete_suggestion(suggestion_id)
     return _suggestions_list_response(
         request,
-        _suggestions_view(q, category, status, page),
+        _suggestions_view(q, category, status, page, sort),
         "Suggestion deleted" if deleted else "That suggestion was already deleted",
         "ok" if deleted else "info",
     )
@@ -3647,6 +3683,44 @@ def ui_agent0_research(
     return _render_agent0_workspace(request, stage=0)
 
 
+@router.post("/ui/agent0/signals/{signal_id}/delete", response_class=HTMLResponse)
+def ui_agent0_delete_signal(request: Request, signal_id: str):
+    """Remove one Manual topic or Suggestion from Trend Research after confirmation."""
+    from app.auth.middleware import current_user_id
+    from app.trends.research_ui import (
+        _cached_board_base,
+        _topic_id_for,
+        clear_raw_feed_cache,
+        get_active_signal_id,
+        get_selected_signal_ids,
+        set_active_signal,
+        set_selected_signal_ids,
+        signal_id_for,
+    )
+    from app.trends.store import delete_manual_brief, load_manual_briefs
+
+    sid = str(signal_id or "").strip()
+    brief = next(
+        (
+            item
+            for item in load_manual_briefs()
+            if sid in {signal_id_for(item), _topic_id_for([item])}
+        ),
+        None,
+    )
+    if not brief or not delete_manual_brief(url=str(brief.get("url") or ""), manual_id=str(brief.get("manual_id") or "")):
+        return _render_research_panel(request, toast="That topic is no longer on the board.", toast_kind="error")
+
+    user_id = current_user_id(request)
+    selected = [item for item in get_selected_signal_ids(request.session, user_id=user_id) if item != sid]
+    set_selected_signal_ids(request.session, selected, user_id=user_id)
+    if str(get_active_signal_id(request.session) or "") == sid:
+        set_active_signal(request.session, "")
+    clear_raw_feed_cache()
+    _cached_board_base(force=True)
+    return _render_research_panel(request, toast="Topic deleted.", toast_kind="ok")
+
+
 @router.post("/ui/agent0/signals/{signal_id}/open", response_class=HTMLResponse)
 def ui_agent0_open_signal(request: Request, signal_id: str):
     """Open detail and single-select this topic on All signals (no Select button)."""
@@ -4064,6 +4138,7 @@ def _suggestions_after_action(request: Request, toast: str, kind: str):
         first.get("category", ""),
         first.get("status", ""),
         int(page) if page.isdigit() else 1,
+        first.get("sort", ""),
     )
     return _suggestions_list_response(request, view, toast, kind)
 
@@ -6102,7 +6177,6 @@ def ui_approve_gateway_3(request: Request):
         set_production_status(ep, "review")
         ep.studio_ui_stage = 4
         state_manager.save()
-        start_merch_image(ep)
     except Exception as exc:
         return render(
             request,

@@ -51,6 +51,9 @@ DESIGN_FIELDS = (
     "cap_preview_url",
     "design_source",
     "design_note",
+    "design_pose",
+    "design_template",
+    "design_description",
 )
 
 STATUS_LABELS = {
@@ -145,6 +148,25 @@ def _dec(value: str) -> str:
         return decrypt_secret(raw) or ""
     except Exception:
         return ""
+
+
+def _mockups(raw: Any) -> List[Dict[str, str]]:
+    rows = raw or []
+    if isinstance(rows, str):
+        try:
+            rows = json.loads(rows)
+        except Exception:
+            rows = []
+    if not isinstance(rows, list):
+        return []
+    shots = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if url:
+            shots.append({"color": str(item.get("color") or ""), "url": url})
+    return shots
 
 
 def _ids(raw: Any) -> List[int]:
@@ -545,7 +567,7 @@ def list_drop_products(drop_id: str) -> List[Dict[str, Any]]:
     )
     if rows is None:
         rows = [r for r in (_read_json().get("products") or []) if r.get("drop_id") == drop_id]
-    return [{**r, "variant_ids": _ids(r.get("variant_ids"))} for r in rows]
+    return [{**r, "variant_ids": _ids(r.get("variant_ids")), "mockup_urls": _mockups(r.get("mockup_urls"))} for r in rows]
 
 
 def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -558,6 +580,7 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
         "retail_price_usd": float(payload.get("retail_price_usd") or 0),
         "print_file_url": str(payload.get("print_file_url") or ""),
         "mockup_url": str(payload.get("mockup_url") or ""),
+        "mockup_urls": _mockups(payload.get("mockup_urls")),
         "printify_image_id": str(payload.get("printify_image_id") or ""),
         "printify_product_id": str(payload.get("printify_product_id") or ""),
         "shopify_product_id": str(payload.get("shopify_product_id") or ""),
@@ -575,14 +598,15 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                     """
                     INSERT INTO merch_drop_products (
                         id, drop_id, blank_id, title, retail_price_usd, print_file_url, mockup_url,
-                        printify_image_id, printify_product_id, shopify_product_id, shopify_handle,
+                        mockup_urls, printify_image_id, printify_product_id, shopify_product_id, shopify_handle,
                         shopify_url, status, error_message, variant_ids, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
                     ON CONFLICT (id) DO UPDATE SET
                         title = EXCLUDED.title,
                         retail_price_usd = EXCLUDED.retail_price_usd,
                         print_file_url = EXCLUDED.print_file_url,
                         mockup_url = EXCLUDED.mockup_url,
+                        mockup_urls = EXCLUDED.mockup_urls,
                         printify_image_id = EXCLUDED.printify_image_id,
                         printify_product_id = EXCLUDED.printify_product_id,
                         shopify_product_id = EXCLUDED.shopify_product_id,
@@ -601,6 +625,7 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                         row["retail_price_usd"],
                         row["print_file_url"],
                         row["mockup_url"],
+                        json.dumps(row["mockup_urls"]),
                         row["printify_image_id"],
                         row["printify_product_id"],
                         row["shopify_product_id"],
@@ -702,6 +727,16 @@ def live_products_by_episode() -> Dict[str, List[Dict[str, Any]]]:
     return found
 
 
+def storefront_url(conn: Optional[Dict[str, Any]] = None) -> str:
+    """Public Shopify storefront URL from the connected shop domain."""
+    info = conn if conn is not None else get_connections()
+    domain = str(info.get("shopify_store_domain") or "").strip()
+    if not domain and info.get("shopify_shop"):
+        domain = f"{info['shopify_shop']}.myshopify.com"
+    domain = domain.replace("https://", "").replace("http://", "").strip().strip("/")
+    return f"https://{domain}" if domain else ""
+
+
 def dashboard_snapshot() -> Dict[str, Any]:
     conn = get_connections()
     drops = list_drops()
@@ -718,6 +753,8 @@ def dashboard_snapshot() -> Dict[str, Any]:
         "shopify_connected": bool(conn.get("shopify_connected")),
         "printify_connected": bool(conn.get("printify_connected")),
         "shop_name": conn.get("shop_name") or conn.get("shopify_store_domain") or conn.get("shopify_shop"),
+        "catalog_url": "/merch-products",
+        "store_url": storefront_url(conn),
         "drop_count": len(drops),
         "live_drop_count": len([d for d in drops if d.get("status") == "live"]),
         "live_product_count": live_products,
