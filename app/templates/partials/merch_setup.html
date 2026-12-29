@@ -1,0 +1,88 @@
+{% from "partials/merch_options.html" import summary %}
+<div id="merch-setup" class="merch-setup">
+    {% if error %}<p class="merch-error" role="alert">{{ error }}</p>{% endif %}
+    {% if notice %}<p class="merch-notice" role="status">{{ notice }}</p>{% endif %}
+
+    {% if connected %}
+    <div class="merch-setup-add">
+        <label class="field">
+            <span class="field-label">Add a product from the Printify catalog</span>
+            <input
+                class="input"
+                type="search"
+                name="q"
+                placeholder="Search for tote bag, hoodie, poster…"
+                autocomplete="off"
+                hx-get="/ui/merch-setup/search"
+                hx-trigger="input changed delay:350ms, search"
+                hx-target="#merch-setup-results"
+                hx-swap="innerHTML"
+                hx-sync="this:replace"
+            >
+        </label>
+        <div id="merch-setup-results" aria-live="polite"></div>
+    </div>
+    <div id="merch-setup-editor">
+        {% if editor %}{% with error='' %}{% include "partials/merch_setup_editor.html" %}{% endwith %}{% endif %}
+    </div>
+    {% else %}
+    <p class="merch-products-hint">Connect Printify in <a href="/settings?focus=publishing#publishing">Settings</a> to add or edit merch products.</p>
+    {% endif %}
+
+    {% if not groups %}
+    <p class="merch-products-hint">No merch products yet.</p>
+    {% endif %}
+    <div class="merch-groups">
+    {% for g in groups %}
+    <div class="merch-catalog-group">
+        <div class="merch-catalog-group-head">
+            <h6>{{ g.label }}</h6>
+            <span class="merch-option-meta">{{ g.products|length }}</span>
+        </div>
+        <ul class="merch-catalog-grid merch-setup-list">
+            {% for p in g.products %}
+            <li class="merch-option">
+                <div class="merch-option-main">
+                    {% if p.image_url %}<img src="{{ p.image_url }}" alt="" loading="lazy">{% endif %}
+                    <span class="merch-option-text">
+                        <span class="merch-option-title">{{ p.label }}</span>
+                        {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
+                        <span class="merch-option-meta">Selling price ${{ '%.2f'|format(p.retail_price_usd or 0) }}</span>
+                    </span>
+                </div>
+                {% if p.error %}
+                <p class="merch-error merch-option-error">{{ p.error }}</p>
+                {% elif p.available %}
+                {{ summary(p.available.colors|select('in', p.chosen_colors)|list, p.available.sizes|select('in', p.chosen_sizes)|list, p.swatches) }}
+                <div class="merch-variant-row">
+                    <span class="merch-variant-name">Cost</span>
+                    <span class="merch-option-meta">{{ p.pricing.cost if p.pricing else 'Not available yet' }}</span>
+                </div>
+                {% if p.pricing %}
+                <div class="merch-variant-row">
+                    <span class="merch-variant-name">Profit</span>
+                    <span class="merch-option-meta {{ 'is-loss' if p.pricing.loss else '' }}">{{ p.pricing.profit }} ({{ p.pricing.margin }})</span>
+                </div>
+                {% endif %}
+                {% endif %}
+                {% if connected %}
+                <div class="merch-setup-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" aria-label="Details for {{ p.label }}"
+                        hx-get="/ui/merch-setup/details?blank_id={{ p.id|urlencode }}"
+                        hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this">Details</button>
+                    <button class="btn btn-ghost btn-sm" type="button" aria-label="Edit {{ p.label }}"
+                        hx-get="/ui/merch-setup/editor?blank_id={{ p.id|urlencode }}"
+                        hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this">Edit</button>
+                    <button class="btn btn-ghost btn-sm" type="button" aria-label="Remove {{ p.label }}"
+                        hx-post="/ui/merch-setup/remove" hx-vals='{"blank_id": "{{ p.id }}"}'
+                        hx-confirm="Remove this product from your merch list? Products already created stay in Printify."
+                        hx-target="#merch-setup" hx-swap="outerHTML" hx-disabled-elt="this">Remove</button>
+                </div>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endfor %}
+    </div>
+</div>

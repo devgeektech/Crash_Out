@@ -6,9 +6,10 @@
     <div class="page-head">
         <div>
             <h1>Suggestions</h1>
-            <p class="muted">What website visitors say made them crash out.</p>
+            <p class="muted">Stories submitted by website visitors. Suggestions older than 30 days are removed automatically.</p>
         </div>
         <form class="page-head-actions suggestions-filters" method="get" action="/suggestions">
+            <input type="hidden" name="sort" value="{{ selected_sort }}">
             <select class="input" name="category" aria-label="Filter by category" onchange="this.form.submit()">
                 <option value="">All categories</option>
                 {% for c in suggestions.categories %}
@@ -21,10 +22,11 @@
                 <option value="{{ s }}" {% if s == selected_status %}selected{% endif %}>{{ s }}</option>
                 {% endfor %}
             </select>
-            <input class="input" type="search" name="q" value="{{ search }}" placeholder="Search name, email or story..." aria-label="Search suggestions">
-            <button type="submit" class="btn btn-sm btn-primary">Search</button>
-            {% if search or selected_category or selected_status %}
-            <a class="btn btn-sm btn-ghost" href="/suggestions">Clear</a>
+            <input class="input" type="search" name="q" value="{{ search }}" placeholder="Search words or meaning" aria-label="Search suggestions" autocomplete="off" data-suggestions-search>
+            {% if search or selected_category or selected_status or selected_sort != 'newest' %}
+            <a class="btn btn-sm btn-ghost" href="/suggestions" data-suggestions-clear>Clear</a>
+            {% else %}
+            <a class="btn btn-sm btn-ghost" href="/suggestions" data-suggestions-clear hidden>Clear</a>
             {% endif %}
         </form>
     </div>

@@ -1,0 +1,22 @@
+{% if error %}
+<p class="merch-error" role="alert">{{ error }}</p>
+{% elif q|length >= 2 and not results %}
+<p class="merch-products-hint">No Printify catalog products match “{{ q }}”.</p>
+{% elif results %}
+<ul class="merch-search-results">
+    {% for r in results %}
+    <li>
+        <button type="button" class="merch-search-result"
+            hx-get="/ui/merch-setup/editor?blueprint_id={{ r.id }}{% if episode_id %}&amp;episode_id={{ episode_id|urlencode }}{% endif %}"
+            hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this"
+            hx-on::after-request="if (event.detail.successful) { document.getElementById('merch-setup-results').replaceChildren(); document.querySelector('.merch-setup-add input').value = ''; }">
+            {% if r.image %}<img src="{{ r.image }}" alt="" loading="lazy">{% endif %}
+            <span class="merch-option-text">
+                <span class="merch-option-title">{{ r.title }}</span>
+                <span class="merch-option-meta">{{ [r.brand, r.model]|select|join(' ') }}</span>
+            </span>
+        </button>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}

@@ -449,7 +449,10 @@ class AgentMOrchestrator:
             # Human approves Script & Merch
             script_data = payload.get("script", episode.script)
             concept = episode.selected_concept or {}
-            episode.merch_punchline = self.prefer_pitch_merch_hook(script_data, concept)
+            chosen = ""
+            if isinstance(script_data, dict) and script_data.get("merch_punchline_edited"):
+                chosen = str(script_data.get("merch_punchline_trigger") or "").strip()
+            episode.merch_punchline = chosen or self.prefer_pitch_merch_hook(script_data, concept)
             passed, reason = self.validate_script_qa(script_data)
             if not passed:
                 raise ValueError(reason)

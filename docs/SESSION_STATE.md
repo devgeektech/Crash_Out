@@ -8,14 +8,441 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `5933d64` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-29 18:45 — Character-only merch images
+- Leaving the Custom merch line empty in the merch Design settings generates an image of the chosen character, or the whole cast, with no lettering.
+- Preset templates drop their lettering for these designs, and the lettering check is skipped. The offline fallback layout also shows only the character.
+- The episode keeps its own punchline. Products get a character-based title. An empty line is refused when the character is None.
+- Files: `app/merch/designer.py`, `app/merch/composer.py`, `app/merch/design_options.py`, `app/merch/pipeline.py`, `app/merch/suggestions.py`, `app/merch/routes.py`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:39 — Images for merch poses and templates
+- Created example images for the 10 poses and 8 templates with the configured GPT image model, stored in `app/static/assets/merch-options/`.
+- The Pose and Template fields in the merch Design settings now open an image grid and show the chosen image. The plain dropdown remains when no images exist.
+- `python -m app.merch.option_images` creates missing images; pass option ids or `--force` to redo them.
+- Files: `app/merch/option_images.py`, `app/merch/design_options.py`, `app/paths.py`, `app/templates/partials/merch_design_form.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/static/assets/merch-options/`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:32 — Readable, dismissable merch errors
+- Raw connection errors already saved on merch are shown as a short message.
+- An error left by a failed change on usable merch can be dismissed with an × button.
+- Files: `app/merch/network.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:29 — Retry merch requests that cannot connect
+- A brief DNS outage made merch image generation and the Printify catalog fail with a raw connection error.
+- OpenAI image and Printify requests now retry twice when the connection could not be opened. Requests that may have reached the server are not resent.
+- The UI shows a short message asking to check the internet connection.
+- Files: `app/merch/network.py`, `app/merch/designer.py`, `app/merch/printify_client.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:26 — Recover from a stuck dev server reload
+- The merch form failed with a missing `punchlines` value because the dev server's reload hung and kept running old code with the new templates. The stuck worker was restarted.
+- On Windows, `run.py` now forces the worker to stop if a reload takes longer than 8 seconds, and limits graceful shutdown to 3 seconds.
+- Files: `run.py`.
+
+### 2026-12-29 18:21 — Three punchline suggestions per episode
+- Each episode now has three merch punchline suggestions: the original punchline and two alternatives written from its dialogue. They are stored on the script as `merch_punchline_suggestions`.
+- New scripts get them when written; existing episodes load them the first time the dropdown is shown. Without OpenAI, short phrases from the dialogue are used.
+- Suggestions follow the merch line limits and the script check that a key word is spoken in the dialogue.
+- The dropdown appears on the Scriptwriter step and as the Merch line in the merch Design settings, with a Custom option for typing your own.
+- Files: `app/merch/suggestions.py`, `app/agents/agent_1_scriptwriter.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/ui.py`, `app/templates/partials/punchline_select.html`, `app/templates/partials/merch_design_form.html`, `app/templates/partials/stages/stage_2.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_punchline_suggestions.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:15 — None and All in the merch character selection
+- Added None and All to the Character dropdown in the merch Design settings, stored as `none` and `all` in `character_id`.
+- None generates a text-only design through OpenAI image generations, hides Pose, and uses text-only template wording.
+- All sends every character's reference image and the height chart to generate a group design.
+- The offline fallback supports both. Products are titled "Crash Out '…'", and All joins each character's collection.
+- Files: `app/merch/composer.py`, `app/merch/design_options.py`, `app/merch/designer.py`, `app/merch/pipeline.py`, `app/templates/partials/merch_design_form.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/studio/characters.py`, `app/public_api/services/characters.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:08 — Transparent Characters Library portraits on live
+- Applied only the transparent portrait change to live and restarted `crashout.service`. The other local work stays local.
+- Verified the live Characters Library shows the transparent portraits.
+- Backup: `/home/ubuntu/deploy-backups/20261229_123727_character_display/`.
+- Files: `app/studio/character_display.py`, `app/studio/characters.py`, `app/ui.py`, `app/paths.py`, `app/templates/characters.html`, `app/static/css/app.css`, `.gitignore`, `tests/test_character_display.py`.
+
+### 2026-12-29 18:04 — Transparent portraits in the Characters Library
+- The roster and editor preview show transparent character portraits. Matching transparent sources or uploads are used when available, and otherwise a plain white background is removed.
+- The stored Vidu reference portraits keep their white background. Display copies are cached in the ignored `characters/display/` folder.
+- Files: `app/studio/character_display.py`, `app/studio/characters.py`, `app/ui.py`, `app/paths.py`, `app/templates/characters.html`, `app/static/css/app.css`, `.gitignore`, `tests/test_character_display.py`.
+
+### 2026-12-29 17:59 — Editing and grouping merch with live and new products
+- Edit print and Edit stay available while new drafts wait beside live products. Edits to live products go to Shopify, and the new products remain drafts.
+- The merch card and the product editor list New products and Live on Shopify in separate groups.
+- Files: `app/merch/pipeline.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_options_editor.html`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 17:49 — Edit print and product Edit on the merch card
+- Edit Merch is now Edit print and opens the original Design settings form, including for live merch. Regenerating a live print replaces the design on the existing Printify products and sends the new previews to Shopify. Variants and prices stay the same, and a failed update can be retried.
+- An Edit button after Add more opens the products already on the merch so their colors, sizes and prices can be changed. Live changes go to Shopify. Draft changes update the previews, and drafts can be removed there. This replaces the earlier add-only editor and the Edit selection button.
+- Selected color and size chips are solid pink, and both edit buttons use a pink accent.
+- Files: `app/merch/pipeline.py`, `app/merch/printify_client.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_design_form.html`, `app/templates/partials/merch_options_editor.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 17:38 — Merch publishing status and live Edit Merch
+- Preview refresh now reads the Printify product's own colors and saves only the mockup columns. It had recognized only the default colors and rewritten the whole product row, which could put a stale "Waiting for Shopify" status back over a live one.
+- Failed and waiting merch states show their reason on the card. Failed merch requests also show an inline error.
+- Publishing to Shopify shows a loader immediately on click and while the job runs, and each product being sent reads "Publishing…".
+- Live merch has an Edit Merch button that adds colors or sizes to live products and adds new products. The image, existing variants, and their prices stay unchanged. New variants are added in Printify and only variants and images are republished to Shopify.
+- Files: `app/merch/pipeline.py`, `app/merch/printify_client.py`, `app/merch/store.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 18:47 — Tech stack document
+- Added an overview of the technologies used by the application.
+- Files: `docs/TECH_STACK.md`.
+
+### 2026-12-29 17:08 — Account that can open every user's episodes
+- Created the `vikasrana.geeks@gmail.com` account on local and production.
+- Accounts listed in `ALL_EPISODES_USER_EMAILS` can see and work on episodes created by any user. Episodes keep their original owner.
+- Those accounts use the main studio account's API keys and social connections, so signing in does not copy the social tokens.
+- Production backup: `/home/ubuntu/deploy-backups/20261229_113610_all_episodes_user/`.
+- Files: `app/access.py`, `app/state.py`, `app/ui.py`, `app/studio/generation.py`, `app/merch/routes.py`, `app/core/catalog.py`, `app/auth/users.py`, `app/publish/account_store.py`, `app/infra/openai_usage.py`, `.env`, `.env.example`, `tests/test_access.py`.
+
+### 2026-12-29 16:29 — Merch regeneration uses the same loader
+- Regenerating a merch image now shows the same spinner and placeholder cards as a first generation.
+- The loader's styles ship inside the card, so a page opened before a stylesheet update still displays it.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`.
+
+### 2026-12-29 16:26 — Loading state while merch is being created
+- While a merch image is generated, the Merch Image card shows a spinner in the image area and placeholder product cards beside it.
+- Creating previews and publishing to Shopify show a small spinner next to the progress message.
+- Polling keeps the image loader in place so its animation does not restart.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+
+### 2026-12-29 15:49 — Add more products to existing episode merch
+- The Merch Image card has an Add more button beside Products, including when the merch is already live on Shopify.
+- Add more lists the Merch Products not yet on that merch and can search the Printify catalog. A catalog product picked there is also saved to Merch Products.
+- Only the new products get Printify draft previews. Existing products are left unchanged, and publishing sends just the new ones to Shopify.
+- On live merch, failed new previews can be retried and the new drafts can be removed.
+- Files: `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_setup_editor.html`, `app/templates/partials/merch_setup_search.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 15:38 — Merch Products shows Printify details, cost and profit
+- Each Merch Products card now shows the selling price, the Printify cost range and the profit with margin for the selected colors and sizes.
+- A new Details panel, also available inside the editor, shows the catalog gallery, description, features, care instructions, print provider and location, printing method, production and handling time, print areas and shipping rates.
+- The editor recalculates cost, profit and margin as the selling price, colors or sizes change, and highlights a loss.
+- Printify's catalog API has no production cost, so costs come from the newest matching product in the Printify shop. Items with no shop product yet say the cost will appear after the first one is created.
+- Files: `app/merch/printify_client.py`, `app/merch/catalog.py`, `app/merch/routes.py`, `app/templates/partials/merch_details.html`, `app/templates/partials/merch_setup_details.html`, `app/templates/partials/merch_setup.html`, `app/templates/partials/merch_setup_editor.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 15:26 — .env.example lists every environment key
+- Added the two keys from `.env` that were missing and the other settings the app reads. Secrets and account identifiers are left empty.
+- Files: `.env.example`.
+
+### 2026-12-29 15:21 — TikTok Connect requests only approved scopes
+- TikTok's authorize page stayed on its loading spinner because Connect requested `user.info.profile` and `user.info.stats`, which the production app does not have.
+- Connect now requests `user.info.basic,video.upload,video.publish` on local and live. The dashboard's fallback TikTok profile lookup uses only basic fields.
+- Verified Connect in Chrome on local and live; both show TikTok Connected. Live backup: `/home/ubuntu/deploy-backups/20261229_095032_tiktok_scopes/`.
+- Files: `app/config.py`, `app/publish/tiktok.py`, `app/studio/channel_metrics.py`, `.env.example`, `docs/CLIENT_OAUTH_LOCAL_REDIRECTS.md`.
+
+### 2026-12-29 15:14 — TikTok Connect uses the current app credentials
+- TikTok Connect now reads the client key and secret from `.env`. A saved TikTok account no longer replaces them with an older sandbox key.
+- PKCE is sent only for localhost redirects. The live HTTPS redirect uses the web Login Kit parameters.
+- Cleared the local sandbox TikTok connection and synced `.env.local` to the new app credentials.
+- Applied the same OAuth change on live and restarted `crashout.service`. Backup: `/home/ubuntu/deploy-backups/20261229_084052_tiktok_oauth_flow/`.
+- Files: `app/publish/tiktok.py`, `app/publish/account_store.py`, `app/publish/oauth_routes.py`, `app/auth/users.py`.
+
+### 2026-12-29 13:23 — Live TikTok app credentials updated
+- Copied the new TikTok client key and secret from local `.env` into live `/var/www/Crash_Out/.env`. The live redirect stays `https://admin.crashout.tv/oauth/tiktok/callback`.
+- Updated the stored TikTok account credentials and cleared the old tokens, because they belonged to the previous app. Restarted `crashout.service`. Login returned 200, and the live authorize URL uses the new client key.
+- Backup: `/home/ubuntu/deploy-backups/20261229_075829_tiktok_oauth/`.
+
+### 2026-12-29 13:22 — Suggestions intro explains the 30-day cleanup
+- The Suggestions subtitle now says these are stories from website visitors, and that suggestions older than 30 days are removed automatically.
+- Files: `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 13:18 — Suggestions search matches words and related meaning
+- Suggestions search runs as you type. It matches individual words, word starts, related terms such as boss/manager, and embedding similarity when OpenAI is available.
+- Files: `app/infra/suggestions.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/static/js/ui.js`.
+
+### 2026-12-29 13:15 — Suggestions header is shorter and search sits with the filters
+- The Suggestions intro is one short line. The Sort dropdown and Search button are gone. Search sits on the filter row and runs when Enter is pressed.
+- Status and Submitted Date still sort from the column headers.
+- Files: `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:40 — Suggestions table uses Sr.No. and can be sorted
+- The Suggestions table shows Sr.No. instead of the database ID. Numbers follow the current page and sort order.
+- Status and Submitted Date can be sorted from the column headers or the Sort dropdown. Filters and row actions keep the chosen sort.
+- Files: `app/infra/suggestions.py`, `app/ui.py`, `app/templates/suggestions.html`, `app/templates/partials/suggestions_list.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:20 — Suggestions older than 30 days are removed
+- The Suggestions list drops submissions older than 30 days. The app deletes them on startup, when the list loads, and once an hour after that.
+- Files: `app/infra/suggestions.py`, `app/main.py`, `app/templates/suggestions.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 13:12 — Manual topic delete uses a trash icon
+- Pasted Manual brief and Suggestion rows show a trash icon instead of a Delete label. The icon still opens the Confirm / Cancel alert.
+- Files: `app/templates/partials/stages/stage_0_research.html`, `app/static/css/app.css`.
+
+### 2026-12-29 13:10 — Delete on Manual / Suggestions topics
+- Pasted Manual brief and Suggestion rows show Delete instead of the inspect arrow. Delete opens a Confirm / Cancel alert, then removes that topic from Trend Research.
+- Files: `app/templates/partials/stages/stage_0_research.html`, `app/ui.py`, `app/trends/store.py`, `app/static/{js/ui.js,css/app.css}`.
+
+### 2026-12-29 13:05 — Find Trends keeps Manual / Suggestions; job alerts wait to return
+- Find Trends refreshes All signals, Mainstream, and Social proof. Pasted Manual / Suggestions topics stay until the 06:00 EST Agent 0 schedule.
+- Closing a sticky script or pitch alert hides it, then it can appear again after 12 seconds if that job is still running.
+- Files: `app/trends/{scheduler,mockup_job,research_ui}.py`, `app/infra/temporal.py`, `app/static/js/ui.js`, `tests/test_trend_manual_refresh.py`.
+
+### 2026-12-29 13:00 — Dashboard Catalog and Store chips are links
+- On the dashboard merch cards, Catalog opens the Merch Products page. Store opens the connected Shopify storefront in a new tab.
+- Files: `app/templates/dashboard.html`, `app/templates/partials/dashboard_merch_sales.html`, `app/merch/{store,routes}.py`, `app/ui.py`, `app/static/css/app.css`.
+
+### 2026-12-29 12:55 — Merch product cards stay the same size
+- Merch Products cards share one height. Long color lists stay on one line and end with +N more. Opening that control lists every color without changing the card size.
+- Files: `app/templates/partials/{merch_options,merch_setup,merch_catalog_picker}.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+
+### 2026-12-29 12:50 — Merch card Edit Merch and Manage buttons
+- Edit Merch sits under Download print file and reopens the design settings. Unpublished Printify drafts can be edited; generating a new image removes those drafts.
+- Manage is a button on the right of the merch heading, sized to that heading. The Products count no longer includes the Manage link.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/merch/pipeline.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 12:45 — Printify previews show every selected color
+- Printify already created every selected color. The review card kept only the first mockup, so the other colors were hidden.
+- Each product preview now shows one front mockup per selected color. Existing drafts pick up the missing color previews when the card loads.
+- Files: `migrations/011_merch_color_mockups.sql`, `app/merch/{pipeline,store}.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 12:05 — Approved Pitches column renamed to Current Stage
+- The Approved Pitches table header now reads Current Stage instead of Status.
+- Files: `app/templates/partials/stages/stage_0_history.html`, `app/templates/partials/page_skeletons.html`.
+
+### 2026-12-29 11:25 — Merch Products moved to the sidebar
+- Merch Products is now its own left-sidebar menu and page at `/merch-products`. Settings no longer includes that section.
+- Manage and Add products links from the Publishing merch card go to the new page. The page links to Settings when Printify is not connected.
+- Files: `app/templates/merch_products.html`, `app/templates/base.html`, `app/templates/settings.html`, `app/templates/partials/{merch_setup,merch_image_card,merch_catalog_picker,page_skeletons}.html`, `app/merch/routes.py`, `app/static/js/ui.js`.
+
+### 2026-12-29 11:20 — Design settings before generating the merch image
+- Approving the master video no longer starts the merch image. The Merch Image section first asks for the merch line, character, pose, template, and an optional description, then generates on request.
+- Pose and template are preset lists with a Custom option. All choices go into the image prompt and are saved on the drop.
+- Edit design reopens the settings until products exist in Printify. A failed regeneration keeps the earlier image.
+- Files: `migrations/010_merch_design_choices.sql`, `app/merch/{design_options,designer,pipeline,routes,store}.py`, `app/ui.py`, `app/main.py`, `app/templates/partials/{merch_design_form,merch_image_card,page_skeletons}.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 19:06 — Approved Pitches status shows the current agent
+- The Status column on Approved Pitches now names the agent the episode is at, such as A1 Scriptwriter or A3 Publishing & Merchandising, using the same stage the Open button resumes.
+- Files: `app/ui.py`, `app/templates/partials/stages/stage_0_history.html`.
+
+### 2026-12-28 18:52 — Removed store links from the merch card
+- The Publishing step no longer lists Shopify store links under the merch products. The links are still saved.
+- Files: `app/templates/partials/merch_image_card.html`, `app/merch/pipeline.py`, `app/static/css/app.css`.
+
+### 2026-12-28 18:30 — Social platform logos on the Publishing step
+- Replaced the YT, TT, and IG labels on the social cards with the YouTube, TikTok, and Instagram logos.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/css/app.css`.
+
+### 2026-12-28 18:05 — Merch built from raw Printify catalog products
+- Replaced the picker of existing Printify products with raw catalog products configured in a new Settings section, Merch products (search the catalog, set provider, colors, sizes, and price).
+- On the Publishing step, each selected product can have its colors, sizes, and price adjusted. Create previews makes Printify drafts and shows mockups; Approve queues them for Shopify with the episode, or Publish to Shopify now sends them immediately. Edit selection replaces only changed drafts.
+- Printify image upload now sends the file contents, because Printify failed to fetch signed S3 links.
+- Dashboard Total Merch Sales now comes from Printify orders.
+- Files: `migrations/009_merch_raw_products.sql`, `app/merch/{catalog,pipeline,routes,store,printify_client,sales}.py`, `app/templates/settings.html`, `app/templates/dashboard.html`, `app/templates/partials/{merch_image_card,merch_catalog_picker,merch_options,merch_setup,merch_setup_search,merch_setup_editor,dashboard_merch_sales}.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 15:27 — Cleaner Printify option labels
+- Option rows in the merch picker are labeled Colors and Sizes, and product details load in parallel.
+- Files: `app/merch/catalog.py`.
+
+### 2026-12-28 15:23 — Grouped Printify products and showed their options
+- The merch picker groups the user's Printify products by category and shows each product's enabled colors, sizes, and other options.
+- Files: `app/merch/catalog.py`, `app/merch/routes.py`, `app/templates/partials/merch_catalog_picker.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 14:15 — Merch picker lists only the user's Printify products
+- The picker now shows the products under My products in the connected Printify shop instead of the full Printify catalog.
+- Each selected product is used as a template: the new product keeps its blueprint, print provider, enabled variants, per-variant prices, and print area, and gets the episode's merch image.
+- Products created by the app are tagged `crash-out-studio` and left out of the picker. Templates are stored as `pf-<product id>` blanks.
+- Files: `app/merch/catalog.py`, `app/merch/printify_client.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_image_card.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 14:10 — Simplified Printify/Shopify settings card
+- Renamed the Shopify settings card to Printify/Shopify and kept only the Printify token input. The Shopify-linked Printify shop is found automatically.
+- A connected token is shown as a short masked value (`••••...abcd`).
+- Tidied the product picker against the live Printify catalog: removed tie-dye tees, blankets, steins, color-changing mugs, and duplicate entries.
+- Files: `app/templates/settings.html`, `app/static/css/app.css`, `app/merch/routes.py`, `app/merch/pipeline.py`, `app/merch/store.py`, `app/merch/catalog.py`, `app/publish/credentials.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 13:55 — Printify product selection beside the merch image
+- The merch card on the Publishing step loads the Printify catalog beside the image, grouped into T-shirts, hoodies, sweatshirts, mugs, and caps, with filtering and search.
+- Approve creates the selected products in Printify with the merch image, choosing a print provider and black/white variants. They are published to Shopify when the episode is published.
+- New drops no longer get the fixed set of five products; selected catalog products are stored as `bp-<blueprint id>` blanks.
+- Printify can be connected on its own; Shopify app credentials are optional.
+- Files: `app/merch/catalog.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/merch/store.py`, `app/merch/printify_client.py`, `app/publish/credentials.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/settings.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-28 13:29 — Removed the Merch punchline/Title badge
+- The Scriptwriter step no longer shows the "Merch punchline/Title" badge beside the punchline.
+- Files: `app/templates/partials/stages/stage_2.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:28 — Removed the account connection hint on Publishing
+- The "Connect or disconnect accounts in Settings." line under the platform status cards is gone.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:28 — Merch image Approve button and editable punchline
+- The merch image card now has an Approve button on the right with Download print file below it. Removed the "Used on all products" label and the update-punchline action.
+- Only an approved merch image is sent to Printify and Shopify.
+- A punchline edited on the Scriptwriter step is kept when Generate Video/Poster is clicked.
+- Files: `app/merch/pipeline.py`, `app/merch/routes.py`, `app/merch/store.py`, `app/ui.py`, `app/agents/agent_m_orchestrator.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:21 — One transparent merch image for every product
+- Removed the separate cap design. One transparent image is created per episode and used on all products, including the cap.
+- An image that comes back without a transparent background is generated once more, and rejected if it is still opaque.
+- The Publishing step shows the single image on a checkerboard.
+- Files: `app/merch/designer.py`, `app/merch/composer.py`, `app/merch/pipeline.py`, `app/merch/store.py`, `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `.env.example`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 13:14 — Automatic merch image, Merch Drops page removed
+- Approving the master video now creates the episode's merch image in the background from the script step's merch punchline. The Publishing step shows the image and its cap version and refreshes on its own while they are created.
+- Removed the `/merch` pages, punchline candidates, design review, design upload and the Approve Shopify button. A finished image is ready straight away.
+- When Printify and Shopify are connected, publishing the episode also sends the merch image to them, matching products in the Printify catalog automatically.
+- Dropped the placeholder hoodie mockup and per-product previews.
+- Files: `app/merch/*` (`candidates.py` replaced by `punchline.py`), `app/ui.py`, `app/main.py`, `app/agents/agent_3_publisher.py`, `app/publish/service.py`, `app/templates/partials/merch_image_card.html`, `partials/stages/stage_4.html`, `partials/page_skeletons.html`, `dashboard.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `docs/ARCHITECTURE.md`, `tests/test_merch_pipeline.py`. Removed `merch.html`, `merch_drop.html`, `merch_catalog.html`, `partials/merch_drop_body.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:46 — Instagram OAuth production readiness
+- Requests that arrive through a reverse proxy always use the production Instagram callback, so the local HTTPS listener only runs for direct local requests.
+- Files: `app/publish/oauth_routes.py`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:42 — Instagram OAuth works on the local server
+- Local Instagram Connect ended on a 404 at `admin.crashout.tv`, because production does not have the relay yet.
+- Local servers now use their own HTTPS listener at `https://localhost:8443/oauth/instagram/callback`, which hands the login to the local HTTP server. The production relay was removed. `https://localhost:8443/oauth/instagram/callback` was added to Meta's Valid OAuth Redirect URIs.
+- The listener uses a localhost-only certificate in `data/local_tls/`, trusted for this Windows user.
+- Validation: `tests/test_instagram_oauth.py` passes. A full Instagram login in Chrome returned to the local server and connected `@crashout.fans`.
+- Files: `app/publish/instagram_local_relay.py`, `oauth_routes.py`, `instagram_oauth.py`, `app/auth/middleware.py`, `app/config.py`, `app/paths.py`, `app/main.py`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:35 — Instagram Connect goes straight to OAuth
+- The Crash Out Meta app's existing **Instagram API (Unified Login)** configuration (`1155736340715465`) is now the default for app `1877136729970201` and is set in the local `.env`. `INSTAGRAM_CONFIG_ID` still overrides it.
+- The **Meta app setup** form and its save route were removed. The Instagram card in Settings now shows only Connect, Reconnect and Disconnect, like YouTube and TikTok.
+- Meta requires HTTPS redirects, so a local server sends the login to the production callback with its loopback address signed into the OAuth state. Production verifies the signature and hands the login back. This works once production runs the same code.
+- Validation: `tests/test_instagram_oauth.py` passes (8 tests). Reconnect in Settings opened Meta's login with the configuration ID.
+- Files: `app/publish/instagram_oauth.py`, `oauth_routes.py`, `credentials.py`, `account_store.py`, `app/auth/routes.py`, `app/auth/middleware.py`, `app/templates/settings.html`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 12:00 — Instagram connects through Meta OAuth
+- Instagram Connect used to reuse a saved token, and the dashboard reconnected Instagram on its own after a Disconnect.
+- Connect now opens Meta's Instagram Unified Login at `/oauth/instagram/start`. `/oauth/instagram/callback` checks the OAuth state, exchanges the code, reads the shared Instagram accounts and stores the token encrypted in `social_accounts` (`.env` only when Postgres is unavailable).
+- Disconnect removes the Instagram token from the database and `.env`. The dashboard no longer reconnects Instagram and only shows live stats while connected.
+- The manual token form in Settings is replaced by **Meta app setup** (App ID, App Secret, login configuration ID). `INSTAGRAM_CONFIG_ID` is new. An existing connection stays active until it is disconnected.
+- Validation: `tests/test_instagram_oauth.py` passes with Meta mocked. The Graph lookups were checked with the current token. The full login needs a configuration ID and an HTTPS redirect.
+- Files: `app/publish/instagram_oauth.py`, `oauth_routes.py`, `tokens.py`, `account_store.py`, `credentials.py`, `instagram.py`, `service.py`, `app/auth/routes.py`, `app/studio/analytics.py`, `app/config.py`, `app/templates/settings.html`, `partials/page_skeletons.html`, `.env.example`, `docs/Instagram_Connectivity.md`, `tests/test_instagram_oauth.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 11:48 — Scriptwriter flags only copied dialogue lines and keeps character slang
+- Agent 1 was retrying scripts over short phrases such as "poll says". The repetition check flagged any 2–4 word phrase seen in two earlier episodes, Character Library lexicon words, and repeated scene titles. "poll" came from the pitch itself; no hardcoded dialogue is sent to the scriptwriter.
+- The check now compares whole dialogue lines. It flags a line of at least five words that is identical or nearly identical to a line in an earlier episode. Shared words, slang, and lexicon entries pass, and the merch hook is left out of the comparison. Scene titles are no longer checked.
+- Each roster line now includes that character's lexicon as vocabulary-style examples. Chloe is described as using Gen Z slang. Whole-line catchphrases are still not sent.
+- The final-attempt rewrite now changes only the copied dialogue lines, and the duplicate retry warning was removed.
+- Validation: `tests/test_scriptwriter_repetition.py` passes; a mocked generation accepted a shared phrase on the first try and rewrote only a copied line. No saved script was flagged against its predecessors.
+- Files: `app/agents/agent_1_scriptwriter.py`, `tests/test_scriptwriter_repetition.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-28 11:30 — AI merch designs in S3 and a sturdier Printify/Shopify pipeline
+- Approving a punchline now starts an AI design: OpenAI draws the whole graphic (character, pose, backing and lettering) on a transparent background, plus a wide version for caps. The character and pose pickers and the pose uploads are gone. Up to two Drops per episode.
+- The Drop page shows the design on black and white with Approve, Reject, Regenerate and Upload. Approved designs wait as "Approved, ready to publish" until Shopify and Printify are connected.
+- Merch images are written straight to S3 under `outputs/merch/` and served through signed links. Local disk is used only when S3 is not configured.
+- Five default products in black and white: T-shirt, Hoodie, Sweatshirt, Mug and Cap. A Printify catalog picker and auto-match replace typing IDs.
+- Printify upload endpoint fixed, large files go by S3 link, retries reuse created products, and products wait in a pending state until Shopify confirms them. Shopify API moved to 2026-10 and missing collections are created.
+- Website shop links point to the episode's live product.
+- Files: `app/merch/*`, `migrations/008_merch_ai_design.sql`, `app/templates/merch*.html`, `partials/merch_drop_body.html`, `partials/stages/stage_4.html`, `settings.html`, `app/main.py`, `app/paths.py`, `app/ui.py`, `app/agents/agent_3_publisher.py`, `app/public_api/`, `app/static/css/app.css`, `.env.example`, `docs/PUBLIC_API.md`, `tests/test_merch_pipeline.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 19:31 — Episode Management Show/Hide restored
+- Episode Management again has a Website column with Shown / Hidden and Hide / Show. Hide takes the episode off the public website list; Show puts it back. YouTube playback is unchanged: the Next.js site still lists whatever the public API returns and plays that record's `youtube_video_id`.
+- The Shopify branch had dropped the column and the `web_records` context. The hide/show backend was still in place.
+- Files: `app/ui.py`, `app/templates/episodes.html`, `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:51 — Credits OpenAI opens on 7d and loads on arrival
+- Credits Usage now opens the OpenAI card on the 7-day window. Opening `/credits` fetches that window automatically, so the spend and token totals appear without clicking a chip.
+- Files: `app/ui.py`, `app/templates/credits.html`, `app/templates/partials/credits_openai_card.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:49 — Page loading layouts aligned with the live admin pages
+- Agent M loading now uses the same hero, KPI tiles, jump bar, HITL cards, log board, Temporal block, and agent roster as the live board. At desktop width those blocks land on the same positions as the loaded page.
+- The other admin loading placeholders were checked against their live pages and corrected where the layout jumped: Dashboard, Trend Research, Studio history and stages, Episode Management, episode records, Characters, Suggestions, Settings, Credits, and Notifications. Scriptwriter, Animation, Characters, Settings, and Notifications now match the live section heights.
+- Files: `app/templates/partials/page_skeletons.html`, `app/templates/partials/skeleton_macros.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:28 — Task loading layout aligned with the live page
+- The Task & Schedule loading placeholder now uses the same banner, wrapping subtitle, four metric tiles, pill filters, Completed table columns, and three-column Today / Upcoming Tasks cards as the live page. At desktop width the banner, filters, completed card, and queue cards land on the same positions as the loaded page.
+- Files: `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 18:05 — Task loading skeleton matches the live page
+- The Task & Schedule loading layout now follows the live page: banner title and actions on one row, four metric tiles, agent filter pills, the Completed table card, and the three-column Today and Upcoming Tasks cards.
+- Files: `app/templates/partials/page_skeletons.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:57 — Queue cards fill the row and timing sits at the bottom
+- Today and Upcoming Tasks headings now use the dark body color. Cadence and time lines, including Continuous Real-Time and Continuous 24/7 Heartbeat, sit at the bottom of each card in bold. The queue grid uses three wide columns so six cards fill two complete rows.
+- Files: `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:53 — Live queue renamed and timing text darkened
+- The queue section is now titled Live queue and Upcoming Tasks. Next is labeled Upcoming Tasks, with a little extra space above that group. Cadence lines such as Continuous Real-Time, and time windows such as Tomorrow 06:00 EST (America/New_York), now use the dark body color.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:46 — Live queue items render as cards
+- Live queue & next runs now shows each Today and Next item as its own card, with the agent, status, task, target, and cadence or time window. Agent filters and paging still refresh the same section.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:42 — Task page drops the section heading and stats
+- Task & Schedule no longer shows the Per-Agent heading, its short line, the Completed and Success Rate cards, or “Showing real completed executions with final status.” Agent selection now sits above the Completed and Live queue cards and still refreshes both.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:40 — Task heading and stats sit above the cards
+- The Task & Schedule heading, its short line, and the Completed and Success Rate stats now sit above the cards. The Completed and Live queue cards start below that header. Agent filters stay on the Completed card and still refresh both cards.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:38 — Last 24 hours and live queue are separate cards
+- Task & Schedule now keeps Completed (Last 24 Hours) in its own card and Live queue & next runs in a second card. Agent filters still refresh both cards together.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:36 — Task queue is one card
+- Task & Schedule now shows one “Live queue & next runs” card instead of the separate Today and Tomorrow cards. Today lists the live agent, task, target, and status. Next lists the upcoming run, time window, and status. Pagination stays on each group when there is more than one page.
+- Files: `app/templates/partials/agent_m_tasks_section.html`, `app/static/css/app.css`, `app/templates/partials/page_skeletons.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:32 — Agent M, Tasks, and Settings helper lines stay on one row
+- Agent M and the Settings publishing and Telegram notes now use the full panel width so each highlighted description sits on one row on a wide desktop. The Task & Schedule banner line is shorter: “A0 to A4 studio flow, plus Agent M. Last 24 hours, today, and tomorrow.” The publishing note is shorter so it fits that same row.
+- Files: `app/templates/agent_m.html`, `app/templates/tasks_schedule.html`, `app/templates/settings.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:26 — Website details helper copy stays on one row
+- Gate 4 Website details now shows one helper line: visitors see the episode after it reaches Episode Management, and a title change still renames it everywhere except merch text and posts already published. The line uses the full panel width so it stays on a single row on a wide desktop.
+- Files: `app/templates/partials/episode_website_form.html`, `app/static/css/app.css`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:21 — Removed the Website details “Not live yet” tag
+- Website details no longer shows the orange “Not live yet” badge on Gate 4 or the episode record. The note that the episode goes on the website once it reaches Episode Management is unchanged.
+- Files: `app/templates/partials/episode_website_form.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:14 — Website details categories match the suggestion form
+- Website details now uses the same ten categories as `POST /api/public/suggestions`: Tech Burnout, Work Drama, School Stress, Family Chaos, Dating & Relationships, Roommate Wars, Neighbor & HOA Beef, Money Problems, Customer Service, Everything Else. Old episode slugs map onto those labels. The public episode `category` field and filter use the same labels; legacy slug filters still work.
+- Files: `app/public_api/services/episodes.py`, `app/public_api/services/admin.py`, `app/public_api/services/sync.py`, `app/public_api/routes/episodes.py`, `migrations/007_website_suggestion_categories.sql`, `docs/PUBLIC_API.md`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:08 — Gate 4 Reset sits before Approve all
+- Social platforms now has a Reset button immediately before Approve all. Reset clears YouTube, TikTok, and Instagram approvals, puts those cards back to Approve, and keeps the current scroll position. Published cards stay Published. Shopify approval is unchanged.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `app/ui.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 17:02 — Gate 4 Approve stays put and flips to Approved at once
+- Clicking Approve YouTube, TikTok, Instagram, Shopify, or Approve all now marks the card Approved immediately and keeps the current scroll position. The save no longer rebuilds the whole Studio workspace.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/static/js/ui.js`, `app/ui.py`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 16:42 — Removed Merch Drops from the sidebar
+- The admin sidebar no longer lists Merch Drops. `/merch` is still reachable from Gate 4 and the dashboard.
+- Files: `app/templates/base.html`.
+- Local only. Not committed, not deployed.
+
+### 2026-12-24 16:38 — Live: pulled master `097405f`
+- Fast-forwarded `/var/www/Crash_Out` from `3a55372` to `097405f` and restarted `crashout.service`. Login, public homepage, episodes, and characters returned 200.
+- This brings live the required `consent_accepted` field on `POST /api/public/suggestions`. Missing/`false` returned 422. A verification submit with `true` stored consent, timestamp, and policy version `2026-12-24`, then the test row was deleted. Migration `006_suggestion_consent.sql` applied.
+- Backup: `~/deploy-backups/20261224_110825-pull-master/` (`db.sql`, `.env`, `git_head.txt`).
+- Local session note only. Not committed.
 
 ### 2026-12-24 16:34 — Suggestions form: required consent_accepted
 - `POST /api/public/suggestions` now requires `consent_accepted: true`. Missing, `false`, or a non-boolean is `422` with `errors.consent_accepted`. Accepted rows store `consent_accepted`, server-side `consent_accepted_at`, and `consent_policy_version` (`2026-12-24`, or `SUGGESTION_CONSENT_POLICY_VERSION`).
 - Existing suggestions keep `consent_accepted = false` with no timestamp. The website Next.js form already sends the boolean.
 - Files: `app/public_api/routes/suggestions.py`, `app/infra/suggestions.py`, `migrations/006_suggestion_consent.sql`, `docs/PUBLIC_API.md`, `.env.example`.
 - Validation: local TestClient against Postgres. Missing/`false`/`"true"` returned 422; `true` returned 201 and stored consent, timestamp, and policy version. Test row deleted.
-- Local only. Not committed, not deployed.
+- Live as of the `097405f` pull above.
 
 ### 2026-12-24 14:05 — Public API: YouTube video IDs for website playback
 - Homepage `latest_episodes`, the episodes list, episode detail, `next_episode`, `more_like_this`, and character `highlight_episodes` now include `youtube_video_id`. Existing fields stay, including `video_url` and `view_count`. Homepage cards also include `thumbnail_url` (same image as `poster_url`). Nested next/more cards also include `id`.

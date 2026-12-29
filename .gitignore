@@ -111,3 +111,5 @@ characters/library.json.tmp
 docs/_make_credentials_xlsx.py
 docs/*credentials*.xlsx
 
+# Generated transparent portraits for the Characters Library.
+characters/display/

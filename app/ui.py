@@ -84,6 +84,7 @@ from app.paths import (
     scene_file_candidates,
 )
 from app.auth.middleware import get_current_user
+from app.access import can_access_episode
 from app.state import Episode, state_manager
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
@@ -201,13 +202,24 @@ def _get_unread_notifications_count(user_id: Optional[int] = None) -> int:
 from app.studio.naming import episode_date, episode_title_only, strip_stamps
 from app.studio.rename import rename_everywhere
 from app.studio.naming import pitch_name_only as _pitch_name_only
+from app.studio.naming import youtube_title_only as _youtube_title_only
 
 templates.env.globals["static_cache_bust"] = _static_cache_bust
+
+
+def _punchline_picker(ep, current=""):
+    from app.merch import suggestions
+
+    return suggestions.view(ep, current)
+
+
+templates.env.globals["punchline_picker"] = _punchline_picker
 templates.env.globals["get_total_credits_used"] = _get_total_credits_used
 templates.env.globals["get_vidu_credit_balance"] = _get_vidu_credit_balance
 templates.env.globals["get_pending_hitl_count"] = _get_pending_hitl_count
 templates.env.globals["get_unread_notifications_count"] = _get_unread_notifications_count
 templates.env.globals["pitch_name_only"] = _pitch_name_only
+templates.env.globals["youtube_title_only"] = _youtube_title_only
 templates.env.filters["episode_title"] = episode_title_only
 templates.env.filters["episode_date"] = episode_date
 templates.env.filters["strip_stamps"] = strip_stamps
@@ -691,11 +703,87 @@ def _channel_is_published(ep: Episode, channel: str) -> bool:
 
 def _all_publish_channels_approved(ep: Episode) -> bool:
     approvals = _ensure_publish_approvals(ep)
-    return all(bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS)
+    return all(bool(approvals.get(key)) for key in SOCIAL_PUBLISH_KEYS)
 
 
 def _all_publish_channels_published(ep: Episode) -> bool:
-    return all(_channel_is_published(ep, key) for key in PUBLISH_APPROVAL_KEYS)
+    return all(_channel_is_published(ep, key) for key in SOCIAL_PUBLISH_KEYS)
+
+
+def _parse_publish_tags(raw: Any) -> List[str]:
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
+    return [part.strip() for part in str(raw or "").split(",") if part.strip()]
+
+
+def _wants_json(request: Request) -> bool:
+    accept = str(request.headers.get("accept") or "").lower()
+    return "application/json" in accept
+
+
+def _publish_approval_payload(ep: Episode, message: str) -> Dict[str, Any]:
+    approvals = _ensure_publish_approvals(ep)
+    return {
+        "ok": True,
+        "message": message,
+        "approvals": {key: bool(approvals.get(key)) for key in PUBLISH_APPROVAL_KEYS},
+        "social_all_approved": _all_publish_channels_approved(ep),
+    }
+
+
+def _apply_social_form(ep: Episode, form: Any) -> None:
+    """Save Gate 4 social copy from the editable platform cards."""
+    if form is None:
+        return
+    posts = dict(ep.social_posts or {}) if isinstance(ep.social_posts, dict) else {}
+    yt = dict(posts.get("youtube_shorts") or {}) if isinstance(posts.get("youtube_shorts"), dict) else {}
+    tt = dict(posts.get("tiktok") or {}) if isinstance(posts.get("tiktok"), dict) else {}
+    ig = dict(posts.get("instagram_reels") or {}) if isinstance(posts.get("instagram_reels"), dict) else {}
+    if "yt_title" in form:
+        yt["title"] = _youtube_title_only(str(form.get("yt_title") or ""))
+    if "yt_description" in form:
+        yt["description"] = str(form.get("yt_description") or "").strip()
+    if "yt_tags" in form:
+        yt["tags"] = _parse_publish_tags(form.get("yt_tags"))
+    if "tt_caption" in form:
+        tt["caption"] = str(form.get("tt_caption") or "").strip()
+    if "ig_caption" in form:
+        ig["caption"] = str(form.get("ig_caption") or "").strip()
+    posts["youtube_shorts"] = yt
+    posts["tiktok"] = tt
+    posts["instagram_reels"] = ig
+    ep.social_posts = posts
+
+
+def _merch_publishes_with_episode() -> bool:
+    try:
+        from app.merch.pipeline import stores_ready
+        from app.publish.service import publish_mode
+
+        return publish_mode() != "dummy" and stores_ready()
+    except Exception:
+        return False
+
+
+def _finalize_gateway_4(ep: Episode) -> None:
+    orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
+    orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
+    seeding_campaign = seeder_agent.generate_seeding_campaign(
+        episode_title=ep.title,
+        merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
+    )
+    ep.seeding_drafts = seeding_campaign
+    ep.status = "WAITING_GATEWAY_5"
+    ep.current_gateway = 5
+    ep.studio_ui_stage = 4
+    if _merch_publishes_with_episode():
+        try:
+            from app.merch.pipeline import publish_episode_design
+
+            if publish_episode_design(ep):
+                orchestrator.log(ep.id, "Sending the merch image to Printify and Shopify...")
+        except Exception:
+            logger.exception("Merch publishing could not start for %s", ep.id)
 
 
 def _publish_tab_from_request(request: Request, override: Optional[str] = None) -> str:
@@ -1321,12 +1409,33 @@ def _format_queue_status(ep: Optional[Episode]) -> str:
     return status_raw.replace("_", " ").title() if status_raw else "Draft"
 
 
+_AGENT_LABELS = {
+    0: "A0 Approved Pitches",
+    1: "A1 Scriptwriter",
+    2: "A2 Animation & Rendering",
+    3: "A3 Publishing & Merchandising",
+    4: "A4 Community & Promotion",
+}
+
+
+def _format_agent_status(ep: Optional[Episode]) -> str:
+    """The agent an episode is at, named like the studio steps (A0 to A4)."""
+    if not ep:
+        return "Not started"
+    prod = str(getattr(ep, "production_status", None) or "").strip().lower()
+    gw = int(getattr(ep, "current_gateway", 1) or 1)
+    if prod == "published" or str(getattr(ep, "status", "") or "").upper() == "COMPLETED" or gw >= 6:
+        return "Published"
+    # Studio stages 1 to 5 are agents A0 to A4; stage 0 is Trend Research, before A0.
+    return _AGENT_LABELS.get(max(0, _stage_for_selected_episode(ep) - 1), _AGENT_LABELS[0])
+
+
 def _catalog_cards(user_id: Optional[int] = None) -> list:
     cards = []
     for index, item in enumerate(list_catalog_items(user_id=user_id), start=1):
         related = _related_episodes_for_item(item)
         if user_id is not None:
-            related = [e for e in related if e.user_id == int(user_id)]
+            related = [e for e in related if can_access_episode(e.user_id, user_id)]
         latest = _pick_best_related_episode(related)
         if latest:
             _attach_local_renders(latest)
@@ -1357,7 +1466,7 @@ def _catalog_cards(user_id: Optional[int] = None) -> list:
                 "id_num": card_id_num,
                 "episode": latest,
                 "concepts": (latest.available_concepts if latest and latest.available_concepts else None) or concepts_for_catalog(item.get("id")),
-                "episode_status": _format_queue_status(latest),
+                "episode_status": _format_agent_status(latest),
                 "gateway": latest.current_gateway if latest else None,
             }
         )
@@ -1410,7 +1519,7 @@ def _studio_queue_cards(user_id: Optional[int] = None) -> list:
                 "id_num": ep_num,
                 "episode": ep,
                 "concepts": ep.available_concepts or (concepts_for_catalog(ep.catalog_id) if ep.catalog_id else []),
-                "episode_status": _format_queue_status(ep),
+                "episode_status": _format_agent_status(ep),
                 "gateway": ep.current_gateway,
                 "custom": bool(ep.catalog_id and str(ep.catalog_id).startswith("custom_")),
             }
@@ -1569,7 +1678,7 @@ def _episodes_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) ->
         return []
     out = []
     for ep in state_manager.list_episodes_sorted(user_id=user_id):
-        if user_id is not None and ep.user_id is not None and ep.user_id != user_id:
+        if ep.user_id is not None and not can_access_episode(ep.user_id, user_id):
             continue
         if sid in _signal_ids_for_episode(ep):
             out.append(ep)
@@ -1942,7 +2051,8 @@ def build_context(
         "publish_results": _ensure_publish_results(ep),
         "publish_all_approved": _all_publish_channels_approved(ep),
         "publish_all_published": _all_publish_channels_published(ep),
-        "publish_package_ready": bool(ep.social_posts) or bool(ep.merch_listing),
+        "publish_package_ready": bool(ep.social_posts),
+        "merch_drop": {"status": "none", "designs": [], "urls": []},
         "publish_credentials": {},
         "publish_mode": "auto",
     }
@@ -1998,9 +2108,16 @@ def build_context(
     ctx["publish_results"] = _ensure_publish_results(ep)
     ctx["publish_all_approved"] = _all_publish_channels_approved(ep)
     ctx["publish_all_published"] = _all_publish_channels_published(ep)
-    ctx["publish_package_ready"] = bool(ep.social_posts) or bool(ep.merch_listing)
+    ctx["publish_package_ready"] = bool(ep.social_posts)
     if stage == 4 and ctx["publish_package_ready"]:
         ctx["web_form"] = _website_form(ep)
+        try:
+            from app.merch.pipeline import episode_design_view
+
+            ctx["merch_drop"] = episode_design_view(ep)
+        except Exception:
+            logger.exception("Could not load the merch image for %s", ep.id)
+        ctx["merch_publish_on_authorize"] = _merch_publishes_with_episode()
     try:
         from app.publish.credentials import publishing_credentials_status
         from app.publish.service import publish_mode
@@ -2088,6 +2205,19 @@ def ui_home(request: Request, timeframe: str = "24h"):
     snap = studio_dashboard_snapshot(user_id=user_id)
     queue = _studio_queue_cards(user_id=user_id)
     shopify_data = get_shopify_store_metrics(timeframe=timeframe)
+    try:
+        from app.merch.store import dashboard_snapshot
+
+        merch_dash = dashboard_snapshot()
+    except Exception:
+        merch_dash = {
+            "connected": False,
+            "live_product_count": 0,
+            "live_drop_count": 0,
+            "shop_name": "",
+            "catalog_url": "/merch-products",
+            "store_url": "",
+        }
 
     return templates.TemplateResponse(
         request,
@@ -2099,6 +2229,7 @@ def ui_home(request: Request, timeframe: str = "24h"):
             catalog_count=len(queue),
             catalog_cards=queue[:8],
             shopify_metrics=shopify_data,
+            merch_dash=merch_dash,
             selected_timeframe=timeframe,
             metrics_loading=True,
         ),
@@ -2204,14 +2335,14 @@ def _studio_push_url(
     return url
 
 
-def _parse_credits_window(request: Request, days: int = 30) -> int:
+def _parse_credits_window(request: Request, days: int = 7) -> int:
     from app.infra.openai_usage import normalize_usage_window
 
     raw_days = request.query_params.get("days", days)
     try:
         raw_days_int = int(float(str(raw_days).strip()))
     except (TypeError, ValueError):
-        raw_days_int = 30
+        raw_days_int = 7
     return int(normalize_usage_window(raw_days_int))
 
 
@@ -2234,7 +2365,7 @@ def _credits_openai_payload(*, user_id: Optional[int], window_days: int) -> Dict
 
 
 @router.get("/credits", response_class=HTMLResponse)
-def ui_credits_page(request: Request, days: int = 30, page: int = 1, q: str = ""):
+def ui_credits_page(request: Request, days: int = 7, page: int = 1, q: str = ""):
     """Episode-by-episode credits usage and Video Generations details."""
     from urllib.parse import quote
 
@@ -2248,7 +2379,7 @@ def ui_credits_page(request: Request, days: int = 30, page: int = 1, q: str = ""
         next_url = quote(f"/credits?days={window_days}", safe="")
         return RedirectResponse(url=f"/login?next={next_url}", status_code=303)
 
-    user_eps = [ep for ep in state_manager.episodes.values() if ep.user_id == user.id]
+    user_eps = [ep for ep in state_manager.episodes.values() if can_access_episode(ep.user_id, user.id)]
     # Split legacy pitch-keyed Agent 1 rows onto the correct same-day episode by create time.
     openai_by_ep = tokens_by_episode(user_eps, days=window_days, remap_legacy=True)
 
@@ -2321,7 +2452,7 @@ def ui_shell_credits_panel(request: Request, page: str = ""):
 
 
 @router.get("/ui/credits/openai-panel", response_class=HTMLResponse)
-def ui_credits_openai_panel(request: Request, days: int = 30):
+def ui_credits_openai_panel(request: Request, days: int = 7):
     """HTMX partial: OpenAI Usage card with live Admin spend for the selected window."""
     user = get_current_user(request)
     if not user:
@@ -2446,17 +2577,21 @@ def _signal_ids_with_pitch(user_id: Optional[int] = None) -> set:
     return {
         sid
         for ep in state_manager.list_episodes_sorted(user_id=user_id)
-        if user_id is None or ep.user_id is None or ep.user_id == user_id
+        if ep.user_id is None or can_access_episode(ep.user_id, user_id)
         for sid in _signal_ids_for_episode(ep)
     }
 
 
-def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str, Any]:
+def _suggestions_view(
+    q: str, category: str, status: str, page: int, sort: str = ""
+) -> Dict[str, Any]:
     """Template values shared by the Suggestions page and its HTMX list."""
     from app.infra.suggestions import (
+        SORT_OPTIONS,
         STATUSES,
         list_reviewed_pitches,
         list_suggestions,
+        normalize_sort,
         reset_to_new,
     )
 
@@ -2466,7 +2601,10 @@ def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str
         if row["pitch_signal_id"] not in pitched:
             reset_to_new(row["id"])
 
-    suggestions = list_suggestions(page=page, category=category, search=q, status=status)
+    sort = normalize_sort(sort)
+    suggestions = list_suggestions(
+        page=page, category=category, search=q, status=status, sort=sort
+    )
     for item in suggestions["items"]:
         item["has_pitch"] = item["pitch_signal_id"] in pitched
 
@@ -2475,7 +2613,9 @@ def _suggestions_view(q: str, category: str, status: str, page: int) -> Dict[str
         "search": q.strip(),
         "selected_category": category.strip(),
         "selected_status": status if status in STATUSES else "",
+        "selected_sort": sort,
         "statuses": STATUSES,
+        "sort_options": SORT_OPTIONS,
     }
 
 
@@ -2487,9 +2627,34 @@ def _suggestions_list_response(request: Request, view: Dict[str, Any], toast: st
     )
 
 
+@router.get("/suggestions/list", response_class=HTMLResponse)
+def ui_suggestions_list(
+    request: Request,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    sort: str = "",
+    page: int = 1,
+):
+    """HTMX: refreshed Suggestions table for live search and filters."""
+    if not get_current_user(request):
+        return HTMLResponse("", status_code=401)
+
+    return templates.TemplateResponse(
+        request,
+        "partials/suggestions_list.html",
+        {"request": request, **_suggestions_view(q, category, status, page, sort)},
+    )
+
+
 @router.get("/suggestions", response_class=HTMLResponse)
 def ui_suggestions_page(
-    request: Request, q: str = "", category: str = "", status: str = "", page: int = 1
+    request: Request,
+    q: str = "",
+    category: str = "",
+    status: str = "",
+    sort: str = "",
+    page: int = 1,
 ):
     """Submissions from the public website's suggestion form."""
     if not get_current_user(request):
@@ -2498,7 +2663,9 @@ def ui_suggestions_page(
     return templates.TemplateResponse(
         request,
         "suggestions.html",
-        _shell_context(request, "suggestions", **_suggestions_view(q, category, status, page)),
+        _shell_context(
+            request, "suggestions", **_suggestions_view(q, category, status, page, sort)
+        ),
     )
 
 
@@ -2509,6 +2676,7 @@ def ui_suggestion_create_pitch(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: create a pitch from a suggestion (same path as a Trend Research manual topic)."""
@@ -2520,7 +2688,7 @@ def ui_suggestion_create_pitch(
 
     def _done(toast: str, kind: str):
         return _suggestions_list_response(
-            request, _suggestions_view(q, category, status, page), toast, kind
+            request, _suggestions_view(q, category, status, page, sort), toast, kind
         )
 
     row = get_suggestion(suggestion_id)
@@ -2576,6 +2744,7 @@ def ui_reject_suggestion(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: mark one suggestion Rejected and return the refreshed list."""
@@ -2587,7 +2756,7 @@ def ui_reject_suggestion(
     rejected = reject_suggestion(suggestion_id)
     return _suggestions_list_response(
         request,
-        _suggestions_view(q, category, status, page),
+        _suggestions_view(q, category, status, page, sort),
         "Suggestion rejected" if rejected else "This suggestion can no longer be rejected",
         "ok" if rejected else "info",
     )
@@ -2600,6 +2769,7 @@ def ui_delete_suggestion(
     q: str = "",
     category: str = "",
     status: str = "",
+    sort: str = "",
     page: int = 1,
 ):
     """HTMX: delete one suggestion and return the refreshed list with a toast."""
@@ -2611,7 +2781,7 @@ def ui_delete_suggestion(
     deleted = delete_suggestion(suggestion_id)
     return _suggestions_list_response(
         request,
-        _suggestions_view(q, category, status, page),
+        _suggestions_view(q, category, status, page, sort),
         "Suggestion deleted" if deleted else "That suggestion was already deleted",
         "ok" if deleted else "info",
     )
@@ -2715,7 +2885,7 @@ def ui_newsletter_delete(request: Request, subscriber_id: int, q: str = "", page
 def _own_episode(request: Request, episode_id: str) -> Episode:
     user = get_current_user(request)
     ep = state_manager.episodes.get(episode_id)
-    if not user or not ep or ep.user_id not in (None, user.id):
+    if not user or not ep or (ep.user_id is not None and not can_access_episode(ep.user_id, user.id)):
         raise HTTPException(status_code=404, detail="Episode not found")
     return ep
 
@@ -3318,13 +3488,13 @@ def _activate_catalog_item(item: Dict[str, Any], user_id: Optional[int] = None) 
     catalog_id = str(item["id"])
     related = _related_episodes_for_item(item)
     if user_id is not None:
-        related = [e for e in related if e.user_id == int(user_id)]
+        related = [e for e in related if can_access_episode(e.user_id, user_id)]
     ep = _pick_best_related_episode(related)
     if ep:
         state_manager.set_active(ep.id)
         ep.catalog_id = catalog_id
         ep.script_key = str(item.get("script_key") or catalog_id)
-        if user_id is not None:
+        if user_id is not None and ep.user_id is None:
             ep.user_id = user_id
         # Keep Episode_Date_Time naming; do not overwrite with catalog marketing titles.
         if not (ep.title or "").strip():
@@ -3377,7 +3547,7 @@ def _select_queue_item(item_id: str, user_id: Optional[int] = None) -> Episode:
             for ep in _related_episodes_for_item(item)
             if normalize_production_status(getattr(ep, "production_status", None)) != "published"
             and not is_final_episode(ep)
-            and (user_id is None or ep.user_id == int(user_id))
+            and can_access_episode(ep.user_id, user_id)
         ]
         ep = _pick_best_related_episode(related)
         if ep:
@@ -3404,7 +3574,7 @@ def _select_queue_item(item_id: str, user_id: Optional[int] = None) -> Episode:
         return ep
 
     ep = state_manager.set_active(item_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Queue item not found")
     return ep
 
@@ -3521,6 +3691,44 @@ def ui_agent0_research(
     if partial or (view == "today" and request.headers.get("hx-target") == "research-root"):
         return _render_research_panel(request)
     return _render_agent0_workspace(request, stage=0)
+
+
+@router.post("/ui/agent0/signals/{signal_id}/delete", response_class=HTMLResponse)
+def ui_agent0_delete_signal(request: Request, signal_id: str):
+    """Remove one Manual topic or Suggestion from Trend Research after confirmation."""
+    from app.auth.middleware import current_user_id
+    from app.trends.research_ui import (
+        _cached_board_base,
+        _topic_id_for,
+        clear_raw_feed_cache,
+        get_active_signal_id,
+        get_selected_signal_ids,
+        set_active_signal,
+        set_selected_signal_ids,
+        signal_id_for,
+    )
+    from app.trends.store import delete_manual_brief, load_manual_briefs
+
+    sid = str(signal_id or "").strip()
+    brief = next(
+        (
+            item
+            for item in load_manual_briefs()
+            if sid in {signal_id_for(item), _topic_id_for([item])}
+        ),
+        None,
+    )
+    if not brief or not delete_manual_brief(url=str(brief.get("url") or ""), manual_id=str(brief.get("manual_id") or "")):
+        return _render_research_panel(request, toast="That topic is no longer on the board.", toast_kind="error")
+
+    user_id = current_user_id(request)
+    selected = [item for item in get_selected_signal_ids(request.session, user_id=user_id) if item != sid]
+    set_selected_signal_ids(request.session, selected, user_id=user_id)
+    if str(get_active_signal_id(request.session) or "") == sid:
+        set_active_signal(request.session, "")
+    clear_raw_feed_cache()
+    _cached_board_base(force=True)
+    return _render_research_panel(request, toast="Topic deleted.", toast_kind="ok")
 
 
 @router.post("/ui/agent0/signals/{signal_id}/open", response_class=HTMLResponse)
@@ -3940,6 +4148,7 @@ def _suggestions_after_action(request: Request, toast: str, kind: str):
         first.get("category", ""),
         first.get("status", ""),
         int(page) if page.isdigit() else 1,
+        first.get("sort", ""),
     )
     return _suggestions_list_response(request, view, toast, kind)
 
@@ -3999,7 +4208,7 @@ def ui_agent0_pitch_modal(
     # Explicit episode (carousel / Work history) wins when it belongs to this signal.
     if eid:
         ep = state_manager.episodes.get(eid)
-        if not ep or (user_id is not None and ep.user_id != user_id):
+        if not ep or not can_access_episode(ep.user_id, user_id):
             raise HTTPException(status_code=404, detail="Episode not found")
         if sid and sid not in _signal_ids_for_episode(ep):
             # Still allow episode pitch when opened without/wrong signal.
@@ -4037,7 +4246,7 @@ def ui_episode_pitch_modal(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     pitch = _pitch_from_episode(ep)
     if not pitch:
@@ -4216,7 +4425,7 @@ def ui_agent0_regenerate_pitch(
     eid = str(episode_id or "").strip()
     if eid:
         ep = state_manager.episodes.get(eid)
-        if not ep or (user_id is not None and ep.user_id != user_id):
+        if not ep or not can_access_episode(ep.user_id, user_id):
             raise HTTPException(status_code=404, detail="Episode not found")
         state_manager.set_active(ep.id)
     else:
@@ -4590,7 +4799,7 @@ def ui_delete_catalog_video(request: Request, catalog_id: str):
             (
                 e
                 for e in state_manager.episodes.values()
-                if user_id is None or e.user_id is None or e.user_id == user_id
+                if e.user_id is None or can_access_episode(e.user_id, user_id)
             ),
             None,
         )
@@ -4677,7 +4886,7 @@ def ui_select_episode(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     return render(
@@ -4693,7 +4902,7 @@ def ui_open_episode_research(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     request.state.research_view = "today"
@@ -4737,7 +4946,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     stage = _stage_for_selected_episode(ep)
@@ -4810,7 +5019,7 @@ def ui_open_episode_pitches(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     if not ep:
@@ -5490,11 +5699,21 @@ def ui_update_merch(request: Request, punchline: str = Form(...)):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
-    cleaned = punchline.strip()
+    cleaned = " ".join(punchline.split())
     if cleaned:
+        # Same limits as the script check run by Generate Video.
+        if len(cleaned) < 5 or len(cleaned) > 60 or len(re.findall(r"[A-Za-z0-9']+", cleaned)) > 8:
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=2,
+                script_scene=getattr(ep, "studio_ui_scene", None),
+                error="Merch punchline must be 5 to 60 characters and at most 8 words.",
+            )
         ep.merch_punchline = cleaned
         if ep.script:
             ep.script["merch_punchline_trigger"] = cleaned
+            ep.script["merch_punchline_edited"] = True
         state_manager.save()
     return render(
         request,
@@ -5685,7 +5904,7 @@ def _artwork_episode(request: Request, episode_id: str) -> Episode:
     if not episode_id:
         return _ensure_episode(user_id=user_id)
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     return ep
 
@@ -5952,15 +6171,16 @@ def ui_approve_gateway_3(request: Request):
                 error="Finish generating all clips (and the merged episode) before approving video.",
             )
         orchestrator.approve_gateway(ep.id, 3, {"video_url": ep.video_url or ep.merged_video_url})
-        orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch mockup...")
+        orchestrator.log(ep.id, "Agent 3 preparing social metadata and merch image...")
         deploy_result = publisher_agent.prepare_deployment(
             episode_id=ep.id,
             episode_title=ep.title,
             merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
         )
         ep.social_posts = deploy_result.get("social", {})
-        ep.merch_listing = deploy_result.get("merch", {})
-        ep.merch_mockup_url = deploy_result.get("mockup_url")
+        if not (ep.merch_listing or {}).get("drop_id"):
+            ep.merch_listing = deploy_result.get("merch", {})
+            ep.merch_mockup_url = deploy_result.get("mockup_url")
         ep.publish_approvals = _default_publish_approvals()
         ep.publish_results = {}
         # Stay in Studio — published library is Gate 5 only.
@@ -5986,14 +6206,31 @@ def ui_approve_gateway_3(request: Request):
     )
 
 
-@router.post("/ui/publish/approve/{channel}", response_class=HTMLResponse)
-def ui_approve_publish_channel(request: Request, channel: str):
+@router.post("/ui/publish/social", response_class=HTMLResponse)
+async def ui_save_publish_social(request: Request):
+    """Save edited YouTube / TikTok / Instagram copy from Gate 4."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    if not ep.social_posts:
+        return JSONResponse({"ok": False, "error": "Publish package is not ready yet."}, status_code=400)
+    form = await request.form()
+    _apply_social_form(ep, form)
+    state_manager.save()
+    return JSONResponse({"ok": True})
+
+
+@router.post("/ui/publish/approve/{channel}")
+async def ui_approve_publish_channel(request: Request, channel: str):
     """Mark one social platform or Shopify listing as approved for Gate 4."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     key = str(channel or "").strip().lower()
+    wants_json = _wants_json(request)
     if key not in PUBLISH_APPROVAL_KEYS:
+        if wants_json:
+            return JSONResponse({"ok": False, "error": "Unknown publish channel."}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6001,26 +6238,34 @@ def ui_approve_publish_channel(request: Request, channel: str):
             publish_tab=_publish_tab_from_request(request),
             error="Unknown publish channel.",
         )
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=4,
             publish_tab="shopify" if key == "shopify" else "social",
-            error="Publish package is not ready yet. Approve the master video first.",
+            error=message,
         )
+    form = await request.form()
+    _apply_social_form(ep, form)
     approvals = _ensure_publish_approvals(ep)
     approvals[key] = True
     ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
     orchestrator.log(ep.id, f"Gate 4 channel approved: {PUBLISH_CHANNEL_LABELS.get(key, key)}")
-    state_manager.save()
+    label = PUBLISH_CHANNEL_LABELS.get(key, key)
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, f"{label} approved"))
     tab = "shopify" if key == "shopify" else "social"
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=4,
         publish_tab=tab,
-        toast=f"{PUBLISH_CHANNEL_LABELS.get(key, key)} approved",
+        toast=f"{label} approved",
         toast_kind="ok",
     )
 
@@ -6041,7 +6286,7 @@ def ui_publish_single_channel(request: Request, channel: str):
             viewing_stage=4,
             error="Unknown publish channel.",
         )
-    if not (ep.social_posts or ep.merch_listing):
+    if not ep.social_posts:
         return render(
             request,
             "partials/htmx_workspace.html",
@@ -6121,18 +6366,112 @@ def ui_publish_single_channel(request: Request, channel: str):
     )
 
 
-@router.post("/ui/publish/approve-social-all", response_class=HTMLResponse)
-def ui_approve_all_social_channels(request: Request):
+@router.post("/ui/publish/approve-social-all")
+async def ui_approve_all_social_channels(request: Request):
     """Approve YouTube Shorts, TikTok, and Instagram Reels together."""
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
-    if not (ep.social_posts or ep.merch_listing):
+    wants_json = _wants_json(request)
+    if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
         return render(
             request,
             "partials/htmx_workspace.html",
             viewing_stage=4,
-            error="Publish package is not ready yet. Approve the master video first.",
+            error=message,
+        )
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        if wants_json:
+            return JSONResponse(_publish_approval_payload(ep, "Publish already authorized"))
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast="Publish already authorized",
+            toast_kind="info",
+        )
+    form = await request.form()
+    _apply_social_form(ep, form)
+    approvals = _ensure_publish_approvals(ep)
+    for key in SOCIAL_PUBLISH_KEYS:
+        approvals[key] = True
+    ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
+    orchestrator.log(ep.id, "Gate 4 social channels approved (YouTube, TikTok, Instagram)")
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, "YouTube, TikTok & Instagram approved"))
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="YouTube, TikTok & Instagram approved",
+        toast_kind="ok",
+    )
+
+
+@router.post("/ui/publish/reset-social")
+async def ui_reset_social_approvals(request: Request):
+    """Clear YouTube, TikTok, and Instagram approvals so Gate 4 cards can be approved again."""
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    wants_json = _wants_json(request)
+    if not ep.social_posts:
+        message = "Publish package is not ready yet. Approve the master video first."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=message,
+        )
+    if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
+        message = "Publish is already authorized."
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=400)
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            toast=message,
+            toast_kind="info",
+        )
+    approvals = _ensure_publish_approvals(ep)
+    for key in SOCIAL_PUBLISH_KEYS:
+        approvals[key] = False
+    ep.publish_approvals = approvals
+    state_manager.save_episode(ep.id)
+    orchestrator.log(ep.id, "Gate 4 social approvals reset")
+    if wants_json:
+        return JSONResponse(_publish_approval_payload(ep, "Social approvals reset"))
+    return render(
+        request,
+        "partials/htmx_workspace.html",
+        viewing_stage=4,
+        toast="Social approvals reset",
+        toast_kind="info",
+    )
+
+
+@router.post("/ui/publish/run-social-all", response_class=HTMLResponse)
+async def ui_publish_all_social_channels(request: Request):
+    """Publish YouTube, TikTok, and Instagram, then sign off Gate 4."""
+    from app.publish.service import publish_channel, publish_mode
+    from app.publish.tiktok import TikTokReconnectRequired
+
+    user = get_current_user(request)
+    user_id = user.id if user else None
+    ep = _ensure_episode(user_id=user_id)
+    if not ep.social_posts:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Publish package is not ready yet.",
         )
     if int(getattr(ep, "current_gateway", 1) or 1) >= 5:
         return render(
@@ -6142,17 +6481,84 @@ def ui_approve_all_social_channels(request: Request):
             toast="Publish already authorized",
             toast_kind="info",
         )
+    form = await request.form()
+    _apply_social_form(ep, form)
     approvals = _ensure_publish_approvals(ep)
-    for key in SOCIAL_PUBLISH_KEYS:
-        approvals[key] = True
-    ep.publish_approvals = approvals
-    orchestrator.log(ep.id, "Gate 4 social channels approved (YouTube, TikTok, Instagram)")
+    if not _all_publish_channels_approved(ep):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="Approve YouTube, TikTok, and Instagram before publishing.",
+        )
     state_manager.save()
+
+    resumed = str(request.query_params.get("resumed") or "") == "1"
+    for key in SOCIAL_PUBLISH_KEYS:
+        if _channel_is_published(ep, key):
+            continue
+        label = PUBLISH_CHANNEL_LABELS.get(key, key)
+        try:
+            result = publish_channel(ep, key)
+        except Exception as exc:
+            if key == "tiktok" and isinstance(exc, TikTokReconnectRequired) and not resumed:
+                logger.info("TikTok authorization needs renewal before publishing; starting reconnect")
+                return_to = "/studio?" + urlencode(
+                    {
+                        "stage": "4",
+                        "episode": str(ep.id),
+                        "tiktok_publish": "resume",
+                    }
+                )
+                oauth_url = "/oauth/tiktok/start?" + urlencode({"next": return_to})
+                if request.headers.get("HX-Request") == "true":
+                    return HTMLResponse("", headers={"HX-Redirect": oauth_url})
+                return RedirectResponse(oauth_url, status_code=303)
+            logger.exception("Publish %s failed", key)
+            results = _ensure_publish_results(ep)
+            results[key] = {
+                "status": "failed",
+                "mode": publish_mode(),
+                "message": str(exc),
+                "published_at": None,
+            }
+            ep.publish_results = results
+            state_manager.save()
+            return render(
+                request,
+                "partials/htmx_workspace.html",
+                viewing_stage=4,
+                error=f"{label} publish failed: {exc}",
+            )
+        results = _ensure_publish_results(ep)
+        results[key] = result
+        ep.publish_results = results
+        mode = str(result.get("mode") or publish_mode())
+        orchestrator.log(ep.id, f"Gate 4 channel published ({mode}): {label}")
+        state_manager.save()
+
+    if not _all_publish_channels_published(ep):
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error="YouTube, TikTok, and Instagram must publish before sign-off.",
+        )
+    try:
+        _finalize_gateway_4(ep)
+        state_manager.save()
+    except Exception as exc:
+        return render(
+            request,
+            "partials/htmx_workspace.html",
+            viewing_stage=4,
+            error=str(exc),
+        )
     return render(
         request,
         "partials/htmx_workspace.html",
         viewing_stage=4,
-        toast="YouTube, TikTok & Instagram approved",
+        toast="Published to YouTube, TikTok, and Instagram",
         toast_kind="ok",
     )
 
@@ -6226,7 +6632,7 @@ def ui_approve_gateway_4(request: Request):
     user_id = user.id if user else None
     ep = _ensure_episode(user_id=user_id)
     try:
-        if not (ep.social_posts or ep.merch_listing):
+        if not ep.social_posts:
             return render(
                 request,
                 "partials/htmx_workspace.html",
@@ -6240,18 +6646,9 @@ def ui_approve_gateway_4(request: Request):
                 "partials/htmx_workspace.html",
                 viewing_stage=4,
                 publish_tab=_publish_tab_from_request(request),
-                error="Publish each approved channel (YouTube, TikTok, Instagram, Shopify) before final sign-off.",
+                error="Publish YouTube, TikTok, and Instagram before final sign-off.",
             )
-        orchestrator.approve_gateway(ep.id, 4, {"social": ep.social_posts, "merch": ep.merch_listing})
-        orchestrator.log(ep.id, "Agent 4 drafting community seeding responses...")
-        seeding_campaign = seeder_agent.generate_seeding_campaign(
-            episode_title=ep.title,
-            merch_punchline=ep.merch_punchline or "Capitalism Broke My Dad",
-        )
-        ep.seeding_drafts = seeding_campaign
-        ep.status = "WAITING_GATEWAY_5"
-        ep.current_gateway = 5
-        ep.studio_ui_stage = 4
+        _finalize_gateway_4(ep)
         state_manager.save()
     except Exception as exc:
         return render(
@@ -6338,7 +6735,7 @@ def ui_episode_record(
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     if not is_final_episode(ep):
         # In-progress shows belong in Studio, not the records library.
@@ -6413,7 +6810,7 @@ def ui_episodes_open(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     return RedirectResponse(url=f"/episodes/{episode_id}", status_code=303)
 
@@ -6582,6 +6979,8 @@ def ui_characters_page(
     toast: Optional[str] = None,
     toast_kind: str = "info",
 ):
+    from app.studio import character_display
+
     cid = (char_id or "gary").lower()
     active = get_character(cid)
     user = get_current_user(request)
@@ -6600,8 +6999,8 @@ def ui_characters_page(
         _shell_context(
             request,
             "characters",
-            characters=list_characters(),
-            active=active,
+            characters=[character_display.with_display(c) for c in list_characters()],
+            active=character_display.with_display(active),
             library_characters=list_characters(),
             height_ref=height_ref_status(),
             toast=toast,
@@ -6753,14 +7152,16 @@ async def ui_characters_create(
         return RedirectResponse(url=f"/characters?char_id={cid}", status_code=303)
     except Exception as exc:
         logger.exception("Failed to create character: %s", exc)
+        from app.studio import character_display
+
         return templates.TemplateResponse(
             request,
             "characters.html",
             _shell_context(
                 request,
                 "characters",
-                characters=list_characters(),
-                active=get_character("gary"),
+                characters=[character_display.with_display(c) for c in list_characters()],
+                active=character_display.with_display(get_character("gary")),
                 library_characters=list_characters(),
                 height_ref=height_ref_status(),
                 toast=f"{exc}",

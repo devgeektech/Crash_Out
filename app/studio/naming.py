@@ -214,3 +214,13 @@ def pitch_name_only(title: Optional[str]) -> str:
         if _STAMP_RE.match(head.strip()) and tail.strip():
             text = tail.strip()
     return strip_copy_suffix(text)
+
+
+_HASHTAG_TOKEN_RE = re.compile(r"#\S+")
+
+
+def youtube_title_only(title: Optional[str]) -> str:
+    """YouTube title is the episode name only. Hashtags belong in description/tags."""
+    text = pitch_name_only(title) or (title or "").strip()
+    text = _HASHTAG_TOKEN_RE.sub(" ", text)
+    return " ".join(text.split())

@@ -711,7 +711,8 @@ def create_character(
 
     cid = slug
     counter = 1
-    while cid in chars or (cid in CHAR_IDS and cid not in deleted):
+    # "none" and "all" are reserved merch design choices.
+    while cid in chars or cid in ("none", "all") or (cid in CHAR_IDS and cid not in deleted):
         cid = f"{slug}_{counter}"
         counter += 1
 
@@ -850,6 +851,12 @@ def save_character_image(char_id: str, src_path: str, *, ext: str = ".png") -> s
     dest_name = f"{cid}_9x16.png"
     dest = os.path.join(CHARACTERS_DIR, dest_name)
     meta = prepare_vidu_portrait_png(src_path, dest)
+    try:
+        from app.studio import character_display
+
+        character_display.ensure(cid, dest, upload=src_path)
+    except Exception:
+        logger.warning("Could not prepare the transparent portrait for %s", cid, exc_info=True)
 
     lib = load_library()
     entry = dict(lib["characters"].get(cid) or _seed_entry(cid))

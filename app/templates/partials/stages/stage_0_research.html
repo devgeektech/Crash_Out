@@ -113,7 +113,7 @@
             {% if R.signals %}
                 {% for signal in R.signals %}
                 <article
-                    class="research-signal {% if signal.active %}is-active{% endif %} {% if signal.selected %}is-selected{% endif %}"
+                    class="research-signal {% if signal.active %}is-active{% endif %} {% if signal.selected %}is-selected{% endif %} {% if signal.pasted_label %}has-delete{% endif %}"
                     role="listitem"
                     data-signal-id="{{ signal.id }}"
                 >
@@ -199,8 +199,28 @@
                             <span class="research-signal-score-caption">joint score</span>
                         </span>
                         {% endif %}
+                        {% if not signal.pasted_label %}
                         <span class="research-signal-chevron" aria-hidden="true">→</span>
+                        {% endif %}
                     </button>
+                    {% if signal.pasted_label %}
+                    <button
+                        type="button"
+                        class="research-signal-delete"
+                        data-delete-manual-signal="{{ signal.id }}"
+                        data-delete-title="{{ signal.title }}"
+                        title="Delete topic"
+                        aria-label="Delete {{ signal.title }}"
+                    >
+                        <svg class="delete-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 6h18"></path>
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                        </svg>
+                    </button>
+                    {% endif %}
                 </article>
                 {% endfor %}
             {% else %}

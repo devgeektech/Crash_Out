@@ -1,0 +1,88 @@
+{% from "partials/merch_options.html" import chips, summary %}
+{% if error %}
+<div class="merch-catalog-state">
+    <p class="merch-error" role="alert">{{ error }}</p>
+    <button
+        class="btn btn-ghost btn-sm"
+        type="button"
+        hx-get="/ui/merch/{{ ep.id }}/catalog{{ '?add=1' if adding else '' }}"
+        hx-target="#merch-catalog"
+        hx-swap="innerHTML"
+        hx-disabled-elt="this"
+    >Try again</button>
+</div>
+{% elif not groups and adding %}
+<div class="merch-catalog-state">
+    <p class="merch-products-hint">Every product from Merch Products is already on this merch. Search the Printify catalog above to add another.</p>
+</div>
+{% elif not groups %}
+<div class="merch-catalog-state">
+    <p class="merch-products-hint">No merch products are set up yet.</p>
+    <a class="btn btn-ghost btn-sm" href="/merch-products">Add products in Merch Products</a>
+</div>
+{% else %}
+<form
+    id="merch-picker-form"
+    data-merch-catalog
+    data-max="{{ max_products }}"
+    novalidate
+    hx-post="/ui/merch/{{ ep.id }}/previews"
+    hx-target="#merch-image-card"
+    hx-swap="outerHTML"
+    hx-disabled-elt="[data-merch-approve]"
+>
+    {% if adding %}<input type="hidden" name="adding" value="1">{% endif %}
+    <div class="merch-catalog-list merch-groups">
+        {% for g in groups %}
+        <div class="merch-catalog-group">
+            <div class="merch-catalog-group-head">
+                <h6>{{ g.label }}</h6>
+                <span class="merch-option-meta">{{ g.products|length }}</span>
+            </div>
+            <div class="merch-catalog-grid">
+                {% for p in g.products %}
+                <div class="merch-option" data-merch-option>
+                    <label class="merch-option-main">
+                        <input type="checkbox" name="blank_id" value="{{ p.id }}" data-merch-check
+                            {% if p.selected and not p.error %}checked{% endif %} {% if p.error %}disabled data-merch-broken{% endif %}>
+                        {% if p.image_url %}<img src="{{ p.image_url }}" alt="" loading="lazy">{% endif %}
+                        <span class="merch-option-text">
+                            <span class="merch-option-title">{{ p.label }}</span>
+                            {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
+                            <span class="merch-option-meta" data-merch-price-label>${{ '%.2f'|format(p.price) }}</span>
+                        </span>
+                    </label>
+                    {% if p.error %}
+                    <p class="merch-error merch-option-error">{{ p.error }}</p>
+                    {% else %}
+                    {% set colors = p.available.colors|select('in', p.chosen_colors)|list %}
+                    {% set sizes = p.available.sizes|select('in', p.chosen_sizes)|list %}
+                    {{ summary(colors, sizes, p.swatches) }}
+                    <fieldset class="merch-adjust" data-merch-adjust {% if not p.selected %}hidden disabled{% endif %}>
+                        <legend class="sr-only">{{ p.label }} options</legend>
+                        {% if p.available.colors %}
+                        <div class="merch-adjust-group" data-merch-required="color">
+                            <span class="merch-variant-name">Colors</span>
+                            {{ chips('colors-' ~ p.id, p.available.colors, p.chosen_colors, p.swatches) }}
+                        </div>
+                        {% endif %}
+                        {% if p.available.sizes %}
+                        <div class="merch-adjust-group" data-merch-required="size">
+                            <span class="merch-variant-name">Sizes</span>
+                            {{ chips('sizes-' ~ p.id, p.available.sizes, p.chosen_sizes) }}
+                        </div>
+                        {% endif %}
+                        <label class="merch-price">
+                            <span class="merch-variant-name">Price ($)</span>
+                            <input class="input" type="number" name="price-{{ p.id }}" value="{{ '%.2f'|format(p.price) }}" min="0.01" max="10000" step="0.01" data-merch-price>
+                        </label>
+                    </fieldset>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</form>
+{% endif %}

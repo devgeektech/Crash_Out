@@ -1,101 +1,33 @@
 """
 Agent 3: Multi-Channel Publishing & Merch Deployment Agent.
 Generates algorithm-optimized metadata for YouTube Shorts, TikTok, and IG Reels,
-plus auto-renders live T-Shirt / Hoodie print mockups using the episode's Merch Trigger.
+plus the merch listing payload. The merch image itself comes from app.merch.pipeline.
 """
-import os
-import time
 from typing import Dict, Any
-from PIL import Image, ImageDraw, ImageFont
 
-from app.paths import episode_dir, ensure_episode_output_folder, public_url
 from app.studio.naming import pitch_name_only
-
-TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "..", "static", "assets", "templates")
-
-def get_font(size):
-    try:
-        return ImageFont.truetype("arial.ttf", size)
-    except:
-        return ImageFont.load_default()
 
 class Agent3Publisher:
     def __init__(self):
         self.name = "Agent 3 (Publishing & Merch Deployment)"
 
-    def generate_merch_mockup(self, punchline: str, episode_id: str) -> str:
-        """Render high-resolution graphic apparel mockup with the punchline."""
-        base_template_path = os.path.join(TEMPLATES_DIR, "tshirt_mockup_base.png")
-        if not os.path.exists(base_template_path):
-            return ""
-
-        im = Image.open(base_template_path).convert("RGBA")
-        draw = ImageDraw.Draw(im)
-
-        # Print canvas area on shirt
-        print_x = 400
-        print_y = 390
-
-        # Draw graphic distress / grunge box on shirt
-        draw.rounded_rectangle([295, 290, 505, 490], radius=12, fill=(15, 15, 20), outline=(255, 60, 90), width=3)
-        draw.rounded_rectangle([300, 295, 500, 485], radius=8, outline=(255, 255, 255, 60), width=1)
-
-        # Bold distressed text styling
-        font_title = get_font(26)
-        font_sub = get_font(18)
-        font_badge = get_font(14)
-
-        # Top tag
-        draw.text((330, 310), "CRASH OUT APPAREL", fill=(255, 45, 85), font=font_badge)
-
-        # Word wrapping for punchline
-        words = punchline.upper().split()
-        line1 = " ".join(words[:2]) if len(words) >= 2 else punchline.upper()
-        line2 = " ".join(words[2:4]) if len(words) >= 4 else (" ".join(words[2:]) if len(words) > 2 else "")
-        line3 = " ".join(words[4:]) if len(words) > 4 else ""
-
-        # Draw lines centered
-        def draw_centered_text(text, y, color, font):
-            if not text:
-                return
-            bbox = font.getbbox(text)
-            text_w = bbox[2] - bbox[0]
-            draw.text((400 - text_w // 2, y), text, fill=color, font=font)
-
-        draw_centered_text(line1, 350, (255, 255, 255), font_title)
-        if line2:
-            draw_centered_text(line2, 385, (255, 225, 0), font_title)
-        if line3:
-            draw_centered_text(line3, 420, (255, 255, 255), font_title)
-
-        draw_centered_text("OFFICIAL PEARSON FAMILY DROP", 460, (140, 150, 170), font_badge)
-
-        # Prefer named episode folder from state when available.
-        from app.state import state_manager
-
-        ep = state_manager.episodes.get(episode_id)
-        if ep is not None:
-            folder = ensure_episode_output_folder(ep)
-        else:
-            folder = episode_id
-            episode_dir(folder)
-        rel = f"{folder}/merch_mockup.png"
-        output_path = os.path.join(episode_dir(folder), "merch_mockup.png")
-        im.save(output_path, "PNG")
-        return public_url(rel)
-
     def prepare_deployment(self, episode_id: str, episode_title: str, merch_punchline: str) -> Dict[str, Any]:
         """Generate platform social metadata and Print-on-Demand payload."""
-        mockup_url = self.generate_merch_mockup(merch_punchline, episode_id)
+        from app.merch.store import live_products_by_episode
+
+        live = live_products_by_episode().get(episode_id) or []
+        shop_url = str(live[0].get("shopify_url") or "") if live else ""
+        mockup_url = str(live[0].get("mockup_url") or "") if live else ""
+        shop_line = f"🛒 Official Limited Merch Drop ('{merch_punchline}'): {shop_url}\n\n" if shop_url else ""
 
         # Social metadata — YouTube title uses pitch name only (no EP_YYYY-Mon-DD prefix).
         yt_title = pitch_name_only(episode_title) or (episode_title or "").strip() or "Crash Out"
         social = {
             "youtube_shorts": {
-                "title": f"{yt_title} #CrashOut #GenZ #Shorts",
+                "title": yt_title,
                 "description": (
                     f"Dad is having a full public meltdown. Watch the full animated episode!\n\n"
-                    f"🛒 Official Limited Merch Drop ('{merch_punchline}'): https://crashout.shop/products/{episode_id}\n\n"
+                    f"{shop_line}"
                     f"#CrashOut #Animation #SuburbanHumor #GenZSlang #TikTokHumor"
                 ),
                 "tags": ["crash out", "satirical animation", "family comedy", "suburban dad", "gen z humor"],
@@ -123,7 +55,7 @@ class Agent3Publisher:
             "mockup_preview_url": mockup_url,
             "variants": ["S", "M", "L", "XL", "2XL"],
             "print_provider": "Printify / Monster Digital (Direct-to-Garment)",
-            "store_permalink": f"https://crashout.shop/products/{episode_id}"
+            "store_permalink": shop_url
         }
 
         return {

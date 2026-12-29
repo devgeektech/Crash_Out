@@ -9,6 +9,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from app.access import can_access_episode
 from app.state import Episode, state_manager
 
 # draft → scripting → generating → review (clips/master ready) → published (Episodes library)
@@ -48,7 +49,7 @@ def list_final_episodes_sorted(user_id: Optional[int] = None) -> List[Episode]:
     migrate_legacy_production_statuses()
     finals = [ep for ep in state_manager.episodes.values() if is_final_episode(ep)]
     if user_id is not None:
-        finals = [ep for ep in finals if ep.user_id == int(user_id)]
+        finals = [ep for ep in finals if can_access_episode(ep.user_id, user_id)]
     return sorted(
         finals,
         key=lambda e: (

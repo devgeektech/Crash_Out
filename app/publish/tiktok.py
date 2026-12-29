@@ -10,11 +10,12 @@ import string
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import requests
+from dotenv import dotenv_values
 
-from app.config import config
+from app.config import ENV_PATH, config
 
 logger = logging.getLogger("app.publish.tiktok")
 
@@ -26,6 +27,32 @@ DIRECT_INIT_URL = f"{TIKTOK_API}/v2/post/publish/video/init/"
 INBOX_INIT_URL = f"{TIKTOK_API}/v2/post/publish/inbox/video/init/"
 STATUS_URL = f"{TIKTOK_API}/v2/post/publish/status/fetch/"
 PKCE_COOKIE = "tt_code_verifier"
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1"}
+
+
+def _clean_env_value(value: Optional[str]) -> str:
+    return (value or "").strip().strip("'\"")
+
+
+def use_env_tiktok_app_credentials() -> None:
+    """Keep the TikTok app key/secret on the current .env values.
+
+    A previously connected account can leave an older sandbox client key in
+    process memory. Connect must use the app credentials configured now.
+    """
+    values = dotenv_values(ENV_PATH)
+    key = _clean_env_value(values.get("TIKTOK_CLIENT_KEY") or os.getenv("TIKTOK_CLIENT_KEY"))
+    secret = _clean_env_value(values.get("TIKTOK_CLIENT_SECRET") or os.getenv("TIKTOK_CLIENT_SECRET"))
+    scopes = _clean_env_value(values.get("TIKTOK_SCOPES"))
+    if scopes:
+        config.tiktok_scopes = scopes
+        os.environ["TIKTOK_SCOPES"] = scopes
+    if key:
+        config.tiktok_client_key = key
+        os.environ["TIKTOK_CLIENT_KEY"] = key
+    if secret:
+        config.tiktok_client_secret = secret
+        os.environ["TIKTOK_CLIENT_SECRET"] = secret
 
 
 def tiktok_redirect_uri(*, override: Optional[str] = None) -> str:
@@ -45,6 +72,12 @@ def generate_tiktok_pkce() -> Tuple[str, str]:
     return verifier, challenge
 
 
+def tiktok_uses_pkce(redirect_uri: Optional[str] = None) -> bool:
+    """Desktop/local Login Kit requires PKCE. Web Login Kit does not use it."""
+    host = (urlparse(tiktok_redirect_uri(override=redirect_uri)).hostname or "").lower()
+    return host in _LOOPBACK_HOSTS
+
+
 def build_tiktok_auth_url(
     *,
     state: str = "crashout-tt",
@@ -54,30 +87,35 @@ def build_tiktok_auth_url(
     """
     Build authorize URL. Returns (url, code_verifier).
     Caller must persist code_verifier until the callback token exchange.
+    Web redirects return an empty verifier.
     """
+    use_env_tiktok_app_credentials()
     key = (config.tiktok_client_key or "").strip()
     if not key:
         raise RuntimeError("TikTok client key is missing.")
     # TikTok expects comma-separated scopes that are enabled on the app.
     # Login Kit: user.info.*; Content Posting: video.upload / video.publish.
-    # Enable user.info.profile + user.info.stats on the developer app for dashboard KPIs.
+    # Requesting a scope the app has not been approved for leaves TikTok's page loading.
     scopes = (
         config.tiktok_scopes
-        or "user.info.basic,user.info.profile,user.info.stats,video.upload,video.publish"
+        or "user.info.basic,video.upload,video.publish"
     ).replace(" ", ",")
     scopes = ",".join(s for s in scopes.split(",") if s)
-    verifier, challenge = generate_tiktok_pkce()
-    if code_challenge:
-        challenge = code_challenge
+    resolved_redirect = tiktok_redirect_uri(override=redirect_uri)
     params = {
         "client_key": key,
         "scope": scopes,
         "response_type": "code",
-        "redirect_uri": tiktok_redirect_uri(override=redirect_uri),
+        "redirect_uri": resolved_redirect,
         "state": state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
     }
+    verifier = ""
+    if tiktok_uses_pkce(resolved_redirect):
+        verifier, challenge = generate_tiktok_pkce()
+        if code_challenge:
+            challenge = code_challenge
+        params["code_challenge"] = challenge
+        params["code_challenge_method"] = "S256"
     return f"{TIKTOK_AUTH_URL}?{urlencode(params)}", verifier
 
 
@@ -87,6 +125,7 @@ def exchange_tiktok_code(
     code_verifier: Optional[str] = None,
     redirect_uri: Optional[str] = None,
 ) -> Dict[str, Any]:
+    use_env_tiktok_app_credentials()
     key = (config.tiktok_client_key or "").strip()
     secret = (config.tiktok_client_secret or "").strip()
     if not key or not secret:
@@ -233,6 +272,7 @@ def _stored_access_token_rejected(access_token: str) -> bool:
 def refresh_tiktok_access_token(refresh_token: Optional[str] = None) -> Dict[str, str]:
     with _REFRESH_LOCK:
         account = _load_stored_tiktok_account()
+        use_env_tiktok_app_credentials()
         key = (config.tiktok_client_key or "").strip()
         secret = (config.tiktok_client_secret or "").strip()
         rtok = (refresh_token or config.tiktok_refresh_token or "").strip()

@@ -52,8 +52,12 @@
                     data-original="{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}"
                     data-autosize-title
                 >{{ ep.merch_punchline or 'Capitalism Broke My Dad' }}</textarea>
-                <span class="badge badge-warn merch-title-badge">Merch punchline/Title</span>
             </form>
+            {% set picker = punchline_picker(ep, ep.merch_punchline or 'Capitalism Broke My Dad') %}
+            <label class="punchline-script" data-punchline-picker="script">
+                <span class="field-label">Punchline suggestions</span>
+                {% include "partials/punchline_select.html" %}
+            </label>
 
             {% set qa_ratings = ep.script.qa_ratings or {} %}
             {% set qa_areas = qa_ratings.areas or [] %}

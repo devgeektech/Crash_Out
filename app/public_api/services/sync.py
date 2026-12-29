@@ -36,7 +36,9 @@ _COPY_PROMPT = (
     "You write website copy for Crash Out, a satirical animated family sitcom "
     "(Gary the dad, Linda the mom, Chris the teenage son, Chloe the young daughter). "
     "Return JSON with exactly these keys: "
-    '"category": one of tech-burnout, family-chaos, wellness-scams, economy; '
+    '"category": one of '
+    + ", ".join(catalog.CATEGORIES)
+    + "; "
     '"synopsis": one complete spoiler-free sentence, about 120 characters; '
     '"description": one or two complete sentences, about 280 characters. '
     "Never name real brands, publications, products, apps or real people."
@@ -80,8 +82,9 @@ def write_copy(record: Dict[str, Any], ep: Any, api_key: str) -> Dict[str, str]:
     data = json.loads(body["choices"][0]["message"]["content"])
     out = {key: " ".join(str(data.get(key) or "").split()) for key in ("synopsis", "description")}
     out = {key: value for key, value in out.items() if value}
-    if data.get("category") in catalog.CATEGORIES:
-        out["category"] = data["category"]
+    category = catalog.normalize_category(data.get("category"))
+    if category in catalog.CATEGORIES:
+        out["category"] = category
     return out
 
 

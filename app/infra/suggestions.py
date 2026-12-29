@@ -1,11 +1,17 @@
 """Storage for submissions from the public website's suggestion form."""
 from __future__ import annotations
 
+import logging
 import os
-from typing import Any, Dict, List, Optional
+import re
+import threading
+import time
+from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from app.db import get_conn, init_db
+
+logger = logging.getLogger("app.infra.suggestions")
 
 MAX_NAME_CHARS = 100
 MAX_EMAIL_CHARS = 255
@@ -36,7 +42,52 @@ CATEGORIES = (
 # New (on submit, the column default), Reviewed (pitch created), Used (pitch
 # approved) and Rejected (rejected by the admin).
 STATUSES = ("New", "Reviewed", "Used", "Rejected")
+DEFAULT_SORT = "newest"
+SORT_OPTIONS = (
+    ("newest", "Newest first"),
+    ("oldest", "Oldest first"),
+    ("status_asc", "Status: New first"),
+    ("status_desc", "Status: Rejected first"),
+)
+_SORT_SQL = {
+    "newest": "created_at DESC, id DESC",
+    "oldest": "created_at ASC, id ASC",
+    "status_asc": (
+        "CASE status WHEN 'New' THEN 1 WHEN 'Reviewed' THEN 2 "
+        "WHEN 'Used' THEN 3 WHEN 'Rejected' THEN 4 ELSE 5 END ASC, "
+        "created_at DESC, id DESC"
+    ),
+    "status_desc": (
+        "CASE status WHEN 'New' THEN 1 WHEN 'Reviewed' THEN 2 "
+        "WHEN 'Used' THEN 3 WHEN 'Rejected' THEN 4 ELSE 5 END DESC, "
+        "created_at DESC, id DESC"
+    ),
+}
 _DISPLAY_TZ = ZoneInfo("America/New_York")
+SUGGESTION_RETENTION_DAYS = 30
+_PURGE_INTERVAL_SEC = 60 * 60
+_purge_lock = threading.Lock()
+_purge_started = False
+_SEARCH_STOPWORDS = {
+    "a", "an", "the", "and", "or", "to", "of", "in", "on", "for", "with",
+    "my", "me", "i", "was", "is", "it", "at", "by", "from",
+}
+_SYNONYM_GROUPS = (
+    frozenset({"wifi", "internet", "router", "network", "broadband", "connection", "online", "offline"}),
+    frozenset({"manager", "boss", "supervisor", "lead"}),
+    frozenset({"meeting", "standup", "sync", "call"}),
+    frozenset({"laptop", "computer", "pc", "notebook"}),
+    frozenset({"fired", "terminated", "layoff", "sacked"}),
+    frozenset({"email", "mail", "inbox"}),
+    frozenset({"outage", "out", "down", "dead"}),
+    frozenset({"crash", "crashed", "meltdown", "burnout"}),
+)
+_SYNONYMS: Dict[str, frozenset] = {}
+for _group in _SYNONYM_GROUPS:
+    for _word in _group:
+        _SYNONYMS[_word] = _group
+_SEMANTIC_MATCH = 0.40
+_embed_cache: Dict[int, tuple] = {}
 
 
 def create_suggestion(
@@ -64,6 +115,154 @@ def create_suggestion(
     return int(row["id"])
 
 
+def purge_expired_suggestions(*, days: int = SUGGESTION_RETENTION_DAYS) -> int:
+    """Delete suggestions submitted more than ``days`` ago."""
+    init_db()
+    keep_days = max(1, int(days or SUGGESTION_RETENTION_DAYS))
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            DELETE FROM website_suggestions
+            WHERE created_at < NOW() - (? * INTERVAL '1 day')
+            RETURNING id
+            """,
+            (keep_days,),
+        ).fetchall()
+    removed = len(rows or [])
+    if removed:
+        logger.info("Removed %s suggestion(s) older than %s days", removed, keep_days)
+    return removed
+
+
+def start_suggestion_purge() -> None:
+    """Purge expired suggestions now, then once an hour while the app runs."""
+    global _purge_started
+    with _purge_lock:
+        if _purge_started:
+            return
+        _purge_started = True
+
+    def _run() -> None:
+        while True:
+            time.sleep(_PURGE_INTERVAL_SEC)
+            try:
+                purge_expired_suggestions()
+            except Exception:
+                logger.exception("Suggestion purge failed")
+
+    try:
+        purge_expired_suggestions()
+    except Exception:
+        logger.exception("Suggestion purge failed")
+    threading.Thread(target=_run, daemon=True, name="suggestion-purge").start()
+
+
+def normalize_sort(sort: str = "") -> str:
+    value = (sort or "").strip().lower()
+    return value if value in _SORT_SQL else DEFAULT_SORT
+
+
+def _search_tokens(text: str) -> List[str]:
+    return re.findall(r"[a-z0-9]+", (text or "").lower())
+
+
+def _stem(token: str) -> str:
+    if len(token) <= 4:
+        return token
+    for suffix in ("ingly", "edly", "ing", "ies", "ied", "ed", "es", "s"):
+        if token.endswith(suffix) and len(token) - len(suffix) >= 3:
+            stem = token[: -len(suffix)]
+            if suffix in {"ies", "ied"}:
+                stem += "y"
+            return stem
+    return token
+
+
+def _related_words(token: str) -> set:
+    related = {token, _stem(token)}
+    related.update(_SYNONYMS.get(token, ()))
+    related.update(_SYNONYMS.get(_stem(token), ()))
+    return related
+
+
+def _word_matches(query_word: str, doc_tokens: set, doc_stems: set) -> bool:
+    if query_word in doc_tokens or _stem(query_word) in doc_stems:
+        return True
+    related = _related_words(query_word)
+    if related & doc_tokens or {_stem(word) for word in related} & doc_stems:
+        return True
+    if len(query_word) < 2:
+        return False
+    stem = _stem(query_word)
+    return any(token.startswith(query_word) or _stem(token).startswith(stem) for token in doc_tokens)
+
+
+def _suggestion_haystack(row: Dict[str, Any]) -> str:
+    return " ".join(
+        str(row.get(key) or "")
+        for key in ("name", "email", "category", "message")
+    )
+
+
+def suggestion_matches_query(query: str, row: Dict[str, Any], semantic: Optional[float] = None) -> bool:
+    """True when the row matches the query by words, related meaning, or embeddings."""
+    query = (query or "").strip()
+    if not query:
+        return True
+    haystack = _suggestion_haystack(row)
+    if query.lower() in haystack.lower():
+        return True
+    words = [word for word in _search_tokens(query) if word not in _SEARCH_STOPWORDS]
+    if not words:
+        words = _search_tokens(query)
+    if words:
+        doc_tokens = set(_search_tokens(haystack))
+        doc_stems = {_stem(token) for token in doc_tokens}
+        if all(_word_matches(word, doc_tokens, doc_stems) for word in words):
+            return True
+    return semantic is not None and semantic >= _SEMANTIC_MATCH
+
+
+def _semantic_scores(query: str, rows: Sequence[Dict[str, Any]]) -> Dict[int, float]:
+    """Cosine scores for rows that word matching did not already accept."""
+    if not query or not rows:
+        return {}
+    try:
+        from app.trends.cluster import cosine, embed_texts
+    except Exception:
+        return {}
+
+    pending: List[Dict[str, Any]] = []
+    texts: List[str] = []
+    cached: Dict[int, List[float]] = {}
+    for row in rows:
+        row_id = int(row["id"])
+        text = f"{row.get('category') or ''}. {row.get('message') or ''}".strip()
+        hit = _embed_cache.get(row_id)
+        if hit and hit[0] == text:
+            cached[row_id] = hit[1]
+        else:
+            pending.append(row)
+            texts.append(text[:4000])
+
+    vectors = embed_texts([query[:4000], *texts]) if texts else embed_texts([query[:4000]])
+    if not vectors or not vectors[0]:
+        return {}
+    query_vec = vectors[0]
+    if pending:
+        for row, vector in zip(pending, vectors[1:]):
+            if not vector:
+                continue
+            row_id = int(row["id"])
+            text = f"{row.get('category') or ''}. {row.get('message') or ''}".strip()
+            _embed_cache[row_id] = (text, vector)
+            cached[row_id] = vector
+    return {
+        row_id: cosine(query_vec, vector)
+        for row_id, vector in cached.items()
+    }
+
+
 def list_suggestions(
     *,
     page: int = 1,
@@ -71,8 +270,13 @@ def list_suggestions(
     category: str = "",
     search: str = "",
     status: str = "",
+    sort: str = DEFAULT_SORT,
 ) -> Dict[str, Any]:
-    """Newest first, with optional category/status filters and text search."""
+    """Paged list with optional category/status filters, text search, and sort."""
+    try:
+        purge_expired_suggestions()
+    except Exception:
+        logger.exception("Suggestion purge failed")
     init_db()
     filters: List[str] = []
     params: List[Any] = []
@@ -84,30 +288,33 @@ def list_suggestions(
     if status in STATUSES:
         filters.append("status = ?")
         params.append(status)
-    if search:
-        # Escape LIKE wildcards so the search text is matched literally.
-        literal = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        filters.append("(name ILIKE ? OR email ILIKE ? OR message ILIKE ?)")
-        params.extend([f"%{literal}%"] * 3)
     where = f"WHERE {' AND '.join(filters)}" if filters else ""
-
-    with get_conn() as conn:
-        total = int(
-            conn.execute(f"SELECT COUNT(*) AS n FROM website_suggestions {where}", tuple(params)).fetchone()["n"]
-        )
-        total_pages = max(1, (total + page_size - 1) // page_size)
-        page = min(max(1, int(page or 1)), total_pages)
-        offset = (page - 1) * page_size
-        rows = conn.execute(
-            f"""
+    sort = normalize_sort(sort)
+    order_by = _SORT_SQL[sort]
+    select_sql = f"""
             SELECT id, name, email, category, message, status, pitch_signal_id, created_at,
                    consent_accepted, consent_accepted_at, consent_policy_version
             FROM website_suggestions {where}
-            ORDER BY created_at DESC, id DESC
-            LIMIT ? OFFSET ?
-            """,
-            tuple(params) + (page_size, offset),
-        ).fetchall()
+            ORDER BY {order_by}
+            """
+
+    with get_conn() as conn:
+        if search:
+            rows = [dict(r) for r in conn.execute(select_sql, tuple(params)).fetchall()]
+        else:
+            total = int(
+                conn.execute(f"SELECT COUNT(*) AS n FROM website_suggestions {where}", tuple(params)).fetchone()["n"]
+            )
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            page = min(max(1, int(page or 1)), total_pages)
+            offset = (page - 1) * page_size
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    select_sql + " LIMIT ? OFFSET ?",
+                    tuple(params) + (page_size, offset),
+                ).fetchall()
+            ]
         saved = [
             r["category"]
             for r in conn.execute(
@@ -115,7 +322,21 @@ def list_suggestions(
             ).fetchall()
         ]
 
-    items = [dict(r) for r in rows]
+    if search:
+        unmatched = [row for row in rows if not suggestion_matches_query(search, row)]
+        semantic = _semantic_scores(search, unmatched) if unmatched else {}
+        rows = [
+            row
+            for row in rows
+            if suggestion_matches_query(search, row, semantic.get(int(row["id"])))
+        ]
+        total = len(rows)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        page = min(max(1, int(page or 1)), total_pages)
+        offset = (page - 1) * page_size
+        rows = rows[offset : offset + page_size]
+
+    items = rows
     for item in items:
         item["created_at"] = item["created_at"].astimezone(_DISPLAY_TZ)
         if item.get("consent_accepted_at") is not None:
@@ -128,6 +349,8 @@ def list_suggestions(
         "total_items": total,
         "total_pages": total_pages,
         "current_page": page,
+        "page_size": page_size,
+        "sort": sort,
     }
 
 

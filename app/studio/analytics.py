@@ -14,27 +14,6 @@ _SOCIAL_CACHE: Dict[str, Any] = {"at": 0.0, "payload": None}
 _SOCIAL_CACHE_TTL_SEC = 90.0
 
 
-def _ensure_instagram_connected() -> bool:
-    """
-    If Meta SUAT credentials are present, verify + mark Connected so local/live
-    deploys with INSTAGRAM_* env work without a manual Settings click.
-    """
-    try:
-        from app.publish.instagram import instagram_credentials_ready
-        from app.publish.tokens import connect_instagram_from_env, instagram_is_connected
-
-        # Hydrate DB secrets (or re-check env) before treating Connected as enough.
-        if not instagram_credentials_ready(require_token=True):
-            return False
-        if instagram_is_connected():
-            return True
-        connect_instagram_from_env()
-        return instagram_is_connected()
-    except Exception as exc:
-        logger.warning("Instagram auto-connect skipped: %s", exc)
-        return False
-
-
 def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
     """
     Return channel-by-channel performance metrics and growth deltas.
@@ -62,17 +41,14 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
         youtube_channel_url,
     )
 
-    _ensure_instagram_connected()
-
     yt = fetch_youtube_channel_metrics() or placeholder_youtube()
     tt = fetch_tiktok_channel_metrics() or placeholder_tiktok()
     ig = placeholder_instagram()
     try:
         from app.publish.instagram_insights import build_instagram_reels_channel
-        from app.publish.instagram import instagram_credentials_ready
         from app.publish.tokens import instagram_is_connected
 
-        if instagram_is_connected() or instagram_credentials_ready(require_token=True):
+        if instagram_is_connected():
             live_ig = build_instagram_reels_channel(timeframe)
             if isinstance(live_ig, dict) and live_ig.get("id") == "instagram_reels":
                 ig = live_ig
@@ -88,14 +64,11 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
             tiktok_credentials_ready,
             youtube_publish_credentials_ready,
         )
-        from app.publish.instagram import instagram_credentials_ready
         from app.publish.tokens import instagram_is_connected
 
         yt_ok = youtube_publish_credentials_ready(require_refresh_token=True)
         tt_ok = tiktok_credentials_ready(require_access_token=True)
-        ig_ok = instagram_is_connected() or (
-            instagram_credentials_ready(require_token=True) and bool(ig.get("live"))
-        )
+        ig_ok = instagram_is_connected()
     except Exception:
         pass
 
@@ -126,6 +99,15 @@ def get_social_engagement_metrics(timeframe: str = "24h") -> Dict[str, Any]:
         tt["connect_url"] = "/oauth/tiktok/start?next=/settings"
         tt["connect_direct"] = True
     ig = _gate_channel(ig, connected=ig_ok, fallback_url=instagram_channel_url())
+    if not ig_ok:
+        try:
+            from app.publish.instagram_oauth import instagram_oauth_ready
+
+            if instagram_oauth_ready():
+                ig["connect_url"] = "/oauth/instagram/start?next=/settings"
+                ig["connect_direct"] = True
+        except Exception:
+            pass
 
     channels = [yt, tt, ig]
 

@@ -58,6 +58,7 @@ def save_episode_details(
         raise ValueError("Enter a web address made of letters or numbers.")
     if any(r["slug"] == slug for eid, r in records.items() if eid != ep.id):
         raise ValueError("Another episode already uses that web address.")
+    category = catalog.normalize_category(category)
     if category not in catalog.CATEGORIES:
         raise ValueError("Choose a category.")
 
@@ -163,7 +164,11 @@ def website_character_options() -> List[Dict[str, str]]:
 def episode_form(ep: Any) -> Optional[Dict[str, Any]]:
     """Values for the "Website details" form, or None when the episode has no video."""
     record = episode_records().get(ep.id)
-    return _form_values(ep, record) if record else None
+    if not record:
+        return None
+    record = dict(record)
+    record["category"] = catalog.normalize_category(record.get("category"))
+    return _form_values(ep, record)
 
 
 def studio_form(ep: Any) -> Optional[Dict[str, Any]]:
@@ -174,6 +179,8 @@ def studio_form(ep: Any) -> Optional[Dict[str, Any]]:
     if record["published_at"] is None:
         # The periodic job only covers live episodes, so ask for this one's text now.
         sync.write_copy_soon(record, ep)
+    record = dict(record)
+    record["category"] = catalog.normalize_category(record.get("category"))
     return _form_values(ep, record)
 
 
