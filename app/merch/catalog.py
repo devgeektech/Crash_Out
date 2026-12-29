@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+from html import unescape
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -258,6 +259,180 @@ def views() -> List[Dict[str, Any]]:
     return [_view(b) for b in blanks]
 
 
+_METHODS = {"dtg": "Direct to garment", "dtf": "Direct to film", "dye-sublimation": "Dye sublimation",
+            "uv": "UV print", "embroidery": "Embroidery"}
+_COUNTRIES = {"US": "United States", "CA": "Canada", "AU": "Australia", "GB": "United Kingdom",
+              "REST_OF_THE_WORLD": "Rest of the world"}
+
+
+def _money(value: float) -> str:
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
+def _span(low: float, high: float) -> str:
+    return _money(low) if abs(high - low) < 0.005 else f"{_money(low)}–{_money(high)}"
+
+
+def _costs(blueprint_id: int, provider_id: int) -> Dict[int, int]:
+    try:
+        return printify.variant_costs().get((int(blueprint_id), int(provider_id)), {})
+    except Exception as exc:
+        logger.warning("Printify costs could not load: %s", exc)
+        return {}
+
+
+def pricing(costs: Dict[int, int], variant_ids: Iterable[int], price: float) -> Optional[Dict[str, Any]]:
+    """Printify cost range for the chosen variants and the profit left at this price."""
+    picked = [costs[int(v)] / 100 for v in variant_ids if int(v) in costs]
+    if not picked:
+        return None
+    low, high = min(picked), max(picked)
+    price = float(price or 0)
+    profit_low, profit_high = price - high, price - low
+    margin_low = round(profit_low / price * 100) if price > 0 else 0
+    margin_high = round(profit_high / price * 100) if price > 0 else 0
+    return {
+        "cost": _span(low, high),
+        "profit": _span(profit_low, profit_high),
+        "margin": f"{margin_low}%" if margin_low == margin_high else f"{margin_low}–{margin_high}%",
+        "loss": profit_low < 0,
+    }
+
+
+def add_pricing(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    try:
+        known = printify.variant_costs()
+    except Exception as exc:
+        logger.warning("Printify costs could not load: %s", exc)
+        known = {}
+    for row in rows:
+        if row.get("error"):
+            continue
+        costs = known.get((int(row["printify_blueprint_id"]), int(row["printify_provider_id"])), {})
+        row["pricing"] = pricing(costs, row.get("variant_ids") or [], row.get("retail_price_usd") or 0)
+    return rows
+
+
+def _paragraphs(raw: Any) -> List[str]:
+    text = re.sub(r"(?i)<\s*(br|/p|/li|/div|/h\d)\s*/?>", "\n", str(raw or ""))
+    text = unescape(re.sub(r"<[^>]+>", "", text))
+    # Printify marks some bullet lines with ".:".
+    lines = (re.sub(r"^\.:\s*", "• ", " ".join(part.split())) for part in text.splitlines())
+    return [line for line in lines if line]
+
+
+def _method(name: Any) -> str:
+    key = str(name or "").lower()
+    return _METHODS.get(key, key.replace("-", " ").replace("_", " ").capitalize())
+
+
+def _duration(value: Any, unit: Any) -> str:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if amount <= 0:
+        return ""
+    label = str(unit or "days").replace("_", " ").rstrip("s")
+    return f"{amount:g} {label}{'' if amount == 1 else 's'}"
+
+
+def _shipping(blueprint_id: int, provider_id: int, variant_ids: Iterable[int]) -> Dict[str, Any]:
+    data = printify.shipping(blueprint_id, provider_id)
+    wanted = {int(v) for v in variant_ids}
+    profiles = data.get("profiles") or []
+    relevant = [p for p in profiles if wanted & {int(v) for v in p.get("variant_ids") or []}] or profiles
+    regions: Dict[str, Dict[str, List[float]]] = {}
+    for profile in relevant:
+        first = (profile.get("first_item") or {}).get("cost")
+        extra = (profile.get("additional_items") or {}).get("cost")
+        if first is None:
+            continue
+        for country in profile.get("countries") or []:
+            region = regions.setdefault(str(country), {"first": [], "extra": []})
+            region["first"].append(int(first) / 100)
+            if extra is not None:
+                region["extra"].append(int(extra) / 100)
+    order = sorted(regions, key=lambda c: (c != "US", c == "REST_OF_THE_WORLD", c))
+    handling = data.get("handling_time") or {}
+    return {
+        "handling": _duration(handling.get("value"), handling.get("unit")),
+        "regions": [{
+            "name": _COUNTRIES.get(c, c),
+            "first": _span(min(regions[c]["first"]), max(regions[c]["first"])),
+            "extra": _span(min(regions[c]["extra"]), max(regions[c]["extra"])) if regions[c]["extra"] else "",
+        } for c in order],
+    }
+
+
+def details(blueprint_id: int, provider_id: int, variant_ids: Iterable[int], price: float) -> Dict[str, Any]:
+    """Catalog information for one blueprint and print provider."""
+    bp = printify.get_blueprint(blueprint_id)
+    variant_ids = list(variant_ids)
+    variants = _printable(blueprint_id, provider_id)
+    wanted = {int(v) for v in variant_ids}
+    chosen = [v for v in variants if int(v["id"]) in wanted] or variants
+    provider = next((p for p in printify.list_providers(blueprint_id) if int(p.get("id") or 0) == provider_id), {})
+    production = provider.get("production_time") or {}
+
+    areas: Dict[str, Dict[str, Any]] = {}
+    for v in chosen:
+        for spot in v.get("placeholders") or []:
+            name = str(spot.get("position") or "")
+            if not name or "embroider" in f"{name} {spot.get('decoration_method')}".lower():
+                continue
+            size = (int(spot.get("width") or 0), int(spot.get("height") or 0))
+            area = areas.setdefault(name, {"sizes": set(), "method": _method(spot.get("decoration_method"))})
+            area["sizes"].add(size)
+    print_areas = []
+    for name, area in sorted(areas.items(), key=lambda item: (item[0] != "front", item[0])):
+        sizes = sorted(area["sizes"], key=lambda s: s[0] * s[1])
+        low, high = (f"{w} × {h} px" for w, h in (sizes[0], sizes[-1]))
+        print_areas.append({"name": name.replace("_", " ").capitalize(), "method": area["method"],
+                            "size": low if low == high else f"{low} to {high}"})
+
+    location = ""
+    try:
+        loc = printify.provider_location(provider_id)
+        location = ", ".join(str(loc[k]) for k in ("city", "region", "country") if loc.get(k))
+    except Exception as exc:
+        logger.warning("Printify provider location could not load: %s", exc)
+    ship = {"handling": "", "regions": []}
+    try:
+        ship = _shipping(blueprint_id, provider_id, [v["id"] for v in chosen])
+    except Exception as exc:
+        logger.warning("Printify shipping could not load: %s", exc)
+
+    costs = _costs(blueprint_id, provider_id)
+    return {
+        "blueprint": bp,
+        "images": bp.get("images") or ([bp["image"]] if bp.get("image") else []),
+        "description": _paragraphs(bp.get("description")),
+        "features": [{"name": " ".join(_paragraphs(f.get("name"))), "text": " ".join(_paragraphs(f.get("description")))}
+                     for f in bp.get("features") or [] if f.get("name") or f.get("description")],
+        "care": [" ".join(_paragraphs(c)) for c in bp.get("care_instructions") or []],
+        "provider": str(provider.get("title") or provider_id),
+        "location": location,
+        "methods": ", ".join(_method(m) for m in provider.get("decoration_methods") or []
+                             if "embroider" not in str(m).lower()),
+        "production": _duration(production.get("average"), production.get("unit")),
+        "print_areas": print_areas,
+        "handling": ship["handling"],
+        "shipping": ship["regions"],
+        "price": float(price or 0),
+        "pricing": pricing(costs, [v["id"] for v in chosen], price),
+        "variant_costs": [{"color": _option(v, "color"), "size": _option(v, "size"), "cost": costs[int(v["id"])]}
+                          for v in variants if int(v["id"]) in costs],
+    }
+
+
+def product_details(blank_id: str) -> Dict[str, Any]:
+    blank = resolve(get(blank_id))
+    info = details(int(blank["printify_blueprint_id"]), int(blank["printify_provider_id"]),
+                   blank.get("variant_ids") or [], blank.get("retail_price_usd") or 0)
+    return {**info, "id": blank["id"], "label": blank.get("label") or info["blueprint"]["title"]}
+
+
 def grouped(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     groups: Dict[str, List[Dict[str, Any]]] = {}
     for row in rows:
@@ -283,7 +458,10 @@ def editor(blueprint_id: int, provider_id: int = 0, blank_id: str = "") -> Dict[
     colors = [c for c in available["colors"] if c in saved["colors"]] or fallback["colors"]
     sizes = [s for s in available["sizes"] if s in saved["sizes"]] or fallback["sizes"]
     category = blank.get("product_type") if blank.get("product_type") in CATEGORY_ORDER else category_of(bp["title"])
+    price = blank.get("retail_price_usd") or default_price(category)
+    chosen = match_variants(_printable(blueprint_id, provider), colors, sizes)
     return {
+        "details": details(blueprint_id, provider, chosen, price),
         "id": blank.get("id") or "",
         "blueprint": bp,
         "providers": choices,
@@ -291,7 +469,7 @@ def editor(blueprint_id: int, provider_id: int = 0, blank_id: str = "") -> Dict[
         "label": blank.get("label") or bp["title"],
         "category": category,
         "categories": CATEGORY_ORDER,
-        "price": blank.get("retail_price_usd") or default_price(category),
+        "price": price,
         "available": available,
         "chosen_colors": colors,
         "chosen_sizes": sizes,

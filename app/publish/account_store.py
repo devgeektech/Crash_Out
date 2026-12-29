@@ -11,6 +11,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
+from app.access import studio_owner_id
 from app.auth.security import decrypt_secret, encrypt_secret, mask_secret
 from app.config import config
 from app.db import get_conn, is_postgres
@@ -84,6 +85,7 @@ def list_accounts(
 ) -> List[Dict[str, Any]]:
     if not is_postgres() or not user_id:
         return []
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if platform:
@@ -113,6 +115,7 @@ def list_accounts(
 def get_account(account_id: int, user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     if not is_postgres():
         return None
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if user_id:
@@ -141,6 +144,7 @@ def get_active_account(
     platform = (platform or "").strip().lower()
     if platform not in PLATFORMS or not is_postgres():
         return None
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if user_id:
@@ -183,6 +187,7 @@ def get_active_account(
 def set_active(account_id: int, user_id: int) -> Optional[Dict[str, Any]]:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM social_accounts WHERE id = ? AND user_id = ?",
@@ -221,6 +226,7 @@ def set_active(account_id: int, user_id: int) -> Optional[Dict[str, Any]]:
 def disconnect_account(account_id: int, user_id: int) -> None:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         conn.execute(
             """
@@ -274,6 +280,7 @@ def stored_instagram_app_credentials() -> Dict[str, str]:
 def delete_account(account_id: int, user_id: int) -> None:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         conn.execute(
             "DELETE FROM social_accounts WHERE id = ? AND user_id = ?",
@@ -307,6 +314,7 @@ def upsert_account(
     if not is_postgres():
         raise RuntimeError("Database is not configured. Set DATABASE_URL to store credentials.")
 
+    user_id = studio_owner_id(user_id)
     username = (username or "").strip().lstrip("@")
     external_user_id = (external_user_id or "").strip()
     account_label = (account_label or username or platform).strip()

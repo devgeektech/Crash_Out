@@ -47,16 +47,29 @@
                     <span class="merch-option-text">
                         <span class="merch-option-title">{{ p.label }}</span>
                         {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
-                        <span class="merch-option-meta">${{ '%.2f'|format(p.retail_price_usd or 0) }}</span>
+                        <span class="merch-option-meta">Selling price ${{ '%.2f'|format(p.retail_price_usd or 0) }}</span>
                     </span>
                 </div>
                 {% if p.error %}
                 <p class="merch-error merch-option-error">{{ p.error }}</p>
                 {% elif p.available %}
                 {{ summary(p.available.colors|select('in', p.chosen_colors)|list, p.available.sizes|select('in', p.chosen_sizes)|list, p.swatches) }}
+                <div class="merch-variant-row">
+                    <span class="merch-variant-name">Cost</span>
+                    <span class="merch-option-meta">{{ p.pricing.cost if p.pricing else 'Not available yet' }}</span>
+                </div>
+                {% if p.pricing %}
+                <div class="merch-variant-row">
+                    <span class="merch-variant-name">Profit</span>
+                    <span class="merch-option-meta {{ 'is-loss' if p.pricing.loss else '' }}">{{ p.pricing.profit }} ({{ p.pricing.margin }})</span>
+                </div>
+                {% endif %}
                 {% endif %}
                 {% if connected %}
                 <div class="merch-setup-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" aria-label="Details for {{ p.label }}"
+                        hx-get="/ui/merch-setup/details?blank_id={{ p.id|urlencode }}"
+                        hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this">Details</button>
                     <button class="btn btn-ghost btn-sm" type="button" aria-label="Edit {{ p.label }}"
                         hx-get="/ui/merch-setup/editor?blank_id={{ p.id|urlencode }}"
                         hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this">Edit</button>

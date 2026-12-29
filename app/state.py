@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.access import can_access_episode
+
 from app.paths import (
     EPISODES_DIR,
     OUTPUT_DIR,
@@ -467,11 +469,11 @@ class StateManager:
             # First check if active_episode_id belongs to this user
             if self.active_episode_id and self.active_episode_id in self.episodes:
                 ep = self.episodes[self.active_episode_id]
-                if ep.user_id == int(user_id):
+                if can_access_episode(ep.user_id, user_id):
                     return ep
             # Otherwise return this user's preferred episode
             for ep in self.episodes.values():
-                if ep.user_id == int(user_id):
+                if can_access_episode(ep.user_id, user_id):
                     folder = _episode_folder_path(ep)
                     from app.infra.storage import video_exists
 
@@ -480,7 +482,7 @@ class StateManager:
                     ):
                         return ep
             for ep in self.episodes.values():
-                if ep.user_id == int(user_id):
+                if can_access_episode(ep.user_id, user_id):
                     return ep
             return None
 
@@ -625,7 +627,7 @@ class StateManager:
         ensure_episode_numbers()
         episodes_list = list(self.episodes.values())
         if user_id is not None:
-            episodes_list = [e for e in episodes_list if e.user_id == int(user_id)]
+            episodes_list = [e for e in episodes_list if can_access_episode(e.user_id, user_id)]
         return sorted(
             episodes_list,
             key=lambda e: (

@@ -2233,6 +2233,10 @@
     function syncMerchPicker(picker) {
         const catalog = picker && picker.querySelector("[data-merch-catalog]");
         if (!catalog) return;
+        if (catalog.hasAttribute("data-merch-options")) {
+            syncMerchOptions(picker, catalog);
+            return;
+        }
         const max = Number(catalog.getAttribute("data-max")) || 10;
         const checks = Array.from(catalog.querySelectorAll("[data-merch-check]:not([data-merch-broken])"));
         const count = checks.filter((c) => c.checked).length;
@@ -2245,12 +2249,37 @@
             }
         });
         const label = picker.querySelector("[data-merch-count]");
-        if (label) label.textContent = count >= max ? `${count} selected (limit)` : `${count} selected`;
+        if (label) {
+            label.textContent = count >= max ? `${count} selected (limit)` : `${count} selected`;
+        }
         const problem = merchPickerProblem(catalog);
         const error = picker.querySelector("#merch-picker-error");
         if (error) error.textContent = problem;
         const approve = picker.querySelector("[data-merch-approve]");
         if (approve) approve.disabled = count === 0 || Boolean(problem);
+    }
+
+    /** Editor for the products already on the merch. Save unlocks once something differs. */
+    function syncMerchOptions(picker, catalog) {
+        const sets = Array.from(catalog.querySelectorAll("[data-merch-adjust]"));
+        let changed = 0;
+        let kept = 0;
+        sets.forEach((set) => {
+            const remove = set.closest("[data-merch-option]").querySelector("[data-merch-remove]");
+            set.disabled = Boolean(remove && remove.checked);
+            if (!set.disabled) kept += 1;
+            const differs = set.disabled || Array.from(set.querySelectorAll("input")).some((input) => (
+                input.type === "checkbox" ? input.checked !== input.defaultChecked
+                    : Number(input.value) !== Number(input.defaultValue)));
+            if (differs) changed += 1;
+        });
+        const label = picker.querySelector("[data-merch-count]");
+        if (label) label.textContent = changed ? `${changed} changed` : "No changes";
+        const problem = sets.length && !kept ? "Keep at least one product." : merchPickerProblem(catalog);
+        const error = picker.querySelector("#merch-picker-error");
+        if (error) error.textContent = problem;
+        const approve = picker.querySelector("[data-merch-approve]");
+        if (approve) approve.disabled = changed === 0 || Boolean(problem);
     }
 
     document.addEventListener("change", (event) => {
@@ -2288,6 +2317,44 @@
         if (event.key === "Escape") closeMerchColorPops();
     });
 
+    function syncMerchPricing(form) {
+        const box = form && form.querySelector("[data-merch-pricing]");
+        const sell = box && box.querySelector("[data-merch-sell]");
+        if (!sell) return;
+        const money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+        const span = (a, b) => (Math.abs(b - a) < 0.005 ? money(a) : `${money(a)}–${money(b)}`);
+        const picked = (name) => new Set([...form.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value));
+        const colors = picked("colors");
+        const sizes = picked("sizes");
+        const costs = JSON.parse(box.dataset.costs || "[]")
+            .filter((v) => (!v.color || colors.has(v.color)) && (!v.size || sizes.has(v.size)))
+            .map((v) => v.cost / 100);
+        const price = Number(form.querySelector('input[name="price"]').value) || 0;
+        const set = (key, text, loss = false) => {
+            const el = box.querySelector(`[data-merch-${key}]`);
+            el.textContent = text;
+            el.classList.toggle("is-loss", loss);
+        };
+        set("sell", money(price));
+        if (!costs.length || price <= 0) {
+            ["cost", "profit", "margin"].forEach((key) => set(key, "—"));
+            return;
+        }
+        const low = Math.min(...costs);
+        const high = Math.max(...costs);
+        const loss = price < high;
+        const mLow = Math.round(((price - high) / price) * 100);
+        const mHigh = Math.round(((price - low) / price) * 100);
+        set("cost", span(low, high));
+        set("profit", span(price - high, price - low), loss);
+        set("margin", mLow === mHigh ? `${mLow}%` : `${mLow}–${mHigh}%`, loss);
+    }
+
+    ["input", "change"].forEach((type) => document.addEventListener(type, (event) => {
+        const form = event.target.closest && event.target.closest("form.merch-editor");
+        if (form) syncMerchPricing(form);
+    }));
+
     document.addEventListener("change", (event) => {
         const picker = event.target.closest && event.target.closest("[data-merch-picker]");
         if (picker) syncMerchPicker(picker);
@@ -2300,8 +2367,54 @@
         syncMerchPicker(event.target.closest("[data-merch-picker]"));
     });
 
+    // Show the publishing loader while the request that starts it is still running.
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const btn = evt.detail.elt;
+        if (!btn || !btn.matches || !btn.matches("[data-merch-send]")) return;
+        const body = btn.closest(".publish-shopify-body");
+        if (!body || body.querySelector(".merch-publishing")) return;
+        body.querySelectorAll(".merch-card-error").forEach((el) => el.remove());
+        const loader = document.createElement("div");
+        loader.className = "merch-publishing";
+        loader.setAttribute("role", "status");
+        loader.innerHTML = '<span class="research-pitch-modal-spinner merch-spinner" aria-hidden="true"></span>'
+            + '<span class="merch-publishing-text"><span class="merch-loading-title">Publishing to Shopify…</span></span>';
+        body.prepend(loader);
+        const actions = btn.closest(".merch-review-actions");
+        if (actions) actions.hidden = true;
+    });
+
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach((type) => document.body.addEventListener(type, (evt) => {
+        const path = String(evt.detail?.pathInfo?.requestPath || "");
+        const card = document.getElementById("merch-image-card");
+        const body = card && card.querySelector(".publish-shopify-body");
+        if (!body || !path.startsWith("/ui/merch/") || path.includes("/ui/merch/update")) return;
+        if (evt.detail.elt === card) return;
+        body.querySelectorAll(".merch-publishing, .merch-card-error").forEach((el) => el.remove());
+        body.querySelectorAll(".merch-review-actions[hidden]").forEach((el) => { el.hidden = false; });
+        const error = document.createElement("p");
+        error.className = "merch-error merch-card-error";
+        error.setAttribute("role", "alert");
+        const status = evt.detail.xhr && evt.detail.xhr.status;
+        error.textContent = status ? `The merch request failed (${status}). Try again.` : "The merch request could not reach the server. Try again.";
+        body.prepend(error);
+    }));
+
+    // Keep the merch loader animating smoothly between polls.
+    document.body.addEventListener("htmx:beforeSwap", (evt) => {
+        const card = evt.detail.target;
+        const loader = card && card.id === "merch-image-card" && card.querySelector(".merch-image-loading");
+        if (!loader || !evt.detail.shouldSwap) return;
+        const next = new DOMParser().parseFromString(evt.detail.serverResponse || "", "text/html");
+        const title = next.querySelector(".merch-image-loading .merch-loading-title");
+        if (!title) return;
+        loader.querySelector(".merch-loading-title").textContent = title.textContent;
+        evt.detail.shouldSwap = false;
+    });
+
     document.body.addEventListener("htmx:afterSwap", (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/merch-setup")) syncMerchPricing(document.querySelector("form.merch-editor"));
         if (path.includes("/ui/merch/") && path.includes("/catalog")) {
             syncMerchPicker(document.querySelector("[data-merch-picker]"));
         }

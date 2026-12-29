@@ -10,6 +10,65 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-29 18:04 — Transparent portraits in the Characters Library
+- The roster and editor preview show transparent character portraits. Matching transparent sources or uploads are used when available, and otherwise a plain white background is removed.
+- The stored Vidu reference portraits keep their white background. Display copies are cached in the ignored `characters/display/` folder.
+- Files: `app/studio/character_display.py`, `app/studio/characters.py`, `app/ui.py`, `app/paths.py`, `app/templates/characters.html`, `app/static/css/app.css`, `.gitignore`, `tests/test_character_display.py`.
+
+### 2026-12-29 17:59 — Editing and grouping merch with live and new products
+- Edit print and Edit stay available while new drafts wait beside live products. Edits to live products go to Shopify, and the new products remain drafts.
+- The merch card and the product editor list New products and Live on Shopify in separate groups.
+- Files: `app/merch/pipeline.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_options_editor.html`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 17:49 — Edit print and product Edit on the merch card
+- Edit Merch is now Edit print and opens the original Design settings form, including for live merch. Regenerating a live print replaces the design on the existing Printify products and sends the new previews to Shopify. Variants and prices stay the same, and a failed update can be retried.
+- An Edit button after Add more opens the products already on the merch so their colors, sizes and prices can be changed. Live changes go to Shopify. Draft changes update the previews, and drafts can be removed there. This replaces the earlier add-only editor and the Edit selection button.
+- Selected color and size chips are solid pink, and both edit buttons use a pink accent.
+- Files: `app/merch/pipeline.py`, `app/merch/printify_client.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_design_form.html`, `app/templates/partials/merch_options_editor.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 17:38 — Merch publishing status and live Edit Merch
+- Preview refresh now reads the Printify product's own colors and saves only the mockup columns. It had recognized only the default colors and rewritten the whole product row, which could put a stale "Waiting for Shopify" status back over a live one.
+- Failed and waiting merch states show their reason on the card. Failed merch requests also show an inline error.
+- Publishing to Shopify shows a loader immediately on click and while the job runs, and each product being sent reads "Publishing…".
+- Live merch has an Edit Merch button that adds colors or sizes to live products and adds new products. The image, existing variants, and their prices stay unchanged. New variants are added in Printify and only variants and images are republished to Shopify.
+- Files: `app/merch/pipeline.py`, `app/merch/printify_client.py`, `app/merch/store.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/static/css/app.css`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 17:08 — Account that can open every user's episodes
+- Created the `vikasrana.geeks@gmail.com` account on local and production.
+- Accounts listed in `ALL_EPISODES_USER_EMAILS` can see and work on episodes created by any user. Episodes keep their original owner.
+- Those accounts use the main studio account's API keys and social connections, so signing in does not copy the social tokens.
+- Production backup: `/home/ubuntu/deploy-backups/20261229_113610_all_episodes_user/`.
+- Files: `app/access.py`, `app/state.py`, `app/ui.py`, `app/studio/generation.py`, `app/merch/routes.py`, `app/core/catalog.py`, `app/auth/users.py`, `app/publish/account_store.py`, `app/infra/openai_usage.py`, `.env`, `.env.example`, `tests/test_access.py`.
+
+### 2026-12-29 16:29 — Merch regeneration uses the same loader
+- Regenerating a merch image now shows the same spinner and placeholder cards as a first generation.
+- The loader's styles ship inside the card, so a page opened before a stylesheet update still displays it.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`.
+
+### 2026-12-29 16:26 — Loading state while merch is being created
+- While a merch image is generated, the Merch Image card shows a spinner in the image area and placeholder product cards beside it.
+- Creating previews and publishing to Shopify show a small spinner next to the progress message.
+- Polling keeps the image loader in place so its animation does not restart.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `app/static/js/ui.js`.
+
+### 2026-12-29 15:49 — Add more products to existing episode merch
+- The Merch Image card has an Add more button beside Products, including when the merch is already live on Shopify.
+- Add more lists the Merch Products not yet on that merch and can search the Printify catalog. A catalog product picked there is also saved to Merch Products.
+- Only the new products get Printify draft previews. Existing products are left unchanged, and publishing sends just the new ones to Shopify.
+- On live merch, failed new previews can be retried and the new drafts can be removed.
+- Files: `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_setup_editor.html`, `app/templates/partials/merch_setup_search.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 15:38 — Merch Products shows Printify details, cost and profit
+- Each Merch Products card now shows the selling price, the Printify cost range and the profit with margin for the selected colors and sizes.
+- A new Details panel, also available inside the editor, shows the catalog gallery, description, features, care instructions, print provider and location, printing method, production and handling time, print areas and shipping rates.
+- The editor recalculates cost, profit and margin as the selling price, colors or sizes change, and highlights a loss.
+- Printify's catalog API has no production cost, so costs come from the newest matching product in the Printify shop. Items with no shop product yet say the cost will appear after the first one is created.
+- Files: `app/merch/printify_client.py`, `app/merch/catalog.py`, `app/merch/routes.py`, `app/templates/partials/merch_details.html`, `app/templates/partials/merch_setup_details.html`, `app/templates/partials/merch_setup.html`, `app/templates/partials/merch_setup_editor.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-29 15:26 — .env.example lists every environment key
+- Added the two keys from `.env` that were missing and the other settings the app reads. Secrets and account identifiers are left empty.
+- Files: `.env.example`.
+
 ### 2026-12-29 15:21 — TikTok Connect requests only approved scopes
 - TikTok's authorize page stayed on its loading spinner because Connect requested `user.info.profile` and `user.info.stats`, which the production app does not have.
 - Connect now requests `user.info.basic,video.upload,video.publish` on local and live. The dashboard's fallback TikTok profile lookup uses only basic fields.

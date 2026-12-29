@@ -5,11 +5,15 @@
     <button
         class="btn btn-ghost btn-sm"
         type="button"
-        hx-get="/ui/merch/{{ ep.id }}/catalog"
+        hx-get="/ui/merch/{{ ep.id }}/catalog{{ '?add=1' if adding else '' }}"
         hx-target="#merch-catalog"
         hx-swap="innerHTML"
         hx-disabled-elt="this"
     >Try again</button>
+</div>
+{% elif not groups and adding %}
+<div class="merch-catalog-state">
+    <p class="merch-products-hint">Every product from Merch Products is already on this merch. Search the Printify catalog above to add another.</p>
 </div>
 {% elif not groups %}
 <div class="merch-catalog-state">
@@ -27,6 +31,7 @@
     hx-swap="outerHTML"
     hx-disabled-elt="[data-merch-approve]"
 >
+    {% if adding %}<input type="hidden" name="adding" value="1">{% endif %}
     <div class="merch-catalog-list merch-groups">
         {% for g in groups %}
         <div class="merch-catalog-group">

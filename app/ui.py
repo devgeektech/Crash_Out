@@ -84,6 +84,7 @@ from app.paths import (
     scene_file_candidates,
 )
 from app.auth.middleware import get_current_user
+from app.access import can_access_episode
 from app.state import Episode, state_manager
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
@@ -1425,7 +1426,7 @@ def _catalog_cards(user_id: Optional[int] = None) -> list:
     for index, item in enumerate(list_catalog_items(user_id=user_id), start=1):
         related = _related_episodes_for_item(item)
         if user_id is not None:
-            related = [e for e in related if e.user_id == int(user_id)]
+            related = [e for e in related if can_access_episode(e.user_id, user_id)]
         latest = _pick_best_related_episode(related)
         if latest:
             _attach_local_renders(latest)
@@ -1668,7 +1669,7 @@ def _episodes_for_pitch_signal(signal_id: str, user_id: Optional[int] = None) ->
         return []
     out = []
     for ep in state_manager.list_episodes_sorted(user_id=user_id):
-        if user_id is not None and ep.user_id is not None and ep.user_id != user_id:
+        if ep.user_id is not None and not can_access_episode(ep.user_id, user_id):
             continue
         if sid in _signal_ids_for_episode(ep):
             out.append(ep)
@@ -2369,7 +2370,7 @@ def ui_credits_page(request: Request, days: int = 7, page: int = 1, q: str = "")
         next_url = quote(f"/credits?days={window_days}", safe="")
         return RedirectResponse(url=f"/login?next={next_url}", status_code=303)
 
-    user_eps = [ep for ep in state_manager.episodes.values() if ep.user_id == user.id]
+    user_eps = [ep for ep in state_manager.episodes.values() if can_access_episode(ep.user_id, user.id)]
     # Split legacy pitch-keyed Agent 1 rows onto the correct same-day episode by create time.
     openai_by_ep = tokens_by_episode(user_eps, days=window_days, remap_legacy=True)
 
@@ -2567,7 +2568,7 @@ def _signal_ids_with_pitch(user_id: Optional[int] = None) -> set:
     return {
         sid
         for ep in state_manager.list_episodes_sorted(user_id=user_id)
-        if user_id is None or ep.user_id is None or ep.user_id == user_id
+        if ep.user_id is None or can_access_episode(ep.user_id, user_id)
         for sid in _signal_ids_for_episode(ep)
     }
 
@@ -2875,7 +2876,7 @@ def ui_newsletter_delete(request: Request, subscriber_id: int, q: str = "", page
 def _own_episode(request: Request, episode_id: str) -> Episode:
     user = get_current_user(request)
     ep = state_manager.episodes.get(episode_id)
-    if not user or not ep or ep.user_id not in (None, user.id):
+    if not user or not ep or (ep.user_id is not None and not can_access_episode(ep.user_id, user.id)):
         raise HTTPException(status_code=404, detail="Episode not found")
     return ep
 
@@ -3478,13 +3479,13 @@ def _activate_catalog_item(item: Dict[str, Any], user_id: Optional[int] = None) 
     catalog_id = str(item["id"])
     related = _related_episodes_for_item(item)
     if user_id is not None:
-        related = [e for e in related if e.user_id == int(user_id)]
+        related = [e for e in related if can_access_episode(e.user_id, user_id)]
     ep = _pick_best_related_episode(related)
     if ep:
         state_manager.set_active(ep.id)
         ep.catalog_id = catalog_id
         ep.script_key = str(item.get("script_key") or catalog_id)
-        if user_id is not None:
+        if user_id is not None and ep.user_id is None:
             ep.user_id = user_id
         # Keep Episode_Date_Time naming; do not overwrite with catalog marketing titles.
         if not (ep.title or "").strip():
@@ -3537,7 +3538,7 @@ def _select_queue_item(item_id: str, user_id: Optional[int] = None) -> Episode:
             for ep in _related_episodes_for_item(item)
             if normalize_production_status(getattr(ep, "production_status", None)) != "published"
             and not is_final_episode(ep)
-            and (user_id is None or ep.user_id == int(user_id))
+            and can_access_episode(ep.user_id, user_id)
         ]
         ep = _pick_best_related_episode(related)
         if ep:
@@ -3564,7 +3565,7 @@ def _select_queue_item(item_id: str, user_id: Optional[int] = None) -> Episode:
         return ep
 
     ep = state_manager.set_active(item_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Queue item not found")
     return ep
 
@@ -4198,7 +4199,7 @@ def ui_agent0_pitch_modal(
     # Explicit episode (carousel / Work history) wins when it belongs to this signal.
     if eid:
         ep = state_manager.episodes.get(eid)
-        if not ep or (user_id is not None and ep.user_id != user_id):
+        if not ep or not can_access_episode(ep.user_id, user_id):
             raise HTTPException(status_code=404, detail="Episode not found")
         if sid and sid not in _signal_ids_for_episode(ep):
             # Still allow episode pitch when opened without/wrong signal.
@@ -4236,7 +4237,7 @@ def ui_episode_pitch_modal(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     pitch = _pitch_from_episode(ep)
     if not pitch:
@@ -4415,7 +4416,7 @@ def ui_agent0_regenerate_pitch(
     eid = str(episode_id or "").strip()
     if eid:
         ep = state_manager.episodes.get(eid)
-        if not ep or (user_id is not None and ep.user_id != user_id):
+        if not ep or not can_access_episode(ep.user_id, user_id):
             raise HTTPException(status_code=404, detail="Episode not found")
         state_manager.set_active(ep.id)
     else:
@@ -4789,7 +4790,7 @@ def ui_delete_catalog_video(request: Request, catalog_id: str):
             (
                 e
                 for e in state_manager.episodes.values()
-                if user_id is None or e.user_id is None or e.user_id == user_id
+                if e.user_id is None or can_access_episode(e.user_id, user_id)
             ),
             None,
         )
@@ -4876,7 +4877,7 @@ def ui_select_episode(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     return render(
@@ -4892,7 +4893,7 @@ def ui_open_episode_research(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     request.state.research_view = "today"
@@ -4936,7 +4937,7 @@ def ui_open_episode_in_studio(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     stage = _stage_for_selected_episode(ep)
@@ -5009,7 +5010,7 @@ def ui_open_episode_pitches(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     state_manager.set_active(episode_id)
     if not ep:
@@ -5894,7 +5895,7 @@ def _artwork_episode(request: Request, episode_id: str) -> Episode:
     if not episode_id:
         return _ensure_episode(user_id=user_id)
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     return ep
 
@@ -6725,7 +6726,7 @@ def ui_episode_record(
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     if not is_final_episode(ep):
         # In-progress shows belong in Studio, not the records library.
@@ -6800,7 +6801,7 @@ def ui_episodes_open(request: Request, episode_id: str):
     user = get_current_user(request)
     user_id = user.id if user else None
     ep = state_manager.episodes.get(episode_id)
-    if not ep or (user_id is not None and ep.user_id != user_id):
+    if not ep or not can_access_episode(ep.user_id, user_id):
         raise HTTPException(status_code=404, detail="Episode not found")
     return RedirectResponse(url=f"/episodes/{episode_id}", status_code=303)
 
@@ -6969,6 +6970,8 @@ def ui_characters_page(
     toast: Optional[str] = None,
     toast_kind: str = "info",
 ):
+    from app.studio import character_display
+
     cid = (char_id or "gary").lower()
     active = get_character(cid)
     user = get_current_user(request)
@@ -6987,8 +6990,8 @@ def ui_characters_page(
         _shell_context(
             request,
             "characters",
-            characters=list_characters(),
-            active=active,
+            characters=[character_display.with_display(c) for c in list_characters()],
+            active=character_display.with_display(active),
             library_characters=list_characters(),
             height_ref=height_ref_status(),
             toast=toast,
@@ -7140,14 +7143,16 @@ async def ui_characters_create(
         return RedirectResponse(url=f"/characters?char_id={cid}", status_code=303)
     except Exception as exc:
         logger.exception("Failed to create character: %s", exc)
+        from app.studio import character_display
+
         return templates.TemplateResponse(
             request,
             "characters.html",
             _shell_context(
                 request,
                 "characters",
-                characters=list_characters(),
-                active=get_character("gary"),
+                characters=[character_display.with_display(c) for c in list_characters()],
+                active=character_display.with_display(get_character("gary")),
                 library_characters=list_characters(),
                 height_ref=height_ref_status(),
                 toast=f"{exc}",

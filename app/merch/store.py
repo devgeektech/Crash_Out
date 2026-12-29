@@ -654,6 +654,31 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
     return row
 
 
+def save_drop_mockups(product_id: str, printify_id: str, shots: List[Dict[str, str]]) -> None:
+    """Update only the previews, so a status written meanwhile is kept."""
+    ensure_ready()
+    shots = _mockups(shots)
+    if not shots:
+        return
+    if _pg_ok():
+        try:
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE merch_drop_products SET mockup_url = ?, mockup_urls = ?::jsonb "
+                    "WHERE id = ? AND printify_product_id = ?",
+                    (shots[0]["url"], json.dumps(shots), product_id, printify_id),
+                )
+            return
+        except Exception:
+            logger.exception("Could not save drop previews to Postgres")
+    data = _read_json()
+    for item in data.get("products") or []:
+        if item.get("id") == product_id and item.get("printify_product_id") == printify_id:
+            item.update(mockup_url=shots[0]["url"], mockup_urls=shots)
+            _write_json(data)
+            return
+
+
 def episode_drop_summary(episode_id: str) -> Dict[str, Any]:
     drops = list_drops(episode_id)
     live = [d for d in drops if d.get("status") == "live"]

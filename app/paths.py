@@ -29,6 +29,8 @@ HEIGHT_REF_SOURCE_PATH = os.path.join(ASSETS_DIR, "height-ref.png")
 HEIGHT_REF_PATH = os.path.join(ASSETS_DIR, "height-ref.vidu.jpg")
 # Optional archival masters (watermark-cleaned full-bodies) before Vidu flatten.
 CHARACTER_SOURCES_DIR = os.path.join(CHARACTERS_DIR, "sources")
+# Transparent copies of the portraits, shown only in the Characters Library.
+CHARACTER_DISPLAY_DIR = os.path.join(CHARACTERS_DIR, "display")
 # Optional merch poses. Until a pose pack is chosen, the composer falls back to portraits.
 CHARACTER_MERCH_DIR = os.path.join(CHARACTERS_DIR, "merch")
 # Merch designs live in S3 under outputs/merch/. This folder is only the fallback without S3.

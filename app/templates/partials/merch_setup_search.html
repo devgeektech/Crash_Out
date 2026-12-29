@@ -7,7 +7,7 @@
     {% for r in results %}
     <li>
         <button type="button" class="merch-search-result"
-            hx-get="/ui/merch-setup/editor?blueprint_id={{ r.id }}"
+            hx-get="/ui/merch-setup/editor?blueprint_id={{ r.id }}{% if episode_id %}&amp;episode_id={{ episode_id|urlencode }}{% endif %}"
             hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this"
             hx-on::after-request="if (event.detail.successful) { document.getElementById('merch-setup-results').replaceChildren(); document.querySelector('.merch-setup-add input').value = ''; }">
             {% if r.image %}<img src="{{ r.image }}" alt="" loading="lazy">{% endif %}
