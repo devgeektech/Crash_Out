@@ -36,51 +36,9 @@
     {% endif %}
 </div>
 {% endmacro %}
-<div id="agent-tasks-section" class="panel" style="background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius, 12px); padding: 0.75rem 0.8rem; box-shadow: 0 4px 18px rgba(40, 8, 28, 0.04); display: flex; flex-direction: column; gap: 0.65rem;">
-
-    <!-- Header & Summary KPI Badges -->
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem;">
-        <div>
-            <div style="display: flex; align-items: center; gap: 0.55rem; min-width: 0;">
-                <span class="agent-m-section-icon" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>
-                </span>
-                <h2 style="font-size: var(--fs-section); font-weight: 700; margin: 0; color: var(--text); letter-spacing: -0.01em; overflow-wrap: anywhere;">
-                    Per-Agent Task Transparency & Schedule (Studio: A0 → A1 → A2 → A3 → A4)
-                </h2>
-            </div>
-            <p class="muted" style="font-size: var(--fs-body); margin: 0.25rem 0 0; font-weight: 400;">
-                Last-24-hour audit trail aligned to Production Studio flow (Trend Research → Scriptwriter → Animation & Rendering → Publishing → Community), plus live and tomorrow queues.
-            </p>
-        </div>
-
-        <!-- 24h Task KPI Stats Badges -->
-        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.65rem; display: flex; flex-direction: column; min-width: 100px;">
-                <span style="font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em;">Completed (24h)</span>
-                <span style="font-size: var(--fs-section); font-weight: 700; color: var(--text);">{{ agent_tasks.total_tasks }}</span>
-            </div>
-            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.65rem; display: flex; flex-direction: column; min-width: 100px;">
-                <span style="font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em;">Success Rate</span>
-                <span style="font-size: var(--fs-section); font-weight: 700; color: #16a34a;">{{ agent_tasks.success_rate }}</span>
-            </div>
-            {% if agent_tasks.retrying_count > 0 %}
-            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 0.4rem 0.65rem; display: flex; flex-direction: column; min-width: 90px;">
-                <span style="font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; color: #b45309; letter-spacing: 0.04em;">Retrying</span>
-                <span style="font-size: var(--fs-section); font-weight: 700; color: #b45309;">{{ agent_tasks.retrying_count }}</span>
-            </div>
-            {% endif %}
-            {% if agent_tasks.failed_count > 0 %}
-            <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 0.4rem 0.65rem; display: flex; flex-direction: column; min-width: 90px;">
-                <span style="font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; color: #be123c; letter-spacing: 0.04em;">Failed</span>
-                <span style="font-size: var(--fs-section); font-weight: 700; color: #be123c;">{{ agent_tasks.failed_count }}</span>
-            </div>
-            {% endif %}
-        </div>
-    </div>
-
+<div id="agent-tasks-section" class="tasks-section-stack">
     <!-- Agent Tabs / Filter Pills Bar -->
-    <div style="display: flex; align-items: center; gap: 0.5rem; overflow-x: auto; padding: 0.25rem 0; border-bottom: 1.5px solid var(--border); scrollbar-width: none;">
+    <div class="tasks-agent-filters" style="display: flex; align-items: center; gap: 0.5rem; overflow-x: auto; padding: 0.25rem 0; scrollbar-width: none;">
         {% for tab in agent_tasks.agent_tabs %}
         <button
             type="button"
@@ -100,6 +58,7 @@
         {% endfor %}
     </div>
 
+    <section class="panel tasks-completed-card">
     <!-- SUB-SECTION 1: Completed (Last 24 Hours) -->
     <div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
@@ -113,9 +72,6 @@
                 <span style="font-size: var(--fs-meta); font-weight: 600; color: var(--muted); background: var(--surface-2); padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border);">
                     {{ agent_tasks.pagination.total_items }} executions
                 </span>
-            </div>
-            <div style="font-size: var(--fs-control); color: var(--muted); font-weight: 400;">
-                Showing real completed executions with final status
             </div>
         </div>
 
@@ -204,107 +160,75 @@
         </div>
         {% endif %}
     </div>
+    </section>
 
-    <!-- SUB-SECTION 2 & 3: Active & Upcoming (Today) and Scheduled (Tomorrow) Two-Column Grid -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.65rem; margin-top: 0.35rem; border-top: 1px solid var(--border); padding-top: 0.65rem;">
-
-        <!-- Active & Upcoming (Next 24 Hours / Today) -->
-        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem 0.95rem; display: flex; flex-direction: column; gap: 0.65rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; gap: 0.4rem; min-width: 0;">
-                    <span class="agent-m-section-icon" aria-hidden="true">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    </span>
-                    <h4 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em;">
-                        Active & Upcoming (Today)
-                    </h4>
-                </div>
-                <span style="font-size: var(--fs-meta); font-weight: 700; color: #166534; background: #e7f2ec; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid #bbf7d0;">
-                    ● Live Progress
+    <!-- Live queue card -->
+    <section class="panel task-queue-card" aria-labelledby="task-queue-title">
+        <div class="task-queue-head">
+            <div class="task-queue-title-row">
+                <span class="agent-m-section-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 </span>
+                <h3 id="task-queue-title">Live queue and Upcoming Tasks</h3>
             </div>
+            <div class="task-queue-counts">
+                <span>{{ agent_tasks.today_pagination.total_items }} today</span>
+                <span>{{ agent_tasks.tomorrow_pagination.total_items }} upcoming</span>
+            </div>
+        </div>
 
-            <div style="display: flex; flex-direction: column; gap: 0.65rem;">
-                {% if agent_tasks.active_upcoming and agent_tasks.active_upcoming|length > 0 %}
-                    {% for item in agent_tasks.active_upcoming %}
-                    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.65rem;">
-                        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.25rem;">
-                            <span style="font-size: var(--fs-control); font-weight: 700; color: var(--brand);">
-                                <span class="agent-chip agent-chip-{{ item.agent_id }}">{{ item.icon }}</span> {{ item.agent_name }}
-                            </span>
-                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; color: {{ item.status_color }}; background: var(--surface-2); border: 1px solid var(--border);">
-                                {{ item.status }}
-                            </span>
-                        </div>
-                        <div style="font-size: var(--fs-body); font-weight: 600; color: var(--text); margin-bottom: 0.2rem;">
-                            {{ item.task }}
-                        </div>
-                        <div style="font-size: var(--fs-control); color: var(--muted); font-weight: 400;">
-                            Target: <span style="color: var(--text); font-weight: 500;">{{ item.target|strip_stamps }}</span> · <span style="font-style: italic;">{{ item.cadence }}</span>
-                        </div>
+        <div class="task-queue-group">
+            <h4>Today</h4>
+            {% if agent_tasks.active_upcoming and agent_tasks.active_upcoming|length > 0 %}
+            <ul class="task-queue-grid">
+                {% for item in agent_tasks.active_upcoming %}
+                <li class="task-queue-item">
+                    <div class="task-queue-item-top">
+                        <span class="task-queue-agent">
+                            <span class="agent-chip agent-chip-{{ item.agent_id }}">{{ item.icon }}</span>
+                            {{ item.agent_name }}
+                        </span>
+                        <span class="task-queue-status" style="color: {{ item.status_color }};">{{ item.status }}</span>
                     </div>
-                    {% endfor %}
-                {% else %}
-                    <div style="font-size: var(--fs-body); color: var(--muted); font-style: italic; padding: 0.5rem 0; font-weight: 400;">
-                        No pending in-flight tasks for this agent today.
-                    </div>
-                {% endif %}
-            </div>
-            {% if agent_tasks.today_pagination.total_items %}
+                    <p class="task-queue-task">{{ item.task }}</p>
+                    <p class="task-queue-meta">{{ item.target|strip_stamps }}</p>
+                    <p class="task-queue-time">{{ item.cadence }}</p>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="task-queue-empty">No pending work for this agent today.</p>
+            {% endif %}
+            {% if agent_tasks.today_pagination.total_pages > 1 %}
             {{ pager(agent_tasks.today_pagination, 'today_page') }}
             {% endif %}
         </div>
 
-        <!-- Scheduled (Tomorrow) -->
-        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem 0.95rem; display: flex; flex-direction: column; gap: 0.65rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; gap: 0.4rem;">
-                    <span class="agent-m-section-icon" aria-hidden="true">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    </span>
-                    <h4 style="font-size: var(--fs-card); font-weight: 700; margin: 0; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em;">
-                        Scheduled (Tomorrow)
-                    </h4>
-                </div>
-                <span style="font-size: var(--fs-meta); font-weight: 700; color: #0284c7; background: #e0f2fe; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid #bae6fd;">
-                    ● Planned Queue
-                </span>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 0.65rem;">
-                {% if agent_tasks.scheduled_tomorrow and agent_tasks.scheduled_tomorrow|length > 0 %}
-                    {% for item in agent_tasks.scheduled_tomorrow %}
-                    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.65rem;">
-                        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.25rem;">
-                            <span style="font-size: var(--fs-control); font-weight: 700; color: var(--brand);">
-                                <span class="agent-chip agent-chip-{{ item.agent_id }}">{{ item.icon }}</span> {{ item.agent_name }}
-                            </span>
-                            <span style="font-size: var(--fs-meta); font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; color: {{ item.status_color }}; background: var(--surface-2); border: 1px solid var(--border);">
-                                {{ item.status }}
-                            </span>
-                        </div>
-                        <div style="font-size: var(--fs-body); font-weight: 600; color: var(--text); margin-bottom: 0.2rem;">
-                            {{ item.task }}
-                        </div>
-                        <div style="font-size: var(--fs-control); color: var(--muted); font-weight: 400;">
-                            Time Window: <span style="color: var(--text); font-weight: 500;">{{ item.time_window }}</span>
-                        </div>
-                        <div style="font-size: var(--fs-meta); color: var(--muted); margin-top: 0.15rem; font-family: var(--font-mono, monospace); font-weight: 400;">
-                            Engine: {{ item.engine }}
-                        </div>
+        <div class="task-queue-group task-queue-upcoming">
+            <h4>Upcoming Tasks</h4>
+            {% if agent_tasks.scheduled_tomorrow and agent_tasks.scheduled_tomorrow|length > 0 %}
+            <ul class="task-queue-grid">
+                {% for item in agent_tasks.scheduled_tomorrow %}
+                <li class="task-queue-item">
+                    <div class="task-queue-item-top">
+                        <span class="task-queue-agent">
+                            <span class="agent-chip agent-chip-{{ item.agent_id }}">{{ item.icon }}</span>
+                            {{ item.agent_name }}
+                        </span>
+                        <span class="task-queue-status" style="color: {{ item.status_color }};">{{ item.status }}</span>
                     </div>
-                    {% endfor %}
-                {% else %}
-                    <div style="font-size: var(--fs-body); color: var(--muted); font-style: italic; padding: 0.5rem 0; font-weight: 400;">
-                        No scheduled jobs queued for tomorrow.
-                    </div>
-                {% endif %}
-            </div>
-            {% if agent_tasks.tomorrow_pagination.total_items %}
+                    <p class="task-queue-task">{{ item.task }}</p>
+                    <p class="task-queue-meta">{{ item.target|strip_stamps }}</p>
+                    <p class="task-queue-time">{{ item.time_window }}</p>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="task-queue-empty">No upcoming tasks queued for this agent.</p>
+            {% endif %}
+            {% if agent_tasks.tomorrow_pagination.total_pages > 1 %}
             {{ pager(agent_tasks.tomorrow_pagination, 'tomorrow_page') }}
             {% endif %}
         </div>
-
-    </div>
-
+    </section>
 </div>

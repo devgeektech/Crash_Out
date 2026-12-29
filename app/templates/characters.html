@@ -44,7 +44,7 @@
             <div class="char-list">
                 {% for c in characters %}
                 <div class="char-list-item {% if c.id == active.id %}active{% endif %}" onclick="window.location.href='/characters?char_id={{ c.id }}'" style="cursor: pointer;">
-                    <img src="{{ c.image_url }}" alt="{{ c.name }}">
+                    <img src="{{ c.display_url or c.image_url }}" alt="{{ c.name }}">
                     <span class="char-item-name">{{ c.name }}</span>
                 </div>
                 {% endfor %}
@@ -54,7 +54,7 @@
         <div class="panel char-editor">
         <div class="char-editor-head">
             <div class="char-preview-frame">
-                <img class="char-preview" src="{{ active.image_url }}" alt="{{ active.name }}">
+                <img class="char-preview" src="{{ active.display_url or active.image_url }}" alt="{{ active.name }}">
             </div>
             <div class="char-editor-meta">
                 <h1>{{ active.name }}</h1>

@@ -389,7 +389,9 @@ def list_catalog_items(user_id: Optional[int] = None) -> List[Dict[str, Any]]:
     # Built-ins are only shown if not deleted
     custom_items = _load_custom_catalog()
     if user_id is not None:
-        custom_items = [it for it in custom_items if it.get("user_id") == int(user_id)]
+        from app.access import can_access_episode
+
+        custom_items = [it for it in custom_items if can_access_episode(it.get("user_id"), user_id)]
     return builtins + custom_items
 
 

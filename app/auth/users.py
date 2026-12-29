@@ -205,6 +205,10 @@ def update_profile(user_id: int, *, display_name: Optional[str] = None, email: O
         existing = get_user_by_email(cleaned)
         if existing and existing.id != user_id:
             raise ValueError("That email is already in use.")
+        from app.access import all_episode_emails
+
+        if cleaned != user.email and cleaned in all_episode_emails():
+            raise ValueError("That email is reserved.")
         new_email = cleaned
     now = time.time()
     with get_conn() as conn:
@@ -466,7 +470,9 @@ def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> No
     ):
         return
 
-    settings = get_settings(uid)
+    from app.access import studio_owner_id
+
+    settings = get_settings(studio_owner_id(uid))
     key = settings.decrypted_vidu_key()
     if key:
         config.vidu_api_key = key
@@ -511,6 +517,9 @@ def apply_user_credentials_to_config(user_id: int, *, force: bool = False) -> No
             acct = get_active_account(platform, user_id=uid, include_secrets=True)
             if acct:
                 apply_account_to_runtime(acct)
+        from app.publish.tiktok import use_env_tiktok_app_credentials
+
+        use_env_tiktok_app_credentials()
     except Exception:
         pass
 

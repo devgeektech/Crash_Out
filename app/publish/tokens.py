@@ -1,11 +1,15 @@
 """Persist OAuth tokens into .env + in-memory config."""
 from __future__ import annotations
 
-from typing import Optional
+import logging
+import os
+from typing import Any, Dict, List, Optional
 
 from dotenv import set_key
 
 from app.config import ENV_PATH, config
+
+logger = logging.getLogger("app.publish.tokens")
 
 
 def _clear_env_key(key: str) -> None:
@@ -145,9 +149,7 @@ def _truthy_flag(value: str) -> bool:
 
 
 def set_instagram_connected(connected: bool = True) -> None:
-    """Mark Instagram connected after SUAT verify (Settings Connect)."""
-    import os
-
+    """Mark Instagram connected after OAuth (Settings Connect)."""
     flag = "1" if connected else ""
     config.instagram_publish_connected = flag
     os.environ["INSTAGRAM_PUBLISH_CONNECTED"] = flag
@@ -157,87 +159,116 @@ def set_instagram_connected(connected: bool = True) -> None:
         _clear_env_key("INSTAGRAM_PUBLISH_CONNECTED")
 
 
+_INSTAGRAM_ACCOUNT_KEYS = (
+    ("instagram_access_token", "INSTAGRAM_ACCESS_TOKEN"),
+    ("instagram_user_id", "INSTAGRAM_USER_ID"),
+    ("instagram_account_username", "INSTAGRAM_ACCOUNT_USERNAME"),
+    ("instagram_system_user_id", "INSTAGRAM_SYSTEM_USER_ID"),
+)
+
+
+def _set_runtime(attr: str, key: str, value: str) -> None:
+    setattr(config, attr, value)
+    os.environ[key] = value
+
+
+def _clear_instagram_env() -> None:
+    for _, key in _INSTAGRAM_ACCOUNT_KEYS:
+        _clear_env_key(key)
+
+
+def _invalidate_social_metrics() -> None:
+    try:
+        from app.studio.analytics import _SOCIAL_CACHE
+
+        _SOCIAL_CACHE["payload"] = None
+    except Exception:
+        pass
+
+
 def clear_instagram_connection(*, user_id: Optional[int] = None) -> None:
-    """
-    Disconnect Instagram in Settings / Gate 4.
-    Prefers DB social_accounts (active row); also clears legacy .env flag.
-    """
-    import os
+    """Disconnect Instagram and remove its access token. The Meta app setup stays."""
+    from app.publish.account_store import clear_instagram_tokens
 
-    if user_id:
+    clear_instagram_tokens()
+    for attr, key in _INSTAGRAM_ACCOUNT_KEYS:
+        _set_runtime(attr, key, "")
+    _clear_instagram_env()
+    set_instagram_connected(False)
+    _invalidate_social_metrics()
+
+
+def save_instagram_connection(
+    *,
+    access_token: str,
+    accounts: List[Dict[str, Any]],
+    user_id: Optional[int],
+    app_id: str,
+    app_secret: str,
+    redirect_uri: str = "",
+    scopes: str = "",
+    system_user_id: str = "",
+    client_business_id: str = "",
+) -> Dict[str, Any]:
+    """
+    Store the Instagram accounts shared through OAuth, encrypted in the database
+    (or in .env when Postgres is unavailable). Returns the active account.
+    """
+    from app.db import is_postgres
+
+    token = (access_token or "").strip()
+    if not token or not accounts:
+        raise ValueError("Instagram did not return an access token and account.")
+
+    previous = (config.instagram_user_id or "").strip()
+    active = next((a for a in accounts if a["id"] == previous), accounts[0])
+
+    _set_runtime("instagram_app_id", "INSTAGRAM_APP_ID", app_id)
+    _set_runtime("instagram_app_secret", "INSTAGRAM_APP_SECRET", app_secret)
+
+    stored = False
+    if user_id and is_postgres():
+        from app.publish.account_store import clear_instagram_tokens, upsert_account
+
         try:
-            from app.publish.account_store import disconnect_account, get_active_account
-
-            active = get_active_account("instagram", user_id=int(user_id), include_secrets=False)
-            if active and active.get("id"):
-                disconnect_account(int(active["id"]), int(user_id))
-        except Exception:
-            pass
-
-    config.instagram_publish_connected = ""
-    os.environ["INSTAGRAM_PUBLISH_CONNECTED"] = ""
-    _clear_env_key("INSTAGRAM_PUBLISH_CONNECTED")
-
-
-def connect_instagram_from_env(*, user_id: Optional[int] = None) -> dict:
-    """
-    Verify Meta SUAT (DB active account or .env), mark connected.
-    Raises RuntimeError when credentials missing or Graph verify fails.
-    """
-    from app.publish.instagram import instagram_credentials_ready, verify_instagram_connection
-
-    if user_id:
-        try:
-            from app.publish.account_store import (
-                apply_account_to_runtime,
-                get_active_account,
-                list_accounts,
-                set_active,
-            )
-
-            accounts = list_accounts(int(user_id), platform="instagram")
-            if accounts:
-                # Prefer active; else first with token
-                target = next((a for a in accounts if a.get("is_active")), None) or accounts[0]
-                set_active(int(target["id"]), int(user_id))
-                full = get_active_account("instagram", user_id=int(user_id), include_secrets=True)
-                if full:
-                    apply_account_to_runtime(full)
-        except Exception:
-            pass
-
-    if not instagram_credentials_ready(require_token=True):
-        raise RuntimeError(
-            "Add Instagram credentials in Settings (App ID, App Secret, Access Token, User ID) "
-            "or set INSTAGRAM_* in .env."
-        )
-    profile = verify_instagram_connection()
-    username = str(profile.get("username") or "").strip().lstrip("@")
-    if username:
-        config.instagram_account_username = username
-        set_key(ENV_PATH, "INSTAGRAM_ACCOUNT_USERNAME", username)
-        if user_id:
+            clear_instagram_tokens()
+            metadata = {
+                "source": "oauth",
+                "system_user_id": system_user_id,
+                "client_business_id": client_business_id,
+            }
+            # Save the active account last so it ends up as the active row.
+            for acct in [a for a in accounts if a is not active] + [active]:
+                upsert_account(
+                    user_id=int(user_id),
+                    platform="instagram",
+                    account_label=acct.get("username") or "Instagram",
+                    username=acct.get("username") or "",
+                    external_user_id=acct["id"],
+                    access_token=token,
+                    client_id=app_id,
+                    client_secret=app_secret,
+                    scopes=scopes,
+                    redirect_uri=redirect_uri,
+                    metadata=metadata,
+                    connected=True,
+                    make_active=acct is active,
+                )
+            stored = True
+        except Exception as exc:
+            logger.warning("Instagram token could not be stored in the database: %s", type(exc).__name__)
             try:
-                from app.publish.account_store import get_active_account, upsert_account
-
-                active = get_active_account("instagram", user_id=int(user_id), include_secrets=True)
-                if active:
-                    upsert_account(
-                        user_id=int(user_id),
-                        platform="instagram",
-                        account_id=int(active["id"]),
-                        username=username,
-                        external_user_id=active.get("external_user_id") or config.instagram_user_id,
-                        access_token=active.get("access_token") or config.instagram_access_token,
-                        client_id=active.get("client_id") or config.instagram_app_id,
-                        client_secret=active.get("client_secret") or config.instagram_app_secret,
-                        connected=True,
-                        make_active=True,
-                    )
+                clear_instagram_tokens()
             except Exception:
                 pass
+
+    values = (token, active["id"], (active.get("username") or "").lstrip("@"), system_user_id)
+    for (attr, key), value in zip(_INSTAGRAM_ACCOUNT_KEYS, values):
+        _set_runtime(attr, key, value)
+        set_key(ENV_PATH, key, "" if stored else value)
     set_instagram_connected(True)
-    return profile
+    _invalidate_social_metrics()
+    return active
 
 
 def set_shopify_connected(connected: bool = True) -> None:
@@ -255,12 +286,14 @@ def clear_shopify_connection() -> None:
 
 
 def instagram_is_connected() -> bool:
-    """Connected when Settings flag is set and a usable SUAT is available."""
-    if not _truthy_flag(getattr(config, "instagram_publish_connected", "") or ""):
-        return False
+    """Connected when an OAuth connection is active and its token is available."""
     try:
-        from app.publish.instagram import instagram_credentials_ready
+        from app.publish.instagram import _hydrate_instagram_from_db, instagram_credentials_ready
 
+        if not _truthy_flag(getattr(config, "instagram_publish_connected", "") or ""):
+            _hydrate_instagram_from_db()
+            if not _truthy_flag(getattr(config, "instagram_publish_connected", "") or ""):
+                return False
         return instagram_credentials_ready(require_token=True)
     except Exception:
         return False

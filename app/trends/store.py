@@ -620,6 +620,27 @@ def cleared_brief_urls() -> set:
     return {str(it.get("url")) for it in load_manual_briefs() if it.get("cleared")}
 
 
+def delete_manual_brief(*, url: str = "", manual_id: str = "") -> bool:
+    """Remove one pasted topic from Trend Research."""
+    want_url = str(url or "").strip()
+    want_id = str(manual_id or "").strip()
+    if not want_url and not want_id:
+        return False
+    items = load_manual_briefs()
+    kept = []
+    removed = False
+    for item in items:
+        same_url = want_url and str(item.get("url") or "") == want_url
+        same_id = want_id and str(item.get("manual_id") or "") == want_id
+        if same_url or same_id:
+            removed = True
+            continue
+        kept.append(item)
+    if removed:
+        _write_manual_briefs(kept)
+    return removed
+
+
 def re_split_sentence(text: str) -> str:
     import re
 

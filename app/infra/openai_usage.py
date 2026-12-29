@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from app.access import sees_all_episodes
 from app.paths import OUTPUT_DIR
 
 logger = logging.getLogger("app.openai_usage")
@@ -200,7 +201,7 @@ def summarize_openai_usage(
                     continue
             except (TypeError, ValueError):
                 continue
-        if user_id is None:
+        if user_id is None or sees_all_episodes(user_id):
             scoped.append(row)
             continue
         rid = row.get("user_id")

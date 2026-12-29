@@ -1,0 +1,81 @@
+{% set f = m.design_form %}
+{% set v = f['values'] %}
+{% macro choice(name, label, options, placeholder, off=false) %}
+<div class="merch-design-field" data-merch-choice="{{ name }}" {% if off %}hidden{% endif %}>
+    {% set pictured = options|selectattr('image')|list %}
+    <div class="field merch-choice">
+        <span class="field-label" id="merch-{{ name }}-label">{{ label }}</span>
+        <select class="input" name="{{ name }}" aria-labelledby="merch-{{ name }}-label" {% if off %}disabled{% endif %}>
+            {% for o in options %}<option value="{{ o.id }}" {% if o.id == v[name] %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+            <option value="custom" {% if v[name] == 'custom' %}selected{% endif %}>Custom…</option>
+        </select>
+        {% if pictured %}
+        <button class="input merch-choice-trigger" type="button" data-merch-choice-trigger hidden
+            aria-haspopup="listbox" aria-expanded="false" aria-labelledby="merch-{{ name }}-label merch-{{ name }}-value">
+            <span class="merch-choice-thumb" data-merch-choice-thumb aria-hidden="true"></span>
+            <span class="merch-choice-value" id="merch-{{ name }}-value" data-merch-choice-value></span>
+            <span class="merch-choice-caret" aria-hidden="true"></span>
+        </button>
+        <div class="merch-choice-menu" role="listbox" aria-labelledby="merch-{{ name }}-label" data-merch-choice-menu hidden>
+            {% for o in options + [{'id': 'custom', 'label': 'Custom…', 'image': ''}] %}
+            <button class="merch-choice-option" type="button" role="option" tabindex="-1" aria-selected="false" data-value="{{ o.id }}">
+                <span class="merch-choice-thumb" aria-hidden="true">
+                    {% if o.image %}<img src="{{ o.image }}" alt="" decoding="async" width="96" height="96">
+                    {% else %}<span class="merch-choice-glyph">{{ '✎' if o.id == 'custom' else '✦' if o.id == 'auto' else o.label[:1] }}</span>{% endif %}
+                </span>
+                <span class="merch-choice-label">{{ o.label }}</span>
+            </button>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+    <input class="input" type="text" name="{{ name }}_custom" value="{{ v[name ~ '_custom'] }}" maxlength="{{ f.max_custom }}"
+        placeholder="{{ placeholder }}" aria-label="Custom {{ label|lower }}" required
+        {% if off or v[name] != 'custom' %}hidden disabled{% endif %}>
+</div>
+{% endmacro %}
+<form
+    class="merch-products merch-design-form"
+    hx-post="/ui/merch/{{ ep.id }}/design"
+    hx-target="#merch-image-card"
+    hx-swap="outerHTML"
+    hx-disabled-elt="find [type=submit]"
+>
+    <div class="merch-products-head"><h5>Design settings</h5></div>
+    {% set picker = f.punchlines %}
+    <div class="merch-design-field" data-punchline-picker="design">
+        <label class="field">
+            <span class="field-label">Merch line</span>
+            {% include "partials/punchline_select.html" %}
+        </label>
+        <input class="input" type="text" name="punchline" value="{{ v.punchline }}" maxlength="{{ [60, v.punchline|length]|max }}"
+            aria-label="Custom merch line" aria-describedby="merch-line-hint" placeholder="Write your own merch line"
+            {% if not picker.custom %}hidden{% endif %}>
+        <p class="merch-products-hint merch-line-hint" id="merch-line-hint">Leave empty for a character-only image.</p>
+    </div>
+    <div class="merch-design-grid">
+        <label class="field">
+            <span class="field-label">Character</span>
+            <select class="input" name="character_id" data-merch-character required>
+                {% for c in f.characters %}<option value="{{ c.id }}" {% if c.id == v.character_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+            </select>
+        </label>
+        {{ choice('pose', 'Pose', f.poses, 'e.g. Leaning back with a coffee mug', v.character_id == 'none') }}
+        {{ choice('template', 'Template', f.templates, 'e.g. Hexagon badge with text below') }}
+    </div>
+    <label class="field">
+        <span class="field-label">Description (optional)</span>
+        <textarea class="input" name="description" rows="3" maxlength="{{ f.max_description }}"
+            placeholder="Describe anything else you want in the image, such as props, colours or mood.">{{ v.description }}</textarea>
+    </label>
+    {% if m.live_design %}
+    <p class="merch-products-hint">{% if m.mixed %}The new print replaces the current one on your Shopify products and the new drafts.{% else %}The new print replaces the current one on your Shopify products.{% endif %} Colors, sizes and prices stay the same.</p>
+    {% endif %}
+    <div class="merch-image-actions">
+        {% if designs and m.status != 'design_failed' %}
+        <button class="btn btn-ghost" type="button" hx-get="/ui/merch/{{ ep.id }}/card" hx-params="none"
+            hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Cancel</button>
+        {% endif %}
+        <button class="btn btn-primary" type="submit">{{ 'Regenerate image' if designs else 'Generate image' }}</button>
+    </div>
+</form>

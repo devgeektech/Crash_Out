@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, Optional
 from urllib.parse import quote, unquote
-from html import escape
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -344,89 +343,26 @@ def _settings_publishing_redirect(*, toast: str, toast_kind: str = "info") -> Re
 
 @router.post("/settings/publish/connect/{platform}", response_class=HTMLResponse)
 def settings_publish_connect(request: Request, platform: str):
-    """Connect Instagram (verify Meta SUAT) or stub Shopify from Settings."""
-    from app.publish.tokens import connect_instagram_from_env, set_shopify_connected
-
+    """Start Instagram OAuth, or point Shopify at its credentials form."""
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
     key = str(platform or "").strip().lower()
-    labels = {"instagram": "Instagram Reels", "shopify": "Shopify"}
-    if key not in labels:
+    if key == "instagram":
+        return RedirectResponse("/oauth/instagram/start?next=/settings", status_code=303)
+    if key != "shopify":
         return templates.TemplateResponse(
             request,
             "settings.html",
             _settings_ctx(
                 request,
-                error="Use Connect under YouTube/TikTok for OAuth, Instagram for Meta SUAT verify, or Shopify stub.",
+                error="Use Connect under YouTube, TikTok or Instagram to sign in.",
                 settings_focus="publishing",
             ),
             status_code=400,
         )
-    try:
-        if key == "instagram":
-            profile = connect_instagram_from_env(user_id=user.id)
-            uname = str(profile.get("username") or "").strip()
-            return _instagram_connected_redirect(uname)
-        else:
-            set_shopify_connected(True)
-            toast = f"{labels[key]} connected (stub) — Gate 4 will show Connected."
-    except Exception as exc:
-        if key == "instagram":
-            from app.publish.oauth_routes import connection_result_page
-
-            return connection_result_page(
-                request,
-                "Instagram connect failed",
-                f'<span class="err">{escape(str(exc))}</span>',
-                return_to="/settings#publishing",
-                platform="instagram",
-                status_code=400,
-            )
-        return templates.TemplateResponse(
-            request,
-            "settings.html",
-            _settings_ctx(
-                request,
-                error=f"{labels[key]} connect failed: {exc}",
-                settings_focus="publishing",
-            ),
-            status_code=400,
-        )
+    toast = "Use the Shopify / Printify form to save credentials and test the connection."
     return _settings_publishing_redirect(toast=toast, toast_kind="ok")
-
-
-def _instagram_connected_redirect(username: str = "") -> RedirectResponse:
-    """Send a successful Instagram connection to the shared confirmation page."""
-    uname = (username or "").strip().lstrip("@")
-    target = "/oauth/instagram/connected"
-    if uname:
-        target += f"?username={quote(uname, safe='')}"
-    return RedirectResponse(target, status_code=303)
-
-
-@router.get("/oauth/instagram/connected", response_class=HTMLResponse)
-def instagram_connected_page(request: Request, username: Optional[str] = None):
-    from app.publish.oauth_routes import connection_result_page
-
-    user = get_current_user(request)
-    if not user:
-        return RedirectResponse("/login?next=/settings%23publishing", status_code=303)
-    uname = (username or "").strip().lstrip("@")[:80]
-    if uname:
-        message = (
-            f'<span class="ok">Connected as @{escape(uname)}. '
-            "You can publish Instagram Reels from Gate 4.</span>"
-        )
-    else:
-        message = '<span class="ok">Instagram is connected. You can publish Instagram Reels from Gate 4.</span>'
-    return connection_result_page(
-        request,
-        "Instagram connected",
-        message,
-        return_to="/settings#publishing",
-        platform="instagram",
-    )
 
 
 @router.post("/settings/publish/disconnect/{platform}", response_class=HTMLResponse)
@@ -464,7 +400,9 @@ def settings_publish_disconnect(request: Request, platform: str):
         elif key == "instagram":
             clear_instagram_connection(user_id=user.id)
         else:
-            clear_shopify_connection()
+            from app.merch.pipeline import disconnect_stores
+
+            disconnect_stores()
     except Exception as exc:
         return templates.TemplateResponse(
             request,
@@ -482,105 +420,25 @@ def settings_publish_disconnect(request: Request, platform: str):
     )
 
 
-def _secret_was_left_masked(raw: str, masked: str) -> bool:
-    """True when the client submitted the masked display (or empty) = keep stored secret."""
-    text = (raw or "").strip()
-    if not text:
-        return True
-    if masked and text == masked.strip():
-        return True
-    # Masked values are bullet-heavy; never treat as a real Meta secret.
-    if text.startswith("•") or set(text) <= set("•*• "):
-        return True
-    return False
-
-
-@router.post("/settings/publish/accounts/instagram", response_class=HTMLResponse)
-def settings_instagram_account_save(
-    request: Request,
-    app_id: str = Form(""),
-    app_secret: str = Form(""),
-    access_token: str = Form(""),
-    user_id_ig: str = Form(""),
-    username: str = Form(""),
-    account_label: str = Form(""),
-    account_id: str = Form(""),
-):
-    """Save / update Instagram credentials in encrypted social_accounts (no .env needed)."""
-    from app.auth.security import mask_secret
-    from app.publish.account_store import (
-        apply_account_to_runtime,
-        get_active_account,
-        upsert_account,
-    )
-    from app.publish.instagram import verify_instagram_connection
-    from app.publish.tokens import set_instagram_connected
-
-    user = get_current_user(request)
-    if not user:
-        return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
-    try:
-        existing = get_active_account("instagram", user_id=user.id, include_secrets=True)
-        existing_secret = (existing or {}).get("client_secret") or (config.instagram_app_secret or "")
-        masked = mask_secret(existing_secret) if existing_secret else ""
-        secret_in = (app_secret or "").strip()
-        if _secret_was_left_masked(secret_in, masked):
-            secret_in = ""  # upsert keeps previous encrypted secret
-
-        acct = upsert_account(
-            user_id=user.id,
-            platform="instagram",
-            account_id=int(account_id) if str(account_id).strip().isdigit() else None,
-            account_label=(account_label or username or "Instagram").strip(),
-            username=(username or "").strip().lstrip("@"),
-            external_user_id=(user_id_ig or "").strip(),
-            access_token=(access_token or "").strip(),
-            client_id=(app_id or "").strip(),
-            client_secret=secret_in,
-            redirect_uri=(config.instagram_redirect_uri or "").strip(),
-            connected=True,
-            make_active=True,
-        )
-        apply_account_to_runtime(acct)
-        profile = verify_instagram_connection()
-        uname = str(profile.get("username") or acct.get("username") or "").strip().lstrip("@")
-        if uname:
-            upsert_account(
-                user_id=user.id,
-                platform="instagram",
-                account_id=int(acct["id"]),
-                username=uname,
-                external_user_id=acct.get("external_user_id") or "",
-                access_token=acct.get("access_token") or "",
-                client_id=acct.get("client_id") or "",
-                client_secret=acct.get("client_secret") or "",
-                connected=True,
-                make_active=True,
-            )
-        set_instagram_connected(True)
-    except Exception as exc:
-        from app.publish.oauth_routes import connection_result_page
-
-        return connection_result_page(
-            request,
-            "Instagram connect failed",
-            f'<span class="err">Instagram save failed: {escape(str(exc))}</span>',
-            return_to="/settings#publishing",
-            platform="instagram",
-            status_code=400,
-        )
-    return _instagram_connected_redirect(uname)
-
-
 @router.post("/settings/publish/accounts/{account_id}/activate", response_class=HTMLResponse)
 def settings_social_account_activate(request: Request, account_id: int):
-    from app.publish.account_store import set_active
+    from app.publish.account_store import get_account, set_active
 
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
     try:
+        target = get_account(int(account_id), user.id)
+        if target and target.get("platform") == "instagram" and not (
+            target.get("connected") and target.get("access_token")
+        ):
+            return RedirectResponse("/oauth/instagram/start?next=/settings", status_code=303)
         acct = set_active(int(account_id), user.id)
+        if acct and acct.get("platform") == "instagram":
+            from app.publish.tokens import _invalidate_social_metrics, set_instagram_connected
+
+            set_instagram_connected(True)
+            _invalidate_social_metrics()
         label = (acct or {}).get("username") or (acct or {}).get("account_label") or "account"
         toast = f"Active publishing account set to {label}."
     except Exception as exc:
@@ -595,13 +453,26 @@ def settings_social_account_activate(request: Request, account_id: int):
 
 @router.post("/settings/publish/accounts/{account_id}/delete", response_class=HTMLResponse)
 def settings_social_account_delete(request: Request, account_id: int):
-    from app.publish.account_store import delete_account
+    from app.publish.account_store import delete_account, get_account, list_accounts, set_active
 
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login?next=/settings?focus=publishing#publishing", status_code=303)
     try:
+        target = get_account(int(account_id), user.id) or {}
         delete_account(int(account_id), user.id)
+        if target.get("platform") == "instagram" and target.get("is_active") and target.get("connected"):
+            from app.publish.tokens import _invalidate_social_metrics, clear_instagram_connection
+
+            remaining = [
+                a for a in list_accounts(user.id, platform="instagram")
+                if a.get("connected") and a.get("has_access_token")
+            ]
+            if remaining:
+                set_active(int(remaining[0]["id"]), user.id)
+                _invalidate_social_metrics()
+            else:
+                clear_instagram_connection(user_id=user.id)
         toast = "Social account removed from database."
     except Exception as exc:
         return templates.TemplateResponse(

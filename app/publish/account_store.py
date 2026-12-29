@@ -11,6 +11,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
+from app.access import studio_owner_id
 from app.auth.security import decrypt_secret, encrypt_secret, mask_secret
 from app.config import config
 from app.db import get_conn, is_postgres
@@ -84,6 +85,7 @@ def list_accounts(
 ) -> List[Dict[str, Any]]:
     if not is_postgres() or not user_id:
         return []
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if platform:
@@ -113,6 +115,7 @@ def list_accounts(
 def get_account(account_id: int, user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     if not is_postgres():
         return None
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if user_id:
@@ -141,6 +144,7 @@ def get_active_account(
     platform = (platform or "").strip().lower()
     if platform not in PLATFORMS or not is_postgres():
         return None
+    user_id = studio_owner_id(user_id)
     try:
         with get_conn() as conn:
             if user_id:
@@ -183,6 +187,7 @@ def get_active_account(
 def set_active(account_id: int, user_id: int) -> Optional[Dict[str, Any]]:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM social_accounts WHERE id = ? AND user_id = ?",
@@ -221,6 +226,7 @@ def set_active(account_id: int, user_id: int) -> Optional[Dict[str, Any]]:
 def disconnect_account(account_id: int, user_id: int) -> None:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         conn.execute(
             """
@@ -233,9 +239,48 @@ def disconnect_account(account_id: int, user_id: int) -> None:
         conn.commit()
 
 
+def clear_instagram_tokens() -> None:
+    """Drop every stored Instagram access token. The Meta app credentials stay."""
+    if not is_postgres():
+        return
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE social_accounts
+            SET access_token_enc = '', refresh_token_enc = '',
+                connected = FALSE, is_active = FALSE, updated_at = NOW()
+            WHERE platform = 'instagram'
+            """
+        )
+        conn.commit()
+
+
+def stored_instagram_app_credentials() -> Dict[str, str]:
+    """Meta app ID and secret saved on an Instagram row, connected or not."""
+    if not is_postgres():
+        return {}
+    try:
+        with get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT client_id_enc, client_secret_enc FROM social_accounts
+                WHERE platform = 'instagram' AND client_id_enc <> '' AND client_secret_enc <> ''
+                ORDER BY is_active DESC, updated_at DESC, id DESC
+                LIMIT 1
+                """
+            ).fetchone()
+    except Exception as exc:
+        logger.warning("stored_instagram_app_credentials failed: %s", exc)
+        return {}
+    if not row:
+        return {}
+    return {"app_id": _dec(row["client_id_enc"]), "app_secret": _dec(row["client_secret_enc"])}
+
+
 def delete_account(account_id: int, user_id: int) -> None:
     if not is_postgres():
         raise RuntimeError("Database is not configured.")
+    user_id = studio_owner_id(user_id)
     with get_conn() as conn:
         conn.execute(
             "DELETE FROM social_accounts WHERE id = ? AND user_id = ?",
@@ -269,6 +314,7 @@ def upsert_account(
     if not is_postgres():
         raise RuntimeError("Database is not configured. Set DATABASE_URL to store credentials.")
 
+    user_id = studio_owner_id(user_id)
     username = (username or "").strip().lstrip("@")
     external_user_id = (external_user_id or "").strip()
     account_label = (account_label or username or platform).strip()
@@ -453,10 +499,8 @@ def apply_account_to_runtime(acct: Dict[str, Any]) -> None:
         if acct.get("username"):
             config.tiktok_username = acct["username"]
             os.environ["TIKTOK_USERNAME"] = acct["username"]
-        if acct.get("client_id"):
-            config.tiktok_client_key = acct["client_id"]
-        if acct.get("client_secret"):
-            config.tiktok_client_secret = acct["client_secret"]
+        # App client key/secret stay on the current .env values. A saved
+        # account can still hold an older sandbox app and must not replace them.
 
 
 def bootstrap_from_env(user_id: int) -> List[str]:
@@ -474,7 +518,8 @@ def bootstrap_from_env(user_id: int) -> List[str]:
     if "instagram" not in existing:
         token = (getattr(config, "instagram_access_token", None) or os.getenv("INSTAGRAM_ACCESS_TOKEN") or "").strip()
         uid = (getattr(config, "instagram_user_id", None) or os.getenv("INSTAGRAM_USER_ID") or "").strip()
-        if token and uid:
+        flag = (getattr(config, "instagram_publish_connected", "") or "").strip().lower()
+        if token and uid and flag in {"1", "true", "yes", "on", "connected"}:
             try:
                 upsert_account(
                     user_id=user_id,

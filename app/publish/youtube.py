@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 import requests
 
 from app.config import config
-from app.studio.naming import pitch_name_only
+from app.studio.naming import youtube_title_only
 
 logger = logging.getLogger("app.publish.youtube")
 
@@ -144,9 +144,7 @@ def _youtube_privacy_status(meta: Dict[str, Any]) -> str:
 
 def _build_snippet(meta: Dict[str, Any], episode_title: str) -> Dict[str, Any]:
     raw_title = str(meta.get("title") or "").strip()
-    title = pitch_name_only(raw_title) or pitch_name_only(episode_title) or "Crash Out"
-    if "#Shorts" not in title and "#shorts" not in title.lower():
-        title = f"{title} #Shorts"
+    title = youtube_title_only(raw_title) or youtube_title_only(episode_title) or "Crash Out"
     title = title[:100]
     description = str(meta.get("description") or "").strip() or title
     tags = meta.get("tags") if isinstance(meta.get("tags"), list) else []

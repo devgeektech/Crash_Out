@@ -533,7 +533,7 @@ def fetch_tiktok_channel_metrics() -> Optional[Dict[str, Any]]:
             resp = requests.get(
                 "https://open.tiktokapis.com/v2/user/info/",
                 headers={"Authorization": f"Bearer {access}"},
-                params={"fields": "open_id,display_name,avatar_url,username"},
+                params={"fields": "open_id,display_name,avatar_url"},
                 timeout=45,
             )
             data = resp.json() if resp.content else {}

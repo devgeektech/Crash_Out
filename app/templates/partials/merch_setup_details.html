@@ -1,0 +1,18 @@
+{% from "partials/merch_details.html" import body, pricing %}
+<article class="merch-editor merch-details-panel" aria-label="{{ d.label }} details">
+    <div class="merch-option-main">
+        {% if d.blueprint.image %}<img class="merch-editor-image" src="{{ d.blueprint.image }}" alt="">{% endif %}
+        <span class="merch-option-text">
+            <h3>{{ d.label }}</h3>
+            <span class="merch-option-meta">{{ d.blueprint.title }}{% if d.blueprint.brand %} · {{ d.blueprint.brand }} {{ d.blueprint.model }}{% endif %}</span>
+        </span>
+    </div>
+    {{ pricing(d) }}
+    {{ body(d) }}
+    <div class="merch-setup-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('merch-setup-editor').replaceChildren()">Close</button>
+        <button class="btn btn-primary btn-sm" type="button"
+            hx-get="/ui/merch-setup/editor?blank_id={{ d.id|urlencode }}"
+            hx-target="#merch-setup-editor" hx-swap="innerHTML show:#merch-setup-editor:top" hx-disabled-elt="this">Edit</button>
+    </div>
+</article>

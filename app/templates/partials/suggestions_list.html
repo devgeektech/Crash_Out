@@ -1,21 +1,38 @@
-{% set _filters = 'q=' ~ (search|urlencode) ~ '&category=' ~ (selected_category|urlencode) ~ '&status=' ~ (selected_status|urlencode) %}
+{% set _filters = 'q=' ~ (search|urlencode) ~ '&category=' ~ (selected_category|urlencode) ~ '&status=' ~ (selected_status|urlencode) ~ '&sort=' ~ (selected_sort|urlencode) %}
+{% set _date_sort = 'oldest' if selected_sort == 'newest' else 'newest' %}
+{% set _status_sort = 'status_desc' if selected_sort == 'status_asc' else 'status_asc' %}
+{% set _sort_filters = 'q=' ~ (search|urlencode) ~ '&category=' ~ (selected_category|urlencode) ~ '&status=' ~ (selected_status|urlencode) %}
 <div id="suggestions-panel" class="table-card">
     <table class="data-table suggestions-table">
         <thead>
             <tr>
-                <th>ID</th>
+                <th>Sr.No.</th>
                 <th>From</th>
                 <th>Category</th>
                 <th>What made them crash out</th>
-                <th>Submitted Date</th>
-                <th class="suggestion-center">Status</th>
+                <th>
+                    <a class="suggestion-sort{% if selected_sort in ['newest', 'oldest'] %} is-active{% endif %}"
+                       href="/suggestions?{{ _sort_filters }}&sort={{ _date_sort }}"
+                       aria-label="Sort by submitted date, {{ 'oldest first' if _date_sort == 'oldest' else 'newest first' }}">
+                        Submitted Date
+                        <span aria-hidden="true">{% if selected_sort == 'oldest' %}↑{% elif selected_sort == 'newest' %}↓{% else %}↕{% endif %}</span>
+                    </a>
+                </th>
+                <th class="suggestion-center">
+                    <a class="suggestion-sort{% if selected_sort in ['status_asc', 'status_desc'] %} is-active{% endif %}"
+                       href="/suggestions?{{ _sort_filters }}&sort={{ _status_sort }}"
+                       aria-label="Sort by status, {{ 'rejected first' if _status_sort == 'status_desc' else 'new first' }}">
+                        Status
+                        <span aria-hidden="true">{% if selected_sort == 'status_asc' %}↑{% elif selected_sort == 'status_desc' %}↓{% else %}↕{% endif %}</span>
+                    </a>
+                </th>
                 <th class="suggestion-center">Actions</th>
             </tr>
         </thead>
         <tbody>
             {% for s in suggestions['items'] %}
             <tr>
-                <td class="col-num">{{ s.id }}</td>
+                <td class="col-num">{{ ((suggestions.current_page - 1) * suggestions.page_size) + loop.index }}</td>
                 <td class="suggestion-from">
                     <span>{{ s.name }}</span>
                     <a class="muted" href="mailto:{{ s.email|urlencode }}">{{ s.email }}</a>

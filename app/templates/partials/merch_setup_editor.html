@@ -1,0 +1,79 @@
+{% from "partials/merch_options.html" import chips %}
+{% from "partials/merch_details.html" import body, pricing %}
+{% if error %}
+<p class="merch-error" role="alert">{{ error }}</p>
+{% elif editor %}
+{% set e = editor %}
+{% set episode_id = episode_id|default('') %}
+{% if episode_id %}
+<form class="merch-editor" hx-post="/ui/merch/{{ episode_id }}/catalog/new" hx-include="#merch-picker-form"
+    hx-target="#merch-catalog" hx-swap="innerHTML" hx-disabled-elt="find [type=submit]"
+    hx-on::after-request="if (event.target === this && event.detail.successful && event.detail.target.id === 'merch-catalog') this.remove()">
+    <input type="hidden" name="episode_id" value="{{ episode_id }}">
+{% else %}
+<form class="merch-editor" hx-post="/ui/merch-setup/save" hx-target="#merch-setup" hx-swap="outerHTML" hx-disabled-elt="find [type=submit]">
+    <input type="hidden" name="blank_id" value="{{ e.id }}">
+{% endif %}
+    <input type="hidden" name="blueprint_id" value="{{ e.blueprint.id }}">
+    <div class="merch-option-main">
+        {% if e.blueprint.image %}<img class="merch-editor-image" src="{{ e.blueprint.image }}" alt="">{% endif %}
+        <span class="merch-option-text">
+            <h3>{{ 'Edit' if e.id else 'Add' }} {{ e.label }}</h3>
+            <span class="merch-option-meta">{{ e.blueprint.title }}{% if e.blueprint.brand %} · {{ e.blueprint.brand }} {{ e.blueprint.model }}{% endif %}</span>
+        </span>
+    </div>
+    <div class="merch-editor-fields">
+        <label class="field">
+            <span class="field-label">Name</span>
+            <input class="input" type="text" name="label" value="{{ e.label }}" maxlength="80" required>
+        </label>
+        <label class="field">
+            <span class="field-label">Category</span>
+            <select class="input" name="category">
+                {% for c in e.categories %}<option value="{{ c }}" {% if c == e.category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Print provider</span>
+            <select class="input" name="provider_id"
+                hx-get="/ui/merch-setup/editor"
+                hx-trigger="change"
+                hx-include="closest form"
+                hx-target="#merch-setup-editor"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this">
+                {% for pr in e.providers %}<option value="{{ pr.id }}" {% if pr.id == e.provider_id %}selected{% endif %}>{{ pr.title }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Selling price ($)</span>
+            <input class="input" type="number" name="price" value="{{ '%.2f'|format(e.price) }}" min="0.01" max="10000" step="0.01" required>
+        </label>
+    </div>
+    {{ pricing(e.details, live=True) }}
+    {% if e.available.colors %}
+    <div class="merch-adjust-group">
+        <span class="field-label">Colors</span>
+        {{ chips('colors', e.available.colors, e.chosen_colors, e.swatches) }}
+    </div>
+    {% endif %}
+    {% if e.available.sizes %}
+    <div class="merch-adjust-group">
+        <span class="field-label">Sizes</span>
+        {{ chips('sizes', e.available.sizes, e.chosen_sizes) }}
+    </div>
+    {% endif %}
+    <details class="merch-details-toggle" {% if not e.id and not episode_id %}open{% endif %}>
+        <summary>Printify catalog details</summary>
+        {{ body(e.details) }}
+    </details>
+    {% if episode_id %}
+    <p class="merch-products-hint">This also adds the product to Merch Products.</p>
+    <p id="merch-editor-error" class="merch-error" role="alert"></p>
+    {% endif %}
+    <div class="merch-setup-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('merch-setup-editor').replaceChildren()">Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit">{{ 'Save changes' if e.id else 'Add product' }}</button>
+    </div>
+</form>
+{% endif %}

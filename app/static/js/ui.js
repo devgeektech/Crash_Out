@@ -268,6 +268,32 @@
             return;
         }
 
+        const manualDeleteBtn = event.target.closest("[data-delete-manual-signal]");
+        if (manualDeleteBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const signalId = manualDeleteBtn.getAttribute("data-delete-manual-signal") || "";
+            const title = (manualDeleteBtn.getAttribute("data-delete-title") || "this topic").trim() || "this topic";
+            openAppConfirm({
+                title: "Delete topic?",
+                message: `Delete “${title}” from Manual / Suggestions?`,
+                confirmLabel: "Confirm",
+                kind: "danger",
+                action: {
+                    type: "callback",
+                    run: () => {
+                        if (!signalId || typeof htmx === "undefined") return;
+                        htmx.ajax("POST", `/ui/agent0/signals/${encodeURIComponent(signalId)}/delete`, {
+                            target: "#research-root",
+                            swap: "outerHTML",
+                            indicator: "#busy",
+                        });
+                    },
+                },
+            });
+            return;
+        }
+
         const suggestionBtn = event.target.closest("[data-delete-suggestion], [data-reject-suggestion]");
         if (suggestionBtn) {
             event.preventDefault();
@@ -654,6 +680,45 @@
     }
 
     const TOAST_AUTO_HIDE_MS = 60000;
+    const TOAST_RESHOW_DELAY_MS = 12000;
+
+    function toastSnoozed(key) {
+        const until = Number((window.__toastSnoozeUntil || {})[String(key || "")] || 0);
+        return until > Date.now();
+    }
+
+    function clearToastSnooze(key) {
+        const slotKey = String(key || "");
+        if (window.__toastSnoozeUntil) delete window.__toastSnoozeUntil[slotKey];
+        if (window.__toastSnoozeTimers && window.__toastSnoozeTimers[slotKey]) {
+            window.clearTimeout(window.__toastSnoozeTimers[slotKey]);
+            delete window.__toastSnoozeTimers[slotKey];
+        }
+    }
+
+    function snoozeStickyToast(key) {
+        const slotKey = String(key || "");
+        if (slotKey !== "script" && slotKey !== "pitch") return;
+        window.__toastSnoozeUntil = window.__toastSnoozeUntil || {};
+        window.__toastSnoozeUntil[slotKey] = Date.now() + TOAST_RESHOW_DELAY_MS;
+        window.__toastSnoozeTimers = window.__toastSnoozeTimers || {};
+        if (window.__toastSnoozeTimers[slotKey]) {
+            window.clearTimeout(window.__toastSnoozeTimers[slotKey]);
+        }
+        window.__toastSnoozeTimers[slotKey] = window.setTimeout(() => {
+            delete window.__toastSnoozeUntil[slotKey];
+            delete window.__toastSnoozeTimers[slotKey];
+            const sticky = (window.__stickyToasts || {})[slotKey];
+            if (slotKey === "script" && window.__scriptBusy) {
+                const msg = String((sticky && sticky.message) || window.__scriptToastMessage || "").trim();
+                if (msg) paintToastSlot("script", msg, (sticky && sticky.kind) || "info");
+                return;
+            }
+            if (slotKey === "pitch" && sticky && sticky.message) {
+                paintToastSlot("pitch", sticky.message, sticky.kind || "info");
+            }
+        }, TOAST_RESHOW_DELAY_MS);
+    }
 
     function toastMessageText(el) {
         const message = el.querySelector(".toast-message");
@@ -706,10 +771,14 @@
 
     function dismissToastSlot(key) {
         const slotKey = String(key || "ephemeral");
-        if (window.__stickyToasts && window.__stickyToasts[slotKey]) {
+        const stickyJob = slotKey === "script" || slotKey === "pitch";
+        if (stickyJob) {
+            // Keep the job message, but wait before the poller can show it again.
+            snoozeStickyToast(slotKey);
+        } else if (window.__stickyToasts && window.__stickyToasts[slotKey]) {
             delete window.__stickyToasts[slotKey];
         }
-        if (slotKey === "script") window.__scriptToastMessage = "";
+        if (!stickyJob && slotKey === "script") window.__scriptToastMessage = "";
         hideToastSlot(slotKey);
         if (window.__toastLifetimes) delete window.__toastLifetimes[slotKey];
         const el = document.getElementById(toastSlotId(slotKey));
@@ -752,6 +821,7 @@
         Object.keys(stickies).forEach((key) => {
             const sticky = stickies[key];
             if (!sticky || !sticky.message) return;
+            if (toastSnoozed(key)) return;
             if (key === "script" && !window.__scriptBusy) return;
             paintToastSlot(key, sticky.message, sticky.kind || "info");
             any = true;
@@ -760,6 +830,7 @@
         if (
             window.__scriptBusy &&
             window.__scriptToastMessage &&
+            !toastSnoozed("script") &&
             !(stickies.script && stickies.script.message)
         ) {
             paintToastSlot("script", window.__scriptToastMessage, "info");
@@ -786,6 +857,7 @@
             if (stickyKey === "script") {
                 window.__scriptToastMessage = text;
             }
+            if (toastSnoozed(stickyKey)) return;
         }
 
         window.__toastTimers = window.__toastTimers || {};
@@ -832,6 +904,7 @@
     window.clearStickyToast = function(stickyKey) {
         const key = String(stickyKey || "");
         if (!key) return;
+        clearToastSnooze(key);
         if (window.__stickyToasts) delete window.__stickyToasts[key];
         if (key === "script") window.__scriptToastMessage = "";
         hideToastSlot(key);
@@ -1236,6 +1309,7 @@
                 }
             }
             if (window.showInAppToast) {
+                clearToastSnooze("script");
                 window.showInAppToast("Generating Script…", "info", 0, { stickyKey: "script" });
             }
         }
@@ -1676,6 +1750,7 @@
 
     document.body.addEventListener("scriptGenerationStarted", (evt) => {
         const detail = evt.detail || {};
+        clearToastSnooze("script");
         window.startScriptGenerationPolling(detail);
         // Approve Pitch → never show Create Pitch again for this topic.
         const sid =
@@ -1748,6 +1823,219 @@
         instagram_reels: { step: "instagram", label: "Instagram Reels" },
         shopify: { step: "shopify", label: "Shopify listing" },
     };
+
+    const SOCIAL_APPROVE_FIELDS = {
+        youtube_shorts: "#publish-yt-title",
+        tiktok: "#publish-tt-caption",
+        instagram_reels: "#publish-ig-caption",
+    };
+
+    function socialApproveCard(channel) {
+        const selector = SOCIAL_APPROVE_FIELDS[channel];
+        const field = selector ? document.querySelector(selector) : null;
+        return field ? field.closest(".publish-platform-card") : null;
+    }
+
+    const SOCIAL_APPROVE_LABELS = {
+        youtube_shorts: "Approve YouTube",
+        tiktok: "Approve TikTok",
+        instagram_reels: "Approve Instagram",
+    };
+
+    function approvedActionButton() {
+        const button = document.createElement("button");
+        button.className = "btn btn-ghost";
+        button.type = "button";
+        button.disabled = true;
+        button.textContent = "Approved";
+        return button;
+    }
+
+    function approveActionButton(channel) {
+        const button = document.createElement("button");
+        button.className = "btn btn-primary";
+        button.type = "button";
+        button.setAttribute("data-publish-approve", channel);
+        button.textContent = SOCIAL_APPROVE_LABELS[channel] || "Approve";
+        return button;
+    }
+
+    function ensureApprovedBadge(card) {
+        const head = card && card.querySelector(".publish-platform-head");
+        if (!head || head.querySelector(".badge.badge-ok")) return;
+        const badge = document.createElement("span");
+        badge.className = "badge badge-ok";
+        badge.textContent = "Approved";
+        head.appendChild(badge);
+    }
+
+    function markSocialChannelApproved(channel) {
+        const card = socialApproveCard(channel);
+        if (!card) return;
+        card.classList.add("is-approved");
+        ensureApprovedBadge(card);
+        const approveBtn = card.querySelector(`[data-publish-approve="${channel}"]`);
+        if (approveBtn) approveBtn.replaceWith(approvedActionButton());
+    }
+
+    function socialChannelSettled(channel) {
+        const card = socialApproveCard(channel);
+        if (!card) return false;
+        if (card.classList.contains("is-approved") || card.classList.contains("is-published")) return true;
+        return !card.querySelector(`[data-publish-approve="${channel}"]`);
+    }
+
+    function socialChannelsApproved() {
+        return Object.keys(SOCIAL_APPROVE_FIELDS).every(socialChannelSettled);
+    }
+
+    function syncSocialApproveChrome() {
+        if (!socialChannelsApproved()) return;
+        const approveAll = document.querySelector("[data-publish-approve-all]");
+        if (approveAll) {
+            const done = document.createElement("span");
+            done.className = "btn btn-ghost disabled publish-all-approved-label";
+            done.textContent = "All approved";
+            approveAll.replaceWith(done);
+        }
+        const authorize = document.getElementById("authorize-publish-btn");
+        if (!authorize) return;
+        authorize.disabled = false;
+        authorize.removeAttribute("title");
+        authorize.onclick = function () {
+            return window.startPublishAuthorize && window.startPublishAuthorize(this);
+        };
+    }
+
+    function resetSocialChannelApproval(channel) {
+        const card = socialApproveCard(channel);
+        if (!card || card.classList.contains("is-published")) return;
+        card.classList.remove("is-approved");
+        const badge = card.querySelector(".publish-platform-head .badge.badge-ok");
+        if (badge && badge.textContent.trim() === "Approved") badge.remove();
+        const approvedBtn = Array.from(card.querySelectorAll(".publish-platform-actions button")).find(
+            (button) => button.disabled && button.textContent.trim() === "Approved"
+        );
+        if (approvedBtn) approvedBtn.replaceWith(approveActionButton(channel));
+    }
+
+    function restoreApproveAllButton() {
+        const host = document.getElementById("publish-social-head-actions");
+        if (!host || host.querySelector("[data-publish-approve-all]")) return;
+        const approvedLabel = host.querySelector(".publish-all-approved-label");
+        const button = document.createElement("button");
+        button.className = "btn btn-primary publish-approve-all-btn";
+        button.type = "button";
+        button.setAttribute("data-publish-approve-all", "");
+        button.textContent = "Approve all";
+        if (approvedLabel) approvedLabel.replaceWith(button);
+        else host.appendChild(button);
+    }
+
+    function disableAuthorizePublish() {
+        const authorize = document.getElementById("authorize-publish-btn");
+        if (!authorize) return;
+        authorize.disabled = true;
+        authorize.setAttribute("title", "Approve YouTube, TikTok, and Instagram first");
+        authorize.onclick = null;
+    }
+
+    function socialApproveFormData() {
+        const form = document.getElementById("publish-social-form");
+        return form ? new FormData(form) : new FormData();
+    }
+
+    async function postPublishApproval(url) {
+        const response = await fetch(url, {
+            method: "POST",
+            body: socialApproveFormData(),
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        });
+        let payload = {};
+        try {
+            payload = await response.json();
+        } catch (_) {
+            payload = {};
+        }
+        if (!response.ok || payload.ok === false) {
+            throw new Error(payload.error || "Could not save the approval.");
+        }
+        return payload;
+    }
+
+    async function approvePublishChannel(channel, btn) {
+        if (!channel || (btn && btn.dataset.busy === "1")) return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        markSocialChannelApproved(channel);
+        syncSocialApproveChrome();
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval(`/ui/publish/approve/${encodeURIComponent(channel)}`);
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not save the approval.", "error", 4000);
+            }
+            window.location.reload();
+        }
+    }
+
+    async function approveAllSocialChannels(btn) {
+        if (btn && btn.dataset.busy === "1") return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        Object.keys(SOCIAL_APPROVE_FIELDS).forEach(markSocialChannelApproved);
+        syncSocialApproveChrome();
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval("/ui/publish/approve-social-all");
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not save the approval.", "error", 4000);
+            }
+            window.location.reload();
+        }
+    }
+
+    async function resetSocialApprovals(btn) {
+        if (btn && btn.dataset.busy === "1") return;
+        if (btn) btn.dataset.busy = "1";
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        Object.keys(SOCIAL_APPROVE_FIELDS).forEach(resetSocialChannelApproval);
+        restoreApproveAllButton();
+        disableAuthorizePublish();
+        window.scrollTo(0, scrollY);
+        try {
+            await postPublishApproval("/ui/publish/reset-social");
+        } catch (err) {
+            if (window.showInAppToast) {
+                window.showInAppToast(err.message || "Could not reset approvals.", "error", 4000);
+            }
+            window.location.reload();
+        } finally {
+            if (btn) btn.dataset.busy = "0";
+        }
+    }
+
+    document.body.addEventListener("click", (event) => {
+        const resetBtn = event.target.closest && event.target.closest("[data-publish-reset-social]");
+        if (resetBtn) {
+            event.preventDefault();
+            resetSocialApprovals(resetBtn);
+            return;
+        }
+        const approveAll = event.target.closest && event.target.closest("[data-publish-approve-all]");
+        if (approveAll) {
+            event.preventDefault();
+            approveAllSocialChannels(approveAll);
+            return;
+        }
+        const approveBtn = event.target.closest && event.target.closest("[data-publish-approve]");
+        if (!approveBtn) return;
+        event.preventDefault();
+        approvePublishChannel(approveBtn.getAttribute("data-publish-approve"), approveBtn);
+    });
 
     /** Publish one approved card (YouTube/TikTok = live APIs). */
     window.startPublishChannel = async function (channel, btn, options) {
@@ -1822,8 +2110,28 @@
     };
     window.startDummyPublishChannel = window.startPublishChannel;
 
-    /** Final authorize after every channel is published. */
-    window.startPublishAuthorize = async function (btn) {
+    function socialPublishFormData() {
+        const form = document.getElementById("publish-social-form");
+        return form ? new FormData(form) : new FormData();
+    }
+
+    async function saveSocialPublishCopy() {
+        const form = document.getElementById("publish-social-form");
+        if (!form) return true;
+        const response = await fetch("/ui/publish/social", {
+            method: "POST",
+            body: socialPublishFormData(),
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        });
+        if (!response.ok) {
+            throw new Error("Could not save the social copy before publishing.");
+        }
+        return true;
+    }
+
+    async function runSocialPublishAll(btn, options) {
+        const resumed = Boolean(options && options.resumed);
         const overlay = document.getElementById("publish-run-overlay");
         const statusEl = document.getElementById("publish-run-status");
         const titleEl = document.getElementById("publish-run-title");
@@ -1837,29 +2145,33 @@
 
         overlay.hidden = false;
         document.body.classList.add("publish-run-open");
-        if (titleEl) titleEl.textContent = "Finalizing publish";
-        if (subEl) subEl.textContent = "Locking Gate 4 package sign-off.";
+        if (titleEl) titleEl.textContent = "Publishing episode";
+        if (subEl) subEl.textContent = "Posting to YouTube, TikTok, and Instagram.";
 
         document.querySelectorAll("#publish-run-steps [data-step]").forEach((item) => {
             item.hidden = false;
             item.classList.remove("is-pending", "is-active", "is-done");
-            item.classList.add("is-done");
+            item.classList.add("is-pending");
         });
-        setPublishRunStep("done", "is-active");
-        if (statusEl) statusEl.textContent = "Saving publish sign-off…";
-        await sleep(500);
+        setPublishRunStep("youtube", "is-active");
+        if (statusEl) statusEl.textContent = "Publishing YouTube, TikTok, and Instagram…";
 
         try {
+            if (!resumed) {
+                await saveSocialPublishCopy();
+            }
+            const publishUrl = "/ui/publish/run-social-all" + (resumed ? "?resumed=1" : "");
             if (window.htmx) {
-                window.htmx.ajax("POST", "/ui/gateway/4/approve", {
+                window.htmx.ajax("POST", publishUrl, {
                     target: "#workspace",
                     swap: "outerHTML",
                     indicator: "#busy",
+                    values: Object.fromEntries(socialPublishFormData().entries()),
                 });
             } else {
                 const form = document.createElement("form");
                 form.method = "POST";
-                form.action = "/ui/gateway/4/approve";
+                form.action = publishUrl;
                 document.body.appendChild(form);
                 form.submit();
             }
@@ -1876,10 +2188,392 @@
             }
         }
         return false;
+    }
+
+    /** Confirm, then publish YouTube, TikTok, and Instagram together. */
+    window.startPublishAuthorize = async function (btn) {
+        const merchCard = document.getElementById("merch-image-card");
+        const withMerch = Boolean(btn && btn.getAttribute("data-merch-publish") === "1"
+            && merchCard && merchCard.getAttribute("data-approved") === "1");
+        if (typeof window.openAppConfirm !== "function") {
+            return runSocialPublishAll(btn);
+        }
+        window.openAppConfirm({
+            title: "Check everything before publish",
+            message: "Check the YouTube, TikTok, and Instagram details carefully before publishing. Confirm to post this episode to all three social platforms."
+                + (withMerch ? " The selected merch products will also be published to Shopify." : ""),
+            confirmLabel: "Confirm",
+            kind: "action",
+            action: {
+                type: "callback",
+                run: function () {
+                    runSocialPublishAll(btn);
+                },
+            },
+        });
+        return false;
     };
     window.startDummyPublishAuthorize = window.startPublishAuthorize;
 
-    document.body.addEventListener("htmx:afterSwap", () => {
+    /** Merch product picker beside the merch image. */
+    function merchPickerProblem(catalog) {
+        for (const adjust of catalog.querySelectorAll("[data-merch-adjust]:not([disabled])")) {
+            const name = adjust.closest("[data-merch-option]").querySelector(".merch-option-title").textContent;
+            for (const group of adjust.querySelectorAll("[data-merch-required]")) {
+                if (!group.querySelector("input:checked")) {
+                    return `Choose at least one ${group.getAttribute("data-merch-required")} for ${name}.`;
+                }
+            }
+            const price = Number(adjust.querySelector("[data-merch-price]").value);
+            if (!(price > 0 && price <= 10000)) return `Set a price above $0 for ${name}.`;
+        }
+        return "";
+    }
+
+    function syncMerchPicker(picker) {
+        const catalog = picker && picker.querySelector("[data-merch-catalog]");
+        if (!catalog) return;
+        if (catalog.hasAttribute("data-merch-options")) {
+            syncMerchOptions(picker, catalog);
+            return;
+        }
+        const max = Number(catalog.getAttribute("data-max")) || 10;
+        const checks = Array.from(catalog.querySelectorAll("[data-merch-check]:not([data-merch-broken])"));
+        const count = checks.filter((c) => c.checked).length;
+        checks.forEach((c) => {
+            c.disabled = !c.checked && count >= max;
+            const adjust = c.closest("[data-merch-option]").querySelector("[data-merch-adjust]");
+            if (adjust) {
+                adjust.hidden = !c.checked;
+                adjust.disabled = !c.checked;
+            }
+        });
+        const label = picker.querySelector("[data-merch-count]");
+        if (label) {
+            label.textContent = count >= max ? `${count} selected (limit)` : `${count} selected`;
+        }
+        const problem = merchPickerProblem(catalog);
+        const error = picker.querySelector("#merch-picker-error");
+        if (error) error.textContent = problem;
+        const approve = picker.querySelector("[data-merch-approve]");
+        if (approve) approve.disabled = count === 0 || Boolean(problem);
+    }
+
+    /** Editor for the products already on the merch. Save unlocks once something differs. */
+    function syncMerchOptions(picker, catalog) {
+        const sets = Array.from(catalog.querySelectorAll("[data-merch-adjust]"));
+        let changed = 0;
+        let kept = 0;
+        sets.forEach((set) => {
+            const remove = set.closest("[data-merch-option]").querySelector("[data-merch-remove]");
+            set.disabled = Boolean(remove && remove.checked);
+            if (!set.disabled) kept += 1;
+            const differs = set.disabled || Array.from(set.querySelectorAll("input")).some((input) => (
+                input.type === "checkbox" ? input.checked !== input.defaultChecked
+                    : Number(input.value) !== Number(input.defaultValue)));
+            if (differs) changed += 1;
+        });
+        const label = picker.querySelector("[data-merch-count]");
+        if (label) label.textContent = changed ? `${changed} changed` : "No changes";
+        const problem = sets.length && !kept ? "Keep at least one product." : merchPickerProblem(catalog);
+        const error = picker.querySelector("#merch-picker-error");
+        if (error) error.textContent = problem;
+        const approve = picker.querySelector("[data-merch-approve]");
+        if (approve) approve.disabled = changed === 0 || Boolean(problem);
+    }
+
+    function punchlineInput(picker) {
+        if (picker.dataset.punchlinePicker === "design") return picker.querySelector('input[name="punchline"]');
+        return picker.parentElement.querySelector(".merch-punchline-input");
+    }
+
+    document.addEventListener("change", (event) => {
+        const select = event.target;
+        if (!select.matches || !select.matches("[data-punchline-choice]")) return;
+        const picker = select.closest("[data-punchline-picker]");
+        const input = picker && punchlineInput(picker);
+        if (!input) return;
+        const line = select.value;
+        if (picker.dataset.punchlinePicker === "design") {
+            input.hidden = Boolean(line);
+            if (line) {
+                input.value = line;
+            } else {
+                input.focus();
+                input.select();
+            }
+            return;
+        }
+        input.readOnly = false;
+        if (line) {
+            input.value = line;
+            finishEpisodeRename(input, { submit: true });
+        } else {
+            input.classList.add("is-editing");
+            autosizeTitleField(input);
+            input.focus();
+            input.select();
+        }
+    });
+
+    document.addEventListener("invalid", (event) => {
+        const input = event.target;
+        if (input.hidden && input.closest && input.closest("[data-punchline-picker]")) input.hidden = false;
+    }, true);
+
+    // Keep the field usable if the suggestions could not be loaded.
+    function punchlineLoadFailed(event) {
+        const slot = event.detail && event.detail.elt;
+        const select = slot && slot.matches && slot.matches(".punchline-slot") && slot.querySelector("[aria-busy]");
+        if (!select) return;
+        select.disabled = false;
+        select.removeAttribute("aria-busy");
+        select.add(new Option("Custom…", ""));
+    }
+    document.addEventListener("htmx:responseError", punchlineLoadFailed);
+    document.addEventListener("htmx:sendError", punchlineLoadFailed);
+
+    // A text-only design has no character to pose.
+    document.addEventListener("change", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-character]")) return;
+        const field = event.target.form.querySelector('[data-merch-choice="pose"]');
+        if (!field) return;
+        const select = field.querySelector("select");
+        const custom = field.querySelector("input");
+        const off = event.target.value === "none";
+        field.hidden = off;
+        select.disabled = off;
+        custom.hidden = custom.disabled = off || select.value !== "custom";
+    });
+
+    // Pose and template pickers with example images. The hidden select keeps the form value.
+    function syncMerchChoice(field) {
+        const select = field.querySelector("select");
+        const trigger = field.querySelector("[data-merch-choice-trigger]");
+        if (!select || !trigger) return;
+        let chosen = null;
+        field.querySelectorAll(".merch-choice-option").forEach((option) => {
+            const on = option.dataset.value === select.value;
+            option.setAttribute("aria-selected", String(on));
+            if (on) chosen = option;
+        });
+        if (!chosen) return;
+        const thumb = chosen.querySelector(".merch-choice-thumb").cloneNode(true);
+        trigger.querySelector("[data-merch-choice-thumb]").replaceChildren(...thumb.childNodes);
+        trigger.querySelector("[data-merch-choice-value]").textContent = chosen.querySelector(".merch-choice-label").textContent;
+    }
+
+    function closeMerchChoices(except) {
+        document.querySelectorAll("[data-merch-choice-menu]:not([hidden])").forEach((menu) => {
+            if (menu === except) return;
+            menu.hidden = true;
+            menu.parentElement.querySelector("[data-merch-choice-trigger]").setAttribute("aria-expanded", "false");
+        });
+    }
+
+    function openMerchChoice(trigger) {
+        const menu = trigger.parentElement.querySelector("[data-merch-choice-menu]");
+        closeMerchChoices(menu);
+        menu.hidden = false;
+        menu.classList.remove("is-right");
+        if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8) menu.classList.add("is-right");
+        trigger.setAttribute("aria-expanded", "true");
+        const current = menu.querySelector('[aria-selected="true"]') || menu.querySelector(".merch-choice-option");
+        current.focus({ preventScroll: true });
+        menu.scrollIntoView({ block: "nearest" });
+    }
+
+    function initMerchChoices(root) {
+        (root || document).querySelectorAll("[data-merch-choice]").forEach((field) => {
+            const trigger = field.querySelector("[data-merch-choice-trigger]");
+            if (!trigger || !trigger.hidden) return;
+            field.querySelector("select").hidden = true;
+            trigger.hidden = false;
+            syncMerchChoice(field);
+        });
+    }
+    initMerchChoices();
+    document.addEventListener("htmx:load", () => initMerchChoices());
+    document.addEventListener("htmx:afterSettle", () => initMerchChoices());
+
+    document.addEventListener("click", (event) => {
+        const trigger = event.target.closest("[data-merch-choice-trigger]");
+        if (trigger) {
+            if (trigger.getAttribute("aria-expanded") === "true") closeMerchChoices();
+            else openMerchChoice(trigger);
+            return;
+        }
+        const option = event.target.closest(".merch-choice-option");
+        if (option) {
+            const field = option.closest("[data-merch-choice]");
+            const select = field.querySelector("select");
+            closeMerchChoices();
+            field.querySelector("[data-merch-choice-trigger]").focus({ preventScroll: true });
+            select.value = option.dataset.value;
+            syncMerchChoice(field);
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+        }
+        if (!event.target.closest("[data-merch-choice-menu]")) closeMerchChoices();
+    });
+
+    document.addEventListener("keydown", (event) => {
+        const menu = document.querySelector("[data-merch-choice-menu]:not([hidden])");
+        if (!menu) return;
+        const trigger = menu.parentElement.querySelector("[data-merch-choice-trigger]");
+        if (event.key === "Escape" || event.key === "Tab") {
+            if (event.key === "Escape") event.preventDefault();
+            closeMerchChoices();
+            trigger.focus({ preventScroll: true });
+            return;
+        }
+        const options = [...menu.querySelectorAll(".merch-choice-option")];
+        const index = options.indexOf(document.activeElement);
+        if (index < 0) return;
+        const columns = getComputedStyle(menu).gridTemplateColumns.split(" ").length;
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        options[Math.min(options.length - 1, Math.max(0, index + step))].focus();
+    });
+
+    document.addEventListener("change", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-choice] select")) return;
+        const custom = event.target.closest("[data-merch-choice]").querySelector("input");
+        const on = event.target.value === "custom";
+        custom.hidden = !on;
+        custom.disabled = !on;
+        if (on) custom.focus();
+    });
+
+    function closeMerchColorPops(except) {
+        document.querySelectorAll("[data-merch-more]").forEach((btn) => {
+            if (btn === except) return;
+            btn.setAttribute("aria-expanded", "false");
+            const pop = btn.closest(".merch-variant-row") && btn.closest(".merch-variant-row").querySelector(".merch-color-pop");
+            if (pop) pop.hidden = true;
+        });
+    }
+
+    document.addEventListener("click", (event) => {
+        const more = event.target.closest && event.target.closest("[data-merch-more]");
+        if (more) {
+            event.preventDefault();
+            const pop = more.closest(".merch-variant-row") && more.closest(".merch-variant-row").querySelector(".merch-color-pop");
+            const open = more.getAttribute("aria-expanded") !== "true";
+            closeMerchColorPops(more);
+            more.setAttribute("aria-expanded", open ? "true" : "false");
+            if (pop) pop.hidden = !open;
+            return;
+        }
+        if (!event.target.closest || !event.target.closest(".merch-color-pop")) closeMerchColorPops();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeMerchColorPops();
+    });
+
+    function syncMerchPricing(form) {
+        const box = form && form.querySelector("[data-merch-pricing]");
+        const sell = box && box.querySelector("[data-merch-sell]");
+        if (!sell) return;
+        const money = (n) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+        const span = (a, b) => (Math.abs(b - a) < 0.005 ? money(a) : `${money(a)}–${money(b)}`);
+        const picked = (name) => new Set([...form.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value));
+        const colors = picked("colors");
+        const sizes = picked("sizes");
+        const costs = JSON.parse(box.dataset.costs || "[]")
+            .filter((v) => (!v.color || colors.has(v.color)) && (!v.size || sizes.has(v.size)))
+            .map((v) => v.cost / 100);
+        const price = Number(form.querySelector('input[name="price"]').value) || 0;
+        const set = (key, text, loss = false) => {
+            const el = box.querySelector(`[data-merch-${key}]`);
+            el.textContent = text;
+            el.classList.toggle("is-loss", loss);
+        };
+        set("sell", money(price));
+        if (!costs.length || price <= 0) {
+            ["cost", "profit", "margin"].forEach((key) => set(key, "—"));
+            return;
+        }
+        const low = Math.min(...costs);
+        const high = Math.max(...costs);
+        const loss = price < high;
+        const mLow = Math.round(((price - high) / price) * 100);
+        const mHigh = Math.round(((price - low) / price) * 100);
+        set("cost", span(low, high));
+        set("profit", span(price - high, price - low), loss);
+        set("margin", mLow === mHigh ? `${mLow}%` : `${mLow}–${mHigh}%`, loss);
+    }
+
+    ["input", "change"].forEach((type) => document.addEventListener(type, (event) => {
+        const form = event.target.closest && event.target.closest("form.merch-editor");
+        if (form) syncMerchPricing(form);
+    }));
+
+    document.addEventListener("change", (event) => {
+        const picker = event.target.closest && event.target.closest("[data-merch-picker]");
+        if (picker) syncMerchPicker(picker);
+    });
+    document.addEventListener("input", (event) => {
+        if (!event.target.matches || !event.target.matches("[data-merch-price]")) return;
+        const label = event.target.closest("[data-merch-option]").querySelector("[data-merch-price-label]");
+        const price = Number(event.target.value);
+        if (label && price > 0) label.textContent = `$${price.toFixed(2)}`;
+        syncMerchPicker(event.target.closest("[data-merch-picker]"));
+    });
+
+    // Show the publishing loader while the request that starts it is still running.
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const btn = evt.detail.elt;
+        if (!btn || !btn.matches || !btn.matches("[data-merch-send]")) return;
+        const body = btn.closest(".publish-shopify-body");
+        if (!body || body.querySelector(".merch-publishing")) return;
+        body.querySelectorAll(".merch-card-error").forEach((el) => el.remove());
+        const loader = document.createElement("div");
+        loader.className = "merch-publishing";
+        loader.setAttribute("role", "status");
+        loader.innerHTML = '<span class="research-pitch-modal-spinner merch-spinner" aria-hidden="true"></span>'
+            + '<span class="merch-publishing-text"><span class="merch-loading-title">Publishing to Shopify…</span></span>';
+        body.prepend(loader);
+        const actions = btn.closest(".merch-review-actions");
+        if (actions) actions.hidden = true;
+    });
+
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach((type) => document.body.addEventListener(type, (evt) => {
+        const path = String(evt.detail?.pathInfo?.requestPath || "");
+        const card = document.getElementById("merch-image-card");
+        const body = card && card.querySelector(".publish-shopify-body");
+        if (!body || !path.startsWith("/ui/merch/") || path.includes("/ui/merch/update")) return;
+        if (evt.detail.elt === card) return;
+        body.querySelectorAll(".merch-publishing, .merch-card-error").forEach((el) => el.remove());
+        body.querySelectorAll(".merch-review-actions[hidden]").forEach((el) => { el.hidden = false; });
+        const error = document.createElement("p");
+        error.className = "merch-error merch-card-error";
+        error.setAttribute("role", "alert");
+        const status = evt.detail.xhr && evt.detail.xhr.status;
+        error.textContent = status ? `The merch request failed (${status}). Try again.` : "The merch request could not reach the server. Try again.";
+        body.prepend(error);
+    }));
+
+    // Keep the merch loader animating smoothly between polls.
+    document.body.addEventListener("htmx:beforeSwap", (evt) => {
+        const card = evt.detail.target;
+        const loader = card && card.id === "merch-image-card" && card.querySelector(".merch-image-loading");
+        if (!loader || !evt.detail.shouldSwap) return;
+        const next = new DOMParser().parseFromString(evt.detail.serverResponse || "", "text/html");
+        const title = next.querySelector(".merch-image-loading .merch-loading-title");
+        if (!title) return;
+        loader.querySelector(".merch-loading-title").textContent = title.textContent;
+        evt.detail.shouldSwap = false;
+    });
+
+    document.body.addEventListener("htmx:afterSwap", (evt) => {
+        const path = String(evt.detail?.pathInfo?.requestPath || evt.detail?.xhr?.responseURL || "");
+        if (path.includes("/ui/merch-setup")) syncMerchPricing(document.querySelector("form.merch-editor"));
+        if (path.includes("/ui/merch/") && path.includes("/catalog")) {
+            syncMerchPicker(document.querySelector("[data-merch-picker]"));
+        }
+        if (path.includes("/ui/merch/") && !path.includes("/ui/merch/update")) return;
         const overlay = document.getElementById("publish-run-overlay");
         if (overlay) overlay.hidden = true;
         document.body.classList.remove("publish-run-open");
@@ -1896,8 +2590,8 @@
         if (window.history && window.history.replaceState) {
             window.history.replaceState(window.history.state, "", cleanUrl);
         }
-        if (window.startPublishChannel) {
-            window.startPublishChannel("tiktok", null, { resumed: true });
+        if (window.startPublishAuthorize) {
+            runSocialPublishAll(document.getElementById("authorize-publish-btn"), { resumed: true });
         }
     }
 
@@ -1975,9 +2669,9 @@ window.dashboardMetricsLoadFailed = function (section) {
     const PAGES = {
         "/": "dashboard", "/trend-research": "research", "/studio": "studio", "/agent-m": "agent-m",
         "/tasks": "tasks", "/tasks-schedule": "tasks", "/episodes": "episodes", "/characters": "characters",
-        "/suggestions": "suggestions", "/newsletter": "newsletter", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
+        "/suggestions": "suggestions", "/newsletter": "newsletter", "/merch-products": "merch-products", "/settings": "settings", "/credits": "credits", "/notifications": "notifications",
     };
-    const STUDIO_STAGES = { 1: "studio-script", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
+        const STUDIO_STAGES = { 1: "studio-pitch", 2: "studio-script", 3: "studio-video", 4: "studio-publish", 5: "studio-video" };
     const MENU = { "research": "/trend-research", "studio": "/studio", "record": "/episodes" };
     let timer = null;
     let restore = null;
@@ -2041,4 +2735,42 @@ window.dashboardMetricsLoadFailed = function (section) {
 
     // Back/forward can restore this page exactly as it was left.
     window.addEventListener("pageshow", (event) => { if (event.persisted) reset(); });
+
+    let suggestionsSearchTimer = 0;
+    function syncSuggestionsClear(form) {
+        const clear = form && form.querySelector("[data-suggestions-clear]");
+        if (!clear) return;
+        const q = (form.querySelector("[name='q']") || {}).value || "";
+        const category = (form.querySelector("[name='category']") || {}).value || "";
+        const status = (form.querySelector("[name='status']") || {}).value || "";
+        const sort = (form.querySelector("[name='sort']") || {}).value || "newest";
+        clear.hidden = !(q.trim() || category || status || (sort && sort !== "newest"));
+    }
+
+    function runSuggestionsSearch(input) {
+        const form = input && input.form;
+        if (!form || typeof htmx === "undefined") return;
+        const params = new URLSearchParams(new FormData(form));
+        params.set("page", "1");
+        const query = params.toString();
+        syncSuggestionsClear(form);
+        htmx.ajax("GET", `/suggestions/list?${query}`, {
+            target: "#suggestions-panel",
+            swap: "outerHTML",
+        });
+        history.replaceState({}, "", `/suggestions?${query}`);
+    }
+
+    document.addEventListener("input", (event) => {
+        const input = event.target.closest && event.target.closest("[data-suggestions-search]");
+        if (!input) return;
+        window.clearTimeout(suggestionsSearchTimer);
+        suggestionsSearchTimer = window.setTimeout(() => runSuggestionsSearch(input), 220);
+    });
+    document.addEventListener("search", (event) => {
+        const input = event.target.closest && event.target.closest("[data-suggestions-search]");
+        if (!input) return;
+        window.clearTimeout(suggestionsSearchTimer);
+        runSuggestionsSearch(input);
+    });
 })();

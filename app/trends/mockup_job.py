@@ -115,7 +115,8 @@ def _run_mockup_job(key: str, job_id: str, user_id: Optional[int]) -> None:
         del user_id
         _update(key, job_id, message="Scraping Mainstream + Social feeds…")
         # Scrape only. Do not create a Work history episode before pitch approval.
-        result = run_daily_agent0_job(create_shell=False)
+        # Keep Manual / Suggestions; the 06:00 EST schedule clears that tab.
+        result = run_daily_agent0_job(create_shell=False, clear_manual=False)
 
         raw_count = int(
             (result.get("meta") or {}).get("raw_count")

@@ -26,6 +26,15 @@ def shop_base_url() -> str:
     return (os.getenv("WEBSITE_SHOP_URL") or "").strip().rstrip("/")
 
 
+def live_merch(ep) -> list:
+    """The episode's live Shopify products, main product first."""
+    if not shop_base_url():
+        return []
+    from app.merch.store import live_products_by_episode
+
+    return live_products_by_episode().get(str(getattr(ep, "id", "") or ""), [])
+
+
 def base_url(request: Request) -> str:
     """This server's address as the website sees it."""
     configured = (os.getenv("PUBLIC_BASE_URL") or "").strip().rstrip("/")

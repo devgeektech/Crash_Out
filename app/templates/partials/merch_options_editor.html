@@ -1,0 +1,69 @@
+{% from "partials/merch_options.html" import chips %}
+<form
+    id="merch-picker-form"
+    data-merch-catalog
+    data-merch-options
+    novalidate
+    hx-post="/ui/merch/{{ ep.id }}/previews"
+    hx-target="#merch-image-card"
+    hx-swap="outerHTML"
+    hx-disabled-elt="[data-merch-approve]"
+>
+    <input type="hidden" name="options" value="1">
+    <div class="merch-live-options">
+        {% set live_rows = rows|selectattr('live')|list %}
+        {% set new_rows = rows|rejectattr('live')|list %}
+        {% set groups = [('New products', new_rows), ('Live on Shopify', live_rows)] if live_rows and new_rows else [('', rows)] %}
+        {% for heading, items in groups %}
+        {% if heading %}
+        <div class="merch-group-head">
+            <h6>{{ heading }}</h6>
+            <span class="merch-option-meta">{{ items|length }}</span>
+        </div>
+        {% endif %}
+        {% for p in items %}
+        <div class="merch-option" data-merch-option>
+            <div class="merch-option-main">
+                {% if p.image_url %}<img src="{{ p.image_url }}" alt="" loading="lazy">{% endif %}
+                <span class="merch-option-text">
+                    <span class="merch-option-title">{{ p.label }}</span>
+                    {% if not p.error %}
+                    <span class="merch-option-meta"><span data-merch-price-label>${{ '%.2f'|format(p.price) }}</span> · {{ 'Live on Shopify' if p.live else 'Draft in Printify' }}</span>
+                    {% endif %}
+                </span>
+                {% if not p.error and not p.live and rows|length > 1 %}
+                <label class="merch-chip merch-remove">
+                    <input type="checkbox" name="remove" value="{{ p.id }}" data-merch-remove>
+                    <span>Remove</span>
+                </label>
+                {% endif %}
+            </div>
+            {% if p.error %}
+            <p class="merch-error merch-option-error">{{ p.error }}</p>
+            {% else %}
+            <input type="hidden" name="blank_id" value="{{ p.id }}">
+            <fieldset class="merch-adjust" data-merch-adjust>
+                <legend class="sr-only">{{ p.label }} options</legend>
+                {% if p.available.colors %}
+                <div class="merch-adjust-group" data-merch-required="color">
+                    <span class="merch-variant-name">Colors</span>
+                    {{ chips('colors-' ~ p.id, p.available.colors, p.colors, p.swatches) }}
+                </div>
+                {% endif %}
+                {% if p.available.sizes %}
+                <div class="merch-adjust-group" data-merch-required="size">
+                    <span class="merch-variant-name">Sizes</span>
+                    {{ chips('sizes-' ~ p.id, p.available.sizes, p.sizes) }}
+                </div>
+                {% endif %}
+                <label class="merch-price">
+                    <span class="merch-variant-name">Price ($)</span>
+                    <input class="input" type="number" name="price-{{ p.id }}" value="{{ '%.2f'|format(p.price) }}" min="0.01" max="10000" step="0.01" data-merch-price>
+                </label>
+            </fieldset>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% endfor %}
+    </div>
+</form>

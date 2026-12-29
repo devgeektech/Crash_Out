@@ -24,7 +24,7 @@
     <div class="credits-usage-grid">
         <section id="vidu-usage-card" class="panel credits-usage-card credits-usage-card-vidu {% if vidu_credit_balance and vidu_credit_balance.is_low %}credits-usage-card-low{% endif %}" aria-labelledby="vidu-usage-heading"
             {% if _vidu_pending %}
-            hx-get="/credits?days={{ credits_window_days|default(30) }}"
+            hx-get="/credits?days={{ credits_window_days|default(7) }}"
             hx-trigger="viduBalanceLoaded from:body once"
             hx-select="#vidu-usage-card"
             hx-select-oob="#vidu-low-alert"
@@ -92,8 +92,8 @@
         <div
             id="openai-usage-card"
             class="panel credits-usage-card credits-usage-card-loading"
-            hx-get="/ui/credits/openai-panel?days={{ credits_window_days|default(30) }}"
-            hx-trigger="load"
+            hx-get="/ui/credits/openai-panel?days={{ credits_window_days|default(7) }}"
+            hx-trigger="load once"
             hx-swap="outerHTML"
             aria-busy="true"
             aria-live="polite"
@@ -103,7 +103,7 @@
                     <h2>OpenAI Usage</h2>
                     <p class="credits-card-sub">Loading live org spend…</p>
                     <div class="credits-window-chips" role="group" aria-label="OpenAI usage window">
-                        {% set active_days = (credits_window_days|default(30))|int %}
+                        {% set active_days = (credits_window_days|default(7))|int %}
                         {% for opt in credits_window_options|default([1, 7, 30, 90]) %}
                         {% set opt_i = opt|int %}
                         <a
@@ -141,7 +141,7 @@
             <form class="credits-episodes-search" method="get" action="/credits"
                   hx-get="/credits" hx-target="#credits-results" hx-select="#credits-results" hx-swap="outerHTML"
                   hx-push-url="true" hx-trigger="submit, input delay:300ms from:#creditsTableSearch">
-                <input type="hidden" name="days" value="{{ credits_window_days|default(30) }}">
+                <input type="hidden" name="days" value="{{ credits_window_days|default(7) }}">
                 <input
                     type="search"
                     name="q"
@@ -218,7 +218,7 @@
             </tbody>
         </table>
         {% if credits_page.total %}
-        {% set page_url = '/credits?days=' ~ credits_window_days|default(30) ~ '&q=' ~ credits_query|urlencode ~ '&page=' %}
+        {% set page_url = '/credits?days=' ~ credits_window_days|default(7) ~ '&q=' ~ credits_query|urlencode ~ '&page=' %}
         <div class="notif-pager">
             <div class="muted">
                 Showing <strong>{{ credits_page.range_str }}</strong> of <strong>{{ credits_page.total }}</strong> episodes &middot; Page {{ credits_page.page }} of {{ credits_page.total_pages }}
@@ -256,5 +256,24 @@ document.body.addEventListener('htmx:afterSwap', function(evt) {
         window.history.replaceState({}, '', url.pathname + '?' + url.searchParams.toString());
     } catch (e) {}
 });
+
+// Start the OpenAI card if the load trigger did not fire on this visit.
+(function ensureOpenAIUsageLoads() {
+    function kick() {
+        var card = document.getElementById('openai-usage-card');
+        if (!card || !card.classList.contains('credits-usage-card-loading')) return;
+        if (card.classList.contains('htmx-request')) return;
+        var url = card.getAttribute('hx-get');
+        if (!url || !window.htmx) return;
+        window.htmx.ajax('GET', url, { source: card, target: card, swap: 'outerHTML' });
+    }
+    function schedule() { setTimeout(kick, 250); }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', schedule);
+    } else {
+        schedule();
+    }
+    window.addEventListener('pageshow', schedule);
+})();
 </script>
 {% endblock %}

@@ -1,0 +1,74 @@
+{% macro pricing(d, live=False) %}
+<div class="merch-pricing" {% if live %}data-merch-pricing data-costs="{{ d.variant_costs|tojson|forceescape }}"{% endif %}>
+    {% if d.pricing or (live and d.variant_costs) %}
+    {% set p = d.pricing or {} %}
+    <dl class="merch-pricing-grid">
+        <div><dt>Selling price</dt><dd data-merch-sell>${{ '%.2f'|format(d.price) }}</dd></div>
+        <div><dt>Printify cost</dt><dd data-merch-cost>{{ p.cost or '—' }}</dd></div>
+        <div><dt>Profit</dt><dd data-merch-profit class="{{ 'is-loss' if p.loss else '' }}">{{ p.profit or '—' }}</dd></div>
+        <div><dt>Margin</dt><dd data-merch-margin class="{{ 'is-loss' if p.loss else '' }}">{{ p.margin or '—' }}</dd></div>
+    </dl>
+    <p class="merch-option-meta">Cost is Printify's production cost for the selected colors and sizes, taken from a product already in your Printify shop. Profit excludes shipping and fees.</p>
+    {% else %}
+    <p class="merch-option-meta">Printify cost will appear here after the first product is created from this item with this print provider.</p>
+    {% endif %}
+</div>
+{% endmacro %}
+
+{% macro body(d) %}
+<div class="merch-details">
+    {% if d.images|length > 1 %}
+    <div class="merch-gallery">
+        {% for src in d.images %}
+        <a href="{{ src }}" target="_blank" rel="noopener" aria-label="Open image {{ loop.index }} of {{ d.blueprint.title }}">
+            <img src="{{ src }}" alt="" loading="lazy">
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+    <dl class="merch-facts">
+        <div><dt>Print provider</dt><dd>{{ d.provider }}</dd></div>
+        {% if d.location %}<div><dt>Provider location</dt><dd>{{ d.location }}</dd></div>{% endif %}
+        {% if d.methods %}<div><dt>Printing method</dt><dd>{{ d.methods }}</dd></div>{% endif %}
+        {% if d.production %}<div><dt>Average production time</dt><dd>{{ d.production }}</dd></div>{% endif %}
+        {% if d.handling %}<div><dt>Handling time</dt><dd>Up to {{ d.handling }}</dd></div>{% endif %}
+    </dl>
+    {% if d.description %}
+    <section>
+        <h4>Description</h4>
+        {% for line in d.description %}<p>{{ line }}</p>{% endfor %}
+    </section>
+    {% endif %}
+    {% if d.features %}
+    <section>
+        <h4>Features</h4>
+        <ul>{% for f in d.features %}<li>{% if f.name %}<span class="merch-feature-name">{{ f.name }}:</span> {% endif %}{{ f.text }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if d.care %}
+    <section>
+        <h4>Care instructions</h4>
+        <ul>{% for c in d.care %}<li>{{ c }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if d.print_areas %}
+    <section>
+        <h4>Print areas</h4>
+        <ul>{% for a in d.print_areas %}<li>{{ a.name }}: {{ a.size }}{% if a.method %} · {{ a.method }}{% endif %}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if d.shipping %}
+    <section>
+        <h4>Shipping</h4>
+        <div class="merch-table-wrap">
+            <table class="merch-shipping">
+                <thead><tr><th scope="col">Destination</th><th scope="col">First item</th><th scope="col">Each additional item</th></tr></thead>
+                <tbody>
+                    {% for r in d.shipping %}<tr><td>{{ r.name }}</td><td>{{ r.first }}</td><td>{{ r.extra or '—' }}</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+</div>
+{% endmacro %}

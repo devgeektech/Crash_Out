@@ -13,6 +13,9 @@ OUTPUT_DIR = os.path.join(PROJECT_ROOT, "outputs")
 EPISODES_DIR = os.path.join(OUTPUT_DIR, "episodes")
 # Local SQLite / JSON fallbacks (gitignored).
 DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+LOCAL_TLS_DIR = os.path.join(DATA_DIR, "local_tls")
+LOCAL_TLS_CERT = os.path.join(LOCAL_TLS_DIR, "localhost.pem")
+LOCAL_TLS_KEY = os.path.join(LOCAL_TLS_DIR, "localhost.key")
 # Episode-wise plain-text archives (pitches, scripts, AI prompts) — gitignored via temp/.
 TEMP_DIR = os.path.join(PROJECT_ROOT, "temp")
 TEMP_EPISODES_DIR = os.path.join(TEMP_DIR, "episodes")
@@ -26,7 +29,19 @@ HEIGHT_REF_SOURCE_PATH = os.path.join(ASSETS_DIR, "height-ref.png")
 HEIGHT_REF_PATH = os.path.join(ASSETS_DIR, "height-ref.vidu.jpg")
 # Optional archival masters (watermark-cleaned full-bodies) before Vidu flatten.
 CHARACTER_SOURCES_DIR = os.path.join(CHARACTERS_DIR, "sources")
+# Transparent copies of the portraits, shown only in the Characters Library.
+CHARACTER_DISPLAY_DIR = os.path.join(CHARACTERS_DIR, "display")
+# Optional merch poses. Until a pose pack is chosen, the composer falls back to portraits.
+CHARACTER_MERCH_DIR = os.path.join(CHARACTERS_DIR, "merch")
+# Merch designs live in S3 under outputs/merch/. This folder is only the fallback without S3.
+MERCH_MEDIA_PREFIX = "merch"
+MERCH_MEDIA_DIR = os.path.join(OUTPUT_DIR, MERCH_MEDIA_PREFIX)
+FONTS_DIR = os.path.join(PROJECT_ROOT, "app", "static", "fonts")
+# Example images for the merch pose and template choices.
+MERCH_OPTIONS_PREFIX = "assets/merch-options"
+MERCH_OPTIONS_DIR = os.path.join(PROJECT_ROOT, "app", "static", *MERCH_OPTIONS_PREFIX.split("/"))
 os.makedirs(CHARACTER_SOURCES_DIR, exist_ok=True)
+os.makedirs(CHARACTER_MERCH_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(EPISODES_DIR, exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -35,7 +50,7 @@ os.makedirs(TEMP_EPISODES_DIR, exist_ok=True)
 os.makedirs(CHARACTERS_DIR, exist_ok=True)
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
-_RESERVED_DIR_NAMES = {"clean_characters", "characters", "agent0", "episodes", "logs", "system"}
+_RESERVED_DIR_NAMES = {"clean_characters", "characters", "agent0", "episodes", "logs", "system", MERCH_MEDIA_PREFIX}
 
 
 def sanitize_episode_folder_name(title: str) -> str:

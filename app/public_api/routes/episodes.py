@@ -45,9 +45,14 @@ def list_episodes(
 ) -> Dict[str, Any]:
     items = catalog.sync_records()
 
-    category = (category or "").strip().lower()
+    category = (category or "").strip()
     if category:
-        items = [(r, e) for r, e in items if r["category"] == category]
+        wanted = catalog.canonical_category(category)
+        items = [
+            (r, e)
+            for r, e in items
+            if wanted and catalog.normalize_category(r["category"]) == wanted
+        ]
     character = (character or "").strip().lower()
     if character:
         items = [(r, e) for r, e in items if character in catalog.featured_ids(r, e)]
