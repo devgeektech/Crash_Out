@@ -64,6 +64,21 @@ YOUTH_CULTURE_FEEDS = [
         "https://news.google.com/rss/search?q=HOA+dispute+OR+suburban+drama+OR+neighbor+dispute+"
         "(%22United+States%22+OR+US)+when:24h&hl=en-US&gl=US&ceid=US:en",
     ),
+    (
+        "Workplace & Customer Virality",
+        "https://news.google.com/rss/search?q=(viral+OR+tiktok)+(fired+OR+backlash+OR+customer+OR+coworker)+"
+        "(%22United+States%22+OR+US)+when:24h&hl=en-US&gl=US&ceid=US:en",
+    ),
+    (
+        "HOA & Neighbor Fights",
+        "https://news.google.com/rss/search?q=HOA+(lawsuit+OR+fine+OR+homeowner+OR+neighbor)+"
+        "(%22United+States%22+OR+US)+when:24h&hl=en-US&gl=US&ceid=US:en",
+    ),
+    (
+        "Fired After Going Viral",
+        "https://news.google.com/rss/search?q=%22went+viral%22+(fired+OR+backlash+OR+customer)+"
+        "(%22United+States%22+OR+US)+when:24h&hl=en-US&gl=US&ceid=US:en",
+    ),
 ]
 
 KYM_RSS = "https://knowyourmeme.com/newsfeed.rss"
@@ -71,9 +86,9 @@ KYM_RSS = "https://knowyourmeme.com/newsfeed.rss"
 # Prioritize News + Entertainment for mainstream crossover; Gaming last / thinner.
 # YouTube category IDs: 25=News, 24=Entertainment, 20=Gaming
 YOUTUBE_CATEGORY_PLAN = (
-    {"id": 25, "label": "YouTube News", "max_results": 15, "score_boost": 28.0},
-    {"id": 24, "label": "YouTube Entertainment", "max_results": 12, "score_boost": 18.0},
-    {"id": 20, "label": "YouTube Gaming", "max_results": 5, "score_boost": 0.0},
+    {"id": 25, "label": "YouTube News", "max_results": 20, "keep": 12, "score_boost": 28.0},
+    {"id": 24, "label": "YouTube Entertainment", "max_results": 16, "keep": 8, "score_boost": 18.0},
+    {"id": 20, "label": "YouTube Gaming", "max_results": 5, "keep": 2, "score_boost": 0.0},
 )
 YOUTUBE_CATEGORIES = [row["id"] for row in YOUTUBE_CATEGORY_PLAN]  # compat
 
@@ -132,7 +147,7 @@ def _item(
     }
 
 
-def _fetch_rss(url: str, *, timeout: int = 12) -> List[Dict[str, Any]]:
+def _fetch_rss(url: str, *, timeout: int = 12, max_age_hours: float = 24.0) -> List[Dict[str, Any]]:
     try:
         resp = requests.get(
             url,
@@ -179,8 +194,7 @@ def _fetch_rss(url: str, *, timeout: int = 12) -> List[Dict[str, Any]]:
             or ""
         )
         age_hours = _parse_age_hours(pub_date)
-        # Strict 24-hour window filter: only topics from the last 24 hours
-        if age_hours is not None and age_hours > 24.0:
+        if age_hours is not None and age_hours > float(max_age_hours):
             continue
         items.append({
             "title": title,
@@ -192,43 +206,185 @@ def _fetch_rss(url: str, *, timeout: int = 12) -> List[Dict[str, Any]]:
     return items
 
 
+def _clean_reddit_headline(title: str) -> str:
+    text = re.sub(r"\s*-\s*Reddit$", "", title or "", flags=re.IGNORECASE).strip()
+    return re.sub(r"\s+Reddit$", "", text, flags=re.IGNORECASE).strip()
+
+
+def _keep_public_headline(title: str) -> bool:
+    """Keep story-shaped public headlines; drop listicles, thin prompts, and hard news."""
+    text = (title or "").strip()
+    if not text:
+        return False
+    try:
+        from app.trends.filter import (
+            is_clipbait_title,
+            is_commerce_listicle,
+            is_hard_news_trend,
+            is_thin_social_title,
+            is_us_relevant_trend,
+        )
+    except Exception:
+        return True
+    if is_commerce_listicle(text) or is_thin_social_title(text):
+        return False
+    if is_clipbait_title(text) or is_hard_news_trend(text):
+        return False
+    return bool(is_us_relevant_trend(text))
+
+
+def _headline_score(title: str, *, rank: int, age_hours: Optional[float], base: float = 46.0) -> float:
+    try:
+        from app.trends.filter import satire_fit_score
+
+        fit = float(satire_fit_score(title))
+    except Exception:
+        fit = 20.0
+    score = base + min(36.0, fit * 0.38) - (rank * 0.8)
+    if age_hours is not None:
+        if age_hours <= 6.0:
+            score += 8.0
+        elif age_hours <= 24.0:
+            score += 4.0
+    return round(score, 1)
+
+
 def _fetch_reddit_syndication(subs: List[str]) -> List[Dict[str, Any]]:
-    """Fetch live Reddit subreddit posts via Google News direct RSS syndication (last 24h, top 5)."""
+    """
+    Credential-free Reddit signal: Google News indexes public Reddit posts.
+    Direct Reddit JSON/RSS are blocked without an approved app.
+    """
     out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
     for sub in subs:
         if sub == "mildlyinfuriating":
             url = "https://news.google.com/rss/search?q=site:reddit.com+%22mildlyinfuriating%22+when:24h&hl=en-US&gl=US&ceid=US:en"
         else:
             url = f"https://news.google.com/rss/search?q=site:reddit.com/r/{sub}+when:24h&hl=en-US&gl=US&ceid=US:en"
-        
-        rows = _fetch_rss(url)
-        for i, row in enumerate(rows[:5]):
-            raw_title = row.get("title") or ""
-            # Strip trailing " - Reddit" from syndicated headlines
-            clean_title = re.sub(r"\s*-\s*Reddit$", "", raw_title, flags=re.IGNORECASE).strip()
-            if not clean_title:
-                continue
-            
-            base_score = 80.0 - (i * 1.5)
-            age = row.get("age_hours")
-            if age is not None:
-                if age <= 6.0:
-                    base_score += 12.0
-                elif age <= 24.0:
-                    base_score += 6.0
 
+        kept: List[Dict[str, Any]] = []
+        for row in _fetch_rss(url):
+            clean_title = _clean_reddit_headline(row.get("title") or "")
+            if not _keep_public_headline(clean_title):
+                continue
+            key = clean_title.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            kept.append({**row, "title": clean_title})
+
+        try:
+            from app.trends.filter import satire_fit_score
+
+            kept.sort(
+                key=lambda row: (
+                    satire_fit_score(row.get("title") or ""),
+                    -float(row.get("age_hours") or 99.0),
+                ),
+                reverse=True,
+            )
+        except Exception:
+            pass
+
+        for i, row in enumerate(kept[:8]):
+            age = row.get("age_hours")
             out.append(
                 _item(
-                    title=clean_title,
+                    title=row.get("title") or "",
                     source=f"reddit/{sub}",
                     url=row.get("link") or "",
-                    score=round(base_score, 1),
+                    score=_headline_score(row.get("title") or "", rank=i, age_hours=age),
                     snippet=row.get("description") or "",
                     outlet=f"r/{sub}",
-                    raw={"sub": sub, "age_hours": age, "pub_date": row.get("pub_date")},
+                    raw={
+                        "sub": sub,
+                        "age_hours": age,
+                        "pub_date": row.get("pub_date"),
+                        "via": "google_news",
+                    },
                 )
             )
         time.sleep(0.05)
+    logger.info("Reddit public headlines collected %s items", len(out))
+    return out
+
+
+def _reddit_user_agent() -> str:
+    return (
+        getattr(config, "reddit_user_agent", None) or "CrashOutAgent0/1.0"
+    ).strip() or "CrashOutAgent0/1.0"
+
+
+def _reddit_post_item(sub: str, post: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    title = str(post.get("title") or "").strip()
+    if not title or post.get("stickied"):
+        return None
+    ups = float(post.get("score") or 0)
+    comments = float(post.get("num_comments") or 0)
+    permalink = str(post.get("permalink") or "")
+    url = f"https://www.reddit.com{permalink}" if permalink.startswith("/") else permalink
+    created = post.get("created_utc")
+    age_hours = None
+    try:
+        if created:
+            age_hours = max(0.0, (time.time() - float(created)) / 3600.0)
+    except (TypeError, ValueError):
+        age_hours = None
+    if age_hours is not None and age_hours > 36.0:
+        return None
+    return _item(
+        title=title,
+        source=f"reddit/{sub}",
+        url=url,
+        score=min(500.0, ups + comments * 2.0),
+        snippet=(post.get("selftext") or ""),
+        outlet=f"r/{sub}",
+        raw={"ups": ups, "comments": comments, "age_hours": age_hours, "sub": sub},
+    )
+
+
+def _fetch_reddit_json(subs: List[str]) -> List[Dict[str, Any]]:
+    """Public Reddit JSON fallback. Gives upvotes/comments when OAuth is unavailable."""
+    headers = {"User-Agent": _reddit_user_agent()}
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for sub in subs:
+        for listing, limit in (("hot", 12), ("rising", 8)):
+            try:
+                resp = requests.get(
+                    f"https://www.reddit.com/r/{sub}/{listing}.json",
+                    params={"limit": limit, "raw_json": 1},
+                    headers=headers,
+                    timeout=12,
+                )
+                if resp.status_code in {401, 403, 404, 429}:
+                    logger.info(
+                        "Reddit JSON blocked with status %s; using public headline search",
+                        resp.status_code,
+                    )
+                    return []
+                if resp.status_code != 200:
+                    logger.debug("Reddit JSON r/%s %s status %s", sub, listing, resp.status_code)
+                    continue
+                children = (((resp.json() or {}).get("data") or {}).get("children") or [])
+            except Exception as exc:
+                logger.debug("Reddit JSON r/%s %s failed: %s", sub, listing, exc)
+                continue
+            for child in children:
+                post = child.get("data") if isinstance(child, dict) else None
+                if not isinstance(post, dict):
+                    continue
+                item = _reddit_post_item(sub, post)
+                if not item:
+                    continue
+                key = (item.get("url") or item.get("title") or "").lower()
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                out.append(item)
+        time.sleep(0.12)
+    if out:
+        logger.info("Reddit JSON collected %s items", len(out))
     return out
 
 
@@ -239,8 +395,9 @@ def _fetch_reddit_praw(subs: List[str]) -> List[Dict[str, Any]]:
     reddit = praw.Reddit(
         client_id=config.reddit_client_id,
         client_secret=config.reddit_client_secret,
-        user_agent=getattr(config, "reddit_user_agent", None) or "CrashOutAgent0/1.0",
+        user_agent=_reddit_user_agent(),
     )
+    reddit.read_only = True
     out: List[Dict[str, Any]] = []
     for sub in subs:
         try:
@@ -284,7 +441,7 @@ def _dynamic_reddit_subs_praw() -> List[str]:
         reddit = praw.Reddit(
             client_id=client_id,
             client_secret=client_secret,
-            user_agent=getattr(config, "reddit_user_agent", None) or "CrashOutAgent0/1.0",
+            user_agent=_reddit_user_agent(),
         )
         found: List[str] = []
         core = {s.lower() for s in _core_reddit_subs()}
@@ -374,7 +531,7 @@ def fetch_dynamic_slang_followups(seed_items: List[Dict[str, Any]]) -> List[Dict
     for phrase in phrases[:2]:
         from urllib.parse import quote
 
-        q = quote(f'"{phrase}" viral OR trend when:24h')
+        q = quote(f'"{phrase}" (viral OR trend) ("United States" OR US) when:24h')
         url = f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
         rows = _fetch_rss(url)
         for i, row in enumerate(rows[:4]):
@@ -405,6 +562,11 @@ def fetch_dynamic_slang_followups(seed_items: List[Dict[str, Any]]) -> List[Dict
 
 
 def fetch_reddit_layer() -> List[Dict[str, Any]]:
+    """
+    Prefer an approved Reddit app when credentials exist.
+    Without an app, skip blocked JSON/RSS and read public Reddit headlines
+    through Google News, which does not need a client id.
+    """
     subs = resolve_reddit_subs()
     client_id = (getattr(config, "reddit_client_id", None) or "").strip()
     client_secret = (getattr(config, "reddit_client_secret", None) or "").strip()
@@ -414,33 +576,37 @@ def fetch_reddit_layer() -> List[Dict[str, Any]]:
             if results:
                 return results
         except Exception as exc:
-            logger.warning("PRAW failed, falling back to syndication: %s", exc)
-
+            logger.warning("PRAW failed, falling back to public Reddit headlines: %s", exc)
+        json_results = _fetch_reddit_json(subs)
+        if json_results:
+            return json_results
     return _fetch_reddit_syndication(subs)
 
 
 def fetch_tiktok_and_youth_trends() -> List[Dict[str, Any]]:
-    """Direct RSS feeds tracking viral TikTok challenges, Gen Z slang, and suburban friction (top 4, last 24h)."""
+    """Direct RSS feeds tracking viral TikTok, Gen Z slang, suburban, and workplace friction."""
     out: List[Dict[str, Any]] = []
     for label, url in YOUTH_CULTURE_FEEDS:
-        rows = _fetch_rss(url)
-        for i, row in enumerate(rows[:4]):
+        kept = []
+        for row in _fetch_rss(url):
+            title = (row.get("title") or "").strip()
+            if title and _keep_public_headline(title):
+                kept.append(row)
+        try:
+            from app.trends.filter import satire_fit_score
+
+            kept.sort(key=lambda row: satire_fit_score(row.get("title") or ""), reverse=True)
+        except Exception:
+            pass
+        for i, row in enumerate(kept[:8]):
             title = row.get("title") or ""
-            if not title:
-                continue
-            base_score = 82.0 - i
             age = row.get("age_hours")
-            if age is not None:
-                if age <= 6.0:
-                    base_score += 10.0
-                elif age <= 24.0:
-                    base_score += 5.0
             out.append(
                 _item(
                     title=title,
                     source="youth_social",
                     url=row.get("link") or "",
-                    score=round(base_score, 1),
+                    score=_headline_score(title, rank=i, age_hours=age, base=50.0),
                     snippet=row.get("description") or "",
                     outlet=label,
                     raw={"age_hours": age, "pub_date": row.get("pub_date")},
@@ -451,12 +617,19 @@ def fetch_tiktok_and_youth_trends() -> List[Dict[str, Any]]:
 
 
 def fetch_know_your_meme() -> List[Dict[str, Any]]:
-    rows = _fetch_rss(KYM_RSS)
+    rows = _fetch_rss(KYM_RSS, max_age_hours=72.0)
     out: List[Dict[str, Any]] = []
     for i, row in enumerate(rows[:5]):
         title = (row.get("title") or "").strip()
         if not title:
             continue
+        try:
+            from app.trends.filter import is_us_relevant_trend
+
+            if not is_us_relevant_trend({"title": title, "snippet": row.get("description") or "", "url": row.get("link") or ""}):
+                continue
+        except Exception:
+            pass
         base_score = 78.0 - i
         age = row.get("age_hours")
         if age is not None:
@@ -478,10 +651,42 @@ def fetch_know_your_meme() -> List[Dict[str, Any]]:
     return out
 
 
+def _youtube_duration_seconds(raw: str) -> int:
+    match = re.fullmatch(
+        r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?",
+        str(raw or "").strip(),
+    )
+    if not match:
+        return 0
+    hours = int(match.group(1) or 0)
+    minutes = int(match.group(2) or 0)
+    seconds = int(match.group(3) or 0)
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _youtube_keep_video(title: str, duration_sec: int) -> bool:
+    try:
+        from app.trends.filter import is_clipbait_title, is_hard_news_trend, is_us_relevant_trend
+    except Exception:
+        is_clipbait_title = None  # type: ignore
+        is_hard_news_trend = None  # type: ignore
+        is_us_relevant_trend = None  # type: ignore
+    if duration_sec and duration_sec < 180:
+        return False
+    if is_clipbait_title and is_clipbait_title(title):
+        return False
+    if is_hard_news_trend and is_hard_news_trend(title):
+        return False
+    if is_us_relevant_trend and not is_us_relevant_trend(title):
+        return False
+    return True
+
+
 def fetch_youtube_trending() -> List[Dict[str, Any]]:
     """
     US mostPopular by category. News + Entertainment first (mainstream-matchable);
     Gaming last with a smaller pull so it does not crowd the board.
+    Shorts, clip titles, and hard-news war clips are dropped.
     """
     api_key = (getattr(config, "youtube_api_key", None) or "").strip()
     if not api_key:
@@ -491,12 +696,14 @@ def fetch_youtube_trending() -> List[Dict[str, Any]]:
         cat = int(plan["id"])
         label = str(plan["label"])
         max_results = int(plan.get("max_results") or 10)
+        keep = int(plan.get("keep") or max_results)
         score_boost = float(plan.get("score_boost") or 0.0)
+        kept = 0
         try:
             resp = requests.get(
                 "https://www.googleapis.com/youtube/v3/videos",
                 params={
-                    "part": "snippet,statistics",
+                    "part": "snippet,statistics,contentDetails",
                     "chart": "mostPopular",
                     "regionCode": "US",
                     "videoCategoryId": str(cat),
@@ -509,14 +716,27 @@ def fetch_youtube_trending() -> List[Dict[str, Any]]:
                 logger.debug("YouTube cat %s status %s", cat, resp.status_code)
                 continue
             for i, item in enumerate((resp.json() or {}).get("items") or []):
+                if kept >= keep:
+                    break
                 snip = item.get("snippet") or {}
                 title = (snip.get("title") or "").strip()
                 if not title:
                     continue
+                duration_sec = _youtube_duration_seconds(
+                    ((item.get("contentDetails") or {}).get("duration") or "")
+                )
+                if not _youtube_keep_video(title, duration_sec):
+                    continue
                 stats = item.get("statistics") or {}
                 views = float(stats.get("viewCount") or 0)
+                comments = float(stats.get("commentCount") or 0)
                 # News/Entertainment get an explicit boost so they outrank gaming noise.
-                score = min(200.0, views / 50000.0) + (max_results - i) + score_boost
+                score = (
+                    min(200.0, views / 50000.0)
+                    + min(40.0, comments / 250.0)
+                    + (max_results - i)
+                    + score_boost
+                )
                 out.append(
                     _item(
                         title=title,
@@ -529,15 +749,18 @@ def fetch_youtube_trending() -> List[Dict[str, Any]]:
                             "category": cat,
                             "category_label": label,
                             "views": views,
+                            "comments": comments,
+                            "duration_sec": duration_sec,
                             "priority": "news_entertainment" if cat in (24, 25) else "gaming",
                         },
                     )
                 )
+                kept += 1
         except Exception as exc:
             logger.warning("YouTube trending failed cat=%s: %s", cat, exc)
         time.sleep(0.2)
     logger.info(
-        "YouTube trending: %d items (News/Entertainment prioritized)",
+        "YouTube trending: %d items (News/Entertainment prioritized, Shorts dropped)",
         len(out),
     )
     return out
@@ -595,7 +818,7 @@ def collect_layer_b() -> List[Dict[str, Any]]:
             from app.trends.sources import _search_once, _trend_item
 
             for q in (
-                "viral Gen Z TikTok trends this week",
+                "viral Gen Z TikTok trends United States this week",
                 "trending meme slang United States",
             ):
                 for rank, row in enumerate(_search_once(q, max_results=6)):

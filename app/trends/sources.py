@@ -15,11 +15,15 @@ logger = logging.getLogger(__name__)
 # Queries aimed at Crash Out satirical fuel (US suburban / Gen Z culture).
 SEARCH_QUERIES = [
     "trending US culture news today",
-    "viral Gen Z TikTok trends this week",
+    "viral Gen Z TikTok trends United States this week",
     "HOA neighbor drama news United States",
     "cost of living tipping culture US viral",
-    "suburban parenting controversy news",
-    "Stanley cup wellness trend news",
+    "suburban parenting controversy news United States",
+    "workplace viral TikTok fired US",
+    "school board parent controversy United States",
+    "HOA lawsuit homeowner United States",
+    "site:reddit.com/r/HOA HOA",
+    "site:reddit.com/r/GenZ job OR parent OR fired",
 ]
 
 # Prefer backends that currently return results; fall through on failure.

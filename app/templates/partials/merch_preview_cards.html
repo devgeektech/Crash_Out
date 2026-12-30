@@ -1,0 +1,70 @@
+{% from "partials/merch_options.html" import card_options %}
+{% set slides = group if group is sequence and group is not string else [p] %}
+{% set first = slides[0] %}
+{% set many = slides|length > 1 %}
+{% set can_remove = not m.busy and slides|rejectattr('on_store')|list|length == slides|length and (m.products|length > 1) %}
+<div class="merch-option merch-choice-card merch-preview-card{% if compact %} merch-live-card{% endif %}" data-merch-preview-card data-product-id="{{ first.id }}">
+    {% if can_remove %}
+    <button
+        class="merch-card-remove"
+        type="button"
+        data-merch-remove-product
+        aria-label="Remove {{ first.label }}"
+        title="Remove {{ first.label }}"
+        hx-post="/ui/merch/{{ ep.id }}/remove-product"
+        hx-vals='{"product_id": "{{ first.id }}"}'
+        hx-confirm="Remove {{ first.label }} from this merch?"
+        hx-target="#merch-image-card"
+        hx-swap="outerHTML"
+        hx-disabled-elt="this"
+    >×</button>
+    {% endif %}
+    {% if many %}
+    <button class="merch-slide-arrow is-prev" type="button" data-merch-slide-prev aria-label="Previous {{ first.base_label or first.label }} preview">‹</button>
+    <button class="merch-slide-arrow is-next" type="button" data-merch-slide-next aria-label="Next {{ first.base_label or first.label }} preview">›</button>
+    {% endif %}
+    {% for p in slides %}
+    {% set colors = p.colors or [] %}
+    {% set sizes = p.sizes or [] %}
+    {% set review = p.review_color or '' %}
+    {% set shot = (p.mockups or [])|selectattr('color', 'equalto', review)|list|first %}
+    {% if not shot and p.mockups %}{% set shot = p.mockups[0] %}{% endif %}
+    {% set mockup = (shot.url if shot else '') or (p.mockup_url if p.mockup_url and (p.mockup_url.startswith('http://') or p.mockup_url.startswith('https://')) else '') %}
+    {% set loading = m.busy and not p.on_store and (m.status == 'creating' or not mockup) %}
+    {% set sending = m.publishing and (p.updating if m.updating else p.status != 'live') %}
+    <div class="merch-preview-slide{% if loop.first %} is-active{% endif %}{% if sending %} is-publishing{% endif %}" data-merch-slide data-product-id="{{ p.id }}" data-product-label="{{ p.label }}" {% if not loop.first %}hidden{% endif %}>
+        <div class="merch-card-shot{% if loading %} merch-image-loading{% endif %}" {% if loading %}role="status"{% endif %}>
+            {% if loading %}
+            <span class="merch-loading-text"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span><span class="merch-option-meta">Creating preview…</span></span>
+            {% elif mockup %}
+            <a href="{{ mockup }}" target="_blank" rel="noopener noreferrer" aria-label="Open the {{ p.label }}{% if review %} {{ review }}{% endif %} preview">
+                <img src="{{ mockup }}" alt="{{ p.label }}{% if review %} {{ review }}{% endif %} with {{ m.punchline }}" loading="lazy">
+            </a>
+            {% elif p.blank_image %}
+            <img src="{{ p.blank_image }}" alt="" loading="lazy">
+            {% else %}
+            <span class="merch-option-meta">No preview</span>
+            {% endif %}
+        </div>
+        <div class="merch-option-main">
+            {% if p.blank_image %}<img src="{{ p.blank_image }}" alt="" loading="lazy">{% endif %}
+            <span class="merch-option-text">
+                <span class="merch-option-title">{{ p.base_label or p.label }}</span>
+                {% if many and p.design_label %}<span class="merch-option-meta">{{ p.design_label }} · <span data-merch-slide-count>{{ loop.index }} / {{ slides|length }}</span></span>
+                {% elif p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
+                <span class="merch-option-meta">
+                    {% if sending %}<span class="merch-sending"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span>{{ 'Updating…' if m.updating else 'Publishing…' }}</span>{% elif p.status == 'live' %}Live on Shopify{% elif p.status == 'created' %}Draft in Printify{% elif p.status == 'pending_sync' %}Waiting for Shopify{% elif p.status == 'failed' %}Failed{% else %}Waiting{% endif %}
+                </span>
+            </span>
+        </div>
+        {{ card_options(colors, sizes, p.swatches, review, 'review-' ~ p.id, true, m.busy) }}
+        <div class="merch-variant-row">
+            <span class="merch-variant-name">Price</span>
+            <span class="merch-option-meta">${{ '%.2f'|format(p.retail_price_usd or 0) }}</span>
+        </div>
+        {% if not m.busy and p.error_message and p.status in ['failed', 'live'] and p.error_message not in (m.error or '') %}
+        <span class="merch-error merch-option-error">{{ p.error_message }}</span>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>

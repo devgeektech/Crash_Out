@@ -914,6 +914,10 @@
     // HTMX can move between Trend Research and the studio without a page load.
     function syncStudioNav() {
         const path = window.location.pathname;
+        if (path === "/studio") {
+            const studioLink = document.querySelector('.site-nav [data-nav="studio"]');
+            if (studioLink) studioLink.setAttribute("href", path + window.location.search);
+        }
         if (path !== "/studio" && path !== "/trend-research") return;
         const current = path === "/studio" ? "studio" : "research";
         document.querySelectorAll(".site-nav [data-nav]").forEach((link) => {
@@ -1898,11 +1902,12 @@
             done.textContent = "All approved";
             approveAll.replaceWith(done);
         }
-        const authorize = document.getElementById("authorize-publish-btn");
-        if (!authorize) return;
-        authorize.disabled = false;
-        authorize.removeAttribute("title");
-        authorize.onclick = function () {
+        const publishBtn = document.getElementById("publish-social-btn");
+        if (!publishBtn) return;
+        publishBtn.disabled = false;
+        publishBtn.removeAttribute("title");
+        publishBtn.textContent = "Publish all";
+        publishBtn.onclick = function () {
             return window.startPublishAuthorize && window.startPublishAuthorize(this);
         };
     }
@@ -1933,11 +1938,12 @@
     }
 
     function disableAuthorizePublish() {
-        const authorize = document.getElementById("authorize-publish-btn");
-        if (!authorize) return;
-        authorize.disabled = true;
-        authorize.setAttribute("title", "Approve YouTube, TikTok, and Instagram first");
-        authorize.onclick = null;
+        const publishBtn = document.getElementById("publish-social-btn");
+        if (!publishBtn) return;
+        publishBtn.disabled = true;
+        publishBtn.setAttribute("title", "Approve YouTube, TikTok, and Instagram first");
+        publishBtn.textContent = "Publish";
+        publishBtn.onclick = null;
     }
 
     function socialApproveFormData() {
@@ -2217,17 +2223,59 @@
 
     /** Merch product picker beside the merch image. */
     function merchPickerProblem(catalog) {
-        for (const adjust of catalog.querySelectorAll("[data-merch-adjust]:not([disabled])")) {
-            const name = adjust.closest("[data-merch-option]").querySelector(".merch-option-title").textContent;
-            for (const group of adjust.querySelectorAll("[data-merch-required]")) {
+        const optionsMode = catalog.hasAttribute("data-merch-options");
+        for (const option of catalog.querySelectorAll("[data-merch-option]")) {
+            const check = option.querySelector("[data-merch-check]");
+            if (!optionsMode && check && !check.checked) continue;
+            const adjust = option.querySelector("[data-merch-adjust]");
+            if (adjust && adjust.disabled) continue;
+            const name = option.querySelector(".merch-option-title").textContent;
+            for (const group of option.querySelectorAll("[data-merch-required]")) {
                 if (!group.querySelector("input:checked")) {
-                    return `Choose at least one ${group.getAttribute("data-merch-required")} for ${name}.`;
+                    const kind = group.getAttribute("data-merch-required");
+                    return kind === "preview color"
+                        ? `Choose a preview color for ${name}.`
+                        : `Choose at least one ${kind} for ${name}.`;
                 }
             }
-            const price = Number(adjust.querySelector("[data-merch-price]").value);
+            const priceInput = option.querySelector("[data-merch-price]");
+            const price = Number(priceInput && priceInput.value);
             if (!(price > 0 && price <= 10000)) return `Set a price above $0 for ${name}.`;
         }
         return "";
+    }
+
+    function showMerchCardPreviewLoading(card) {
+        const slide = (card && card.querySelector("[data-merch-slide].is-active")) || card;
+        const shot = slide && slide.querySelector(".merch-card-shot");
+        if (!shot) return;
+        shot.classList.add("merch-image-loading");
+        shot.setAttribute("role", "status");
+        shot.innerHTML = '<span class="merch-loading-text"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span><span class="merch-option-meta">Creating preview…</span></span>';
+        card.querySelectorAll("[data-merch-review-color]").forEach((input) => { input.disabled = true; });
+    }
+
+    function showMerchPreviewSlide(card, index) {
+        const slides = Array.from(card.querySelectorAll("[data-merch-slide]"));
+        if (!slides.length) return;
+        const next = ((index % slides.length) + slides.length) % slides.length;
+        slides.forEach((slide, i) => {
+            const active = i === next;
+            slide.hidden = !active;
+            slide.classList.toggle("is-active", active);
+        });
+        const active = slides[next];
+        const productId = active.getAttribute("data-product-id") || "";
+        const label = active.getAttribute("data-product-label") || "this product";
+        card.setAttribute("data-product-id", productId);
+        const remove = card.querySelector("[data-merch-remove-product]");
+        if (remove) {
+            remove.setAttribute("hx-vals", JSON.stringify({ product_id: productId }));
+            remove.setAttribute("hx-confirm", `Remove ${label} from this merch?`);
+            remove.setAttribute("aria-label", `Remove ${label}`);
+            remove.setAttribute("title", `Remove ${label}`);
+            if (window.htmx) window.htmx.process(remove);
+        }
     }
 
     function syncMerchPicker(picker) {
@@ -2242,9 +2290,10 @@
         const count = checks.filter((c) => c.checked).length;
         checks.forEach((c) => {
             c.disabled = !c.checked && count >= max;
-            const adjust = c.closest("[data-merch-option]").querySelector("[data-merch-adjust]");
+            const card = c.closest("[data-merch-option]");
+            const adjust = card.querySelector("[data-merch-adjust]");
             if (adjust) {
-                adjust.hidden = !c.checked;
+                adjust.hidden = false;
                 adjust.disabled = !c.checked;
             }
         });
@@ -2269,7 +2318,7 @@
             set.disabled = Boolean(remove && remove.checked);
             if (!set.disabled) kept += 1;
             const differs = set.disabled || Array.from(set.querySelectorAll("input")).some((input) => (
-                input.type === "checkbox" ? input.checked !== input.defaultChecked
+                input.type === "checkbox" || input.type === "radio" ? input.checked !== input.defaultChecked
                     : Number(input.value) !== Number(input.defaultValue)));
             if (differs) changed += 1;
         });
@@ -2485,6 +2534,8 @@
             .filter((v) => (!v.color || colors.has(v.color)) && (!v.size || sizes.has(v.size)))
             .map((v) => v.cost / 100);
         const price = Number(form.querySelector('input[name="price"]').value) || 0;
+        const ship = Number(box.dataset.ship) || 0;
+        const fee = price > 0 ? Math.round((price * 0.03 + 0.30) * 100) / 100 : 0;
         const set = (key, text, loss = false) => {
             const el = box.querySelector(`[data-merch-${key}]`);
             el.textContent = text;
@@ -2492,17 +2543,14 @@
         };
         set("sell", money(price));
         if (!costs.length || price <= 0) {
-            ["cost", "profit", "margin"].forEach((key) => set(key, "—"));
+            ["expenses", "profit"].forEach((key) => set(key, "—"));
             return;
         }
-        const low = Math.min(...costs);
-        const high = Math.max(...costs);
+        const low = Math.min(...costs) + ship + fee;
+        const high = Math.max(...costs) + ship + fee;
         const loss = price < high;
-        const mLow = Math.round(((price - high) / price) * 100);
-        const mHigh = Math.round(((price - low) / price) * 100);
-        set("cost", span(low, high));
+        set("expenses", span(low, high));
         set("profit", span(price - high, price - low), loss);
-        set("margin", mLow === mHigh ? `${mLow}%` : `${mLow}–${mHigh}%`, loss);
     }
 
     ["input", "change"].forEach((type) => document.addEventListener(type, (event) => {
@@ -2511,9 +2559,49 @@
     }));
 
     document.addEventListener("change", (event) => {
+        const color = event.target.matches && event.target.matches("[data-merch-color]") ? event.target : null;
+        if (color) {
+            const card = color.closest("[data-merch-option]");
+            const check = card && card.querySelector("[data-merch-check]");
+            if (check && !check.checked && !check.disabled) {
+                const catalog = check.closest("[data-merch-catalog]");
+                const max = Number(catalog && catalog.getAttribute("data-max")) || 10;
+                const count = catalog ? catalog.querySelectorAll("[data-merch-check]:checked").length : 0;
+                if (count < max) check.checked = true;
+            }
+        }
+        const review = event.target.matches && event.target.matches("[data-merch-review-color]") ? event.target : null;
+        if (review) {
+            const card = review.closest("[data-merch-preview-card]");
+            const host = document.getElementById("merch-image-card");
+            const episodeId = (host && host.getAttribute("data-episode-id"))
+                || (window.location.search.match(/episode=([^&]+)/) || [])[1]
+                || "";
+            const slide = review.closest("[data-merch-slide]");
+            const productId = (slide && slide.getAttribute("data-product-id")) || (card && card.getAttribute("data-product-id")) || "";
+            if (card && episodeId && window.htmx) {
+                showMerchCardPreviewLoading(card);
+                window.htmx.ajax("POST", `/ui/merch/${episodeId}/preview-color`, {
+                    target: "#merch-image-card",
+                    swap: "outerHTML",
+                    values: { product_id: productId, color: review.value },
+                });
+            }
+            return;
+        }
         const picker = event.target.closest && event.target.closest("[data-merch-picker]");
         if (picker) syncMerchPicker(picker);
     });
+    document.addEventListener("click", (event) => {
+        const arrow = event.target.closest && event.target.closest("[data-merch-slide-prev], [data-merch-slide-next]");
+        if (!arrow) return;
+        const card = arrow.closest("[data-merch-preview-card]");
+        if (!card) return;
+        const slides = Array.from(card.querySelectorAll("[data-merch-slide]"));
+        const current = Math.max(0, slides.findIndex((slide) => slide.classList.contains("is-active")));
+        showMerchPreviewSlide(card, current + (arrow.hasAttribute("data-merch-slide-next") ? 1 : -1));
+    });
+
     document.addEventListener("input", (event) => {
         if (!event.target.matches || !event.target.matches("[data-merch-price]")) return;
         const label = event.target.closest("[data-merch-option]").querySelector("[data-merch-price-label]");
@@ -2522,11 +2610,91 @@
         syncMerchPicker(event.target.closest("[data-merch-picker]"));
     });
 
+    function merchDiscardMarkup() {
+        return '<span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span>Removing…';
+    }
+
+    function showMerchDiscarding(btn) {
+        btn.classList.add("is-removing");
+        btn.setAttribute("aria-busy", "true");
+        const card = document.getElementById("merch-image-card");
+        if (!card) return;
+        card.querySelectorAll(".merch-products-tools .btn, .merch-review-actions .btn").forEach((el) => {
+            if (el !== btn) el.disabled = true;
+        });
+        const list = card.querySelector("[data-merch-new]");
+        if (!list) return;
+        list.querySelectorAll(".merch-preview-card, li").forEach((item) => {
+            item.classList.add("is-removing");
+            const shots = item.querySelector(".merch-card-shot, .merch-preview-shots, .merch-preview-frame");
+            if (shots && !shots.dataset.merchSaved) {
+                shots.dataset.merchSaved = "1";
+                shots.hidden = true;
+                const loading = document.createElement("div");
+                loading.className = (shots.classList.contains("merch-card-shot") ? "merch-card-shot" : "merch-preview-frame") + " merch-image-loading merch-removing-frame";
+                loading.setAttribute("role", "status");
+                loading.innerHTML = '<span class="merch-loading-text"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span><span class="merch-option-meta">Removing…</span></span>';
+                shots.after(loading);
+            }
+            const meta = item.querySelector(".merch-option-text .merch-option-meta");
+            if (meta && !meta.dataset.merchSaved) {
+                meta.dataset.merchSaved = meta.innerHTML;
+                meta.innerHTML = '<span class="merch-sending">' + merchDiscardMarkup() + '</span>';
+            }
+        });
+    }
+
+    function restoreMerchDiscarding() {
+        const card = document.getElementById("merch-image-card");
+        if (!card) return;
+        const btn = card.querySelector("[data-merch-discard]");
+        if (btn) {
+            btn.classList.remove("is-removing");
+            btn.removeAttribute("aria-busy");
+            btn.disabled = false;
+        }
+        card.querySelectorAll(".merch-products-tools .btn, .merch-review-actions .btn").forEach((el) => {
+            el.disabled = false;
+        });
+        card.querySelectorAll("[data-merch-new] .is-removing").forEach((item) => {
+            item.classList.remove("is-removing");
+            item.querySelectorAll(".merch-removing-frame").forEach((el) => el.remove());
+            item.querySelectorAll("[data-merch-saved]").forEach((el) => {
+                if (el.dataset.merchSaved && el.dataset.merchSaved !== "1") el.innerHTML = el.dataset.merchSaved;
+                el.hidden = false;
+                delete el.dataset.merchSaved;
+            });
+        });
+    }
+
+    // Show Removing… while unpublished products are being deleted.
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const btn = evt.detail.elt;
+        if (!btn || !btn.matches || !btn.matches("[data-merch-discard]")) return;
+        showMerchDiscarding(btn);
+    });
+    document.body.addEventListener("htmx:beforeRequest", (evt) => {
+        const btn = evt.detail.elt;
+        if (!btn || !btn.matches || !btn.matches("[data-merch-remove-product]")) return;
+        const card = btn.closest("[data-merch-preview-card]");
+        if (!card) return;
+        card.classList.add("is-removing");
+        const slide = card.querySelector("[data-merch-slide].is-active") || card;
+        const shot = slide.querySelector(".merch-card-shot");
+        if (shot) {
+            shot.classList.add("merch-image-loading");
+            shot.setAttribute("role", "status");
+            shot.innerHTML = '<span class="merch-loading-text"><span class="research-pitch-modal-spinner merch-spinner is-small" aria-hidden="true"></span><span class="merch-option-meta">Removing…</span></span>';
+        }
+        card.querySelectorAll("[data-merch-review-color]").forEach((input) => { input.disabled = true; });
+    });
+
     // Show the publishing loader while the request that starts it is still running.
     document.body.addEventListener("htmx:beforeRequest", (evt) => {
         const btn = evt.detail.elt;
         if (!btn || !btn.matches || !btn.matches("[data-merch-send]")) return;
-        const body = btn.closest(".publish-shopify-body");
+        const card = btn.closest(".publish-shopify-card") || document.getElementById("merch-image-card");
+        const body = card && card.querySelector(".publish-shopify-body");
         if (!body || body.querySelector(".merch-publishing")) return;
         body.querySelectorAll(".merch-card-error").forEach((el) => el.remove());
         const loader = document.createElement("div");
@@ -2535,13 +2703,15 @@
         loader.innerHTML = '<span class="research-pitch-modal-spinner merch-spinner" aria-hidden="true"></span>'
             + '<span class="merch-publishing-text"><span class="merch-loading-title">Publishing to Shopify…</span></span>';
         body.prepend(loader);
-        const actions = btn.closest(".merch-review-actions");
+        const actions = body.querySelector(".merch-review-actions");
         if (actions) actions.hidden = true;
+        btn.disabled = true;
     });
 
     ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach((type) => document.body.addEventListener(type, (evt) => {
         const path = String(evt.detail?.pathInfo?.requestPath || "");
         const card = document.getElementById("merch-image-card");
+        if (evt.detail.elt && evt.detail.elt.matches && evt.detail.elt.matches("[data-merch-discard]")) restoreMerchDiscarding();
         const body = card && card.querySelector(".publish-shopify-body");
         if (!body || !path.startsWith("/ui/merch/") || path.includes("/ui/merch/update")) return;
         if (evt.detail.elt === card) return;
@@ -2558,7 +2728,7 @@
     // Keep the merch loader animating smoothly between polls.
     document.body.addEventListener("htmx:beforeSwap", (evt) => {
         const card = evt.detail.target;
-        const loader = card && card.id === "merch-image-card" && card.querySelector(".merch-image-loading");
+        const loader = card && card.id === "merch-image-card" && card.querySelector(".merch-image-loading:not(.merch-removing-frame)");
         if (!loader || !evt.detail.shouldSwap) return;
         const next = new DOMParser().parseFromString(evt.detail.serverResponse || "", "text/html");
         const title = next.querySelector(".merch-image-loading .merch-loading-title");
@@ -2591,7 +2761,7 @@
             window.history.replaceState(window.history.state, "", cleanUrl);
         }
         if (window.startPublishAuthorize) {
-            runSocialPublishAll(document.getElementById("authorize-publish-btn"), { resumed: true });
+            runSocialPublishAll(document.getElementById("publish-social-btn"), { resumed: true });
         }
     }
 

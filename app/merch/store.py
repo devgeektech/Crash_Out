@@ -54,6 +54,7 @@ DESIGN_FIELDS = (
     "design_pose",
     "design_template",
     "design_description",
+    "design_gallery",
 )
 
 STATUS_LABELS = {
@@ -148,6 +149,16 @@ def _dec(value: str) -> str:
         return decrypt_secret(raw) or ""
     except Exception:
         return ""
+
+
+def _gallery(raw: Any) -> List[Dict[str, Any]]:
+    rows = raw or []
+    if isinstance(rows, str):
+        try:
+            rows = json.loads(rows)
+        except Exception:
+            rows = []
+    return [dict(row) for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
 def _mockups(raw: Any) -> List[Dict[str, str]]:
@@ -477,7 +488,7 @@ def list_drops(episode_id: Optional[str] = None) -> List[Dict[str, Any]]:
         if episode_id:
             rows = [r for r in rows if r.get("episode_id") == episode_id]
         rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
-    return rows
+    return [{**row, "design_gallery": _gallery(row.get("design_gallery"))} for row in rows]
 
 
 def get_drop(drop_id: str) -> Optional[Dict[str, Any]]:
@@ -503,11 +514,15 @@ def save_drop(payload: Dict[str, Any]) -> Dict[str, Any]:
         "error_message": str(payload.get("error_message") or ""),
         "created_at": payload.get("created_at") or _now(),
         "updated_at": _now(),
-        **{field: str(payload.get(field) or "") for field in DESIGN_FIELDS},
+        **{field: str(payload.get(field) or "") for field in DESIGN_FIELDS if field != "design_gallery"},
+        "design_gallery": _gallery(payload.get("design_gallery")),
     }
     design_cols = ", ".join(DESIGN_FIELDS)
-    design_marks = ", ".join("?" for _ in DESIGN_FIELDS)
+    design_marks = ", ".join("?::jsonb" if field == "design_gallery" else "?" for field in DESIGN_FIELDS)
     design_updates = ", ".join(f"{field} = EXCLUDED.{field}" for field in DESIGN_FIELDS)
+    design_values = tuple(
+        json.dumps(row[field]) if field == "design_gallery" else row[field] for field in DESIGN_FIELDS
+    )
     if _pg_ok():
         try:
             with get_conn() as conn:
@@ -538,7 +553,7 @@ def save_drop(payload: Dict[str, Any]) -> Dict[str, Any]:
                         row["status"],
                         row["shopify_collection_handle"],
                         row["error_message"],
-                        *(row[field] for field in DESIGN_FIELDS),
+                        *design_values,
                     ),
                 )
             return get_drop(row["id"]) or row
@@ -589,6 +604,8 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
         "status": str(payload.get("status") or "pending"),
         "error_message": str(payload.get("error_message") or ""),
         "variant_ids": _ids(payload.get("variant_ids")),
+        "design_id": str(payload.get("design_id") or ""),
+        "review_color": str(payload.get("review_color") or ""),
         "updated_at": _now(),
     }
     if _pg_ok():
@@ -599,10 +616,12 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                     INSERT INTO merch_drop_products (
                         id, drop_id, blank_id, title, retail_price_usd, print_file_url, mockup_url,
                         mockup_urls, printify_image_id, printify_product_id, shopify_product_id, shopify_handle,
-                        shopify_url, status, error_message, variant_ids, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
+                        shopify_url, status, error_message, variant_ids, design_id, review_color, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, NOW())
                     ON CONFLICT (id) DO UPDATE SET
                         title = EXCLUDED.title,
+                        design_id = EXCLUDED.design_id,
+                        review_color = EXCLUDED.review_color,
                         retail_price_usd = EXCLUDED.retail_price_usd,
                         print_file_url = EXCLUDED.print_file_url,
                         mockup_url = EXCLUDED.mockup_url,
@@ -634,6 +653,8 @@ def save_drop_product(payload: Dict[str, Any]) -> Dict[str, Any]:
                         row["status"],
                         row["error_message"],
                         json.dumps(row["variant_ids"]),
+                        row["design_id"],
+                        row["review_color"],
                     ),
                 )
             return row

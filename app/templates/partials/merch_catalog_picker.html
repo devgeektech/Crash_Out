@@ -1,4 +1,4 @@
-{% from "partials/merch_options.html" import chips, summary %}
+{% from "partials/merch_options.html" import card_options %}
 {% if error %}
 <div class="merch-catalog-state">
     <p class="merch-error" role="alert">{{ error }}</p>
@@ -13,7 +13,8 @@
 </div>
 {% elif not groups and adding %}
 <div class="merch-catalog-state">
-    <p class="merch-products-hint">Every product from Merch Products is already on this merch. Search the Printify catalog above to add another.</p>
+    <p class="merch-products-hint">Every product from Merch Products is already on this merch. Add another product in Merch Products to use it here.</p>
+    <a class="btn btn-ghost btn-sm" href="/merch-products">Open Merch Products</a>
 </div>
 {% elif not groups %}
 <div class="merch-catalog-state">
@@ -41,7 +42,10 @@
             </div>
             <div class="merch-catalog-grid">
                 {% for p in g.products %}
-                <div class="merch-option" data-merch-option>
+                {% set colors = p.chosen_colors %}
+                {% set sizes = p.chosen_sizes %}
+                {% set preview_color = p.review_color or (colors[0] if colors else '') %}
+                <div class="merch-option merch-choice-card" data-merch-option>
                     <label class="merch-option-main">
                         <input type="checkbox" name="blank_id" value="{{ p.id }}" data-merch-check
                             {% if p.selected and not p.error %}checked{% endif %} {% if p.error %}disabled data-merch-broken{% endif %}>
@@ -49,34 +53,24 @@
                         <span class="merch-option-text">
                             <span class="merch-option-title">{{ p.label }}</span>
                             {% if p.catalog_title %}<span class="merch-option-meta merch-option-catalog">{{ p.catalog_title }}</span>{% endif %}
-                            <span class="merch-option-meta" data-merch-price-label>${{ '%.2f'|format(p.price) }}</span>
+                            <span class="merch-option-meta">Selling price ${{ '%.2f'|format(p.price) }}</span>
                         </span>
                     </label>
                     {% if p.error %}
                     <p class="merch-error merch-option-error">{{ p.error }}</p>
                     {% else %}
-                    {% set colors = p.available.colors|select('in', p.chosen_colors)|list %}
-                    {% set sizes = p.available.sizes|select('in', p.chosen_sizes)|list %}
-                    {{ summary(colors, sizes, p.swatches) }}
-                    <fieldset class="merch-adjust" data-merch-adjust {% if not p.selected %}hidden disabled{% endif %}>
-                        <legend class="sr-only">{{ p.label }} options</legend>
-                        {% if p.available.colors %}
-                        <div class="merch-adjust-group" data-merch-required="color">
-                            <span class="merch-variant-name">Colors</span>
-                            {{ chips('colors-' ~ p.id, p.available.colors, p.chosen_colors, p.swatches) }}
-                        </div>
-                        {% endif %}
-                        {% if p.available.sizes %}
-                        <div class="merch-adjust-group" data-merch-required="size">
-                            <span class="merch-variant-name">Sizes</span>
-                            {{ chips('sizes-' ~ p.id, p.available.sizes, p.chosen_sizes) }}
-                        </div>
-                        {% endif %}
-                        <label class="merch-price">
-                            <span class="merch-variant-name">Price ($)</span>
-                            <input class="input" type="number" name="price-{{ p.id }}" value="{{ '%.2f'|format(p.price) }}" min="0.01" max="10000" step="0.01" data-merch-price>
-                        </label>
-                    </fieldset>
+                    <input type="hidden" name="price-{{ p.id }}" value="{{ '%.2f'|format(p.price) }}" data-merch-price>
+                    {% if colors %}
+                    <div data-merch-required="preview color">
+                        {{ card_options(colors, sizes, p.swatches, preview_color, 'colors-' ~ p.id) }}
+                    </div>
+                    {% else %}
+                    {{ card_options(colors, sizes, p.swatches) }}
+                    {% endif %}
+                    <div class="merch-variant-row">
+                        <span class="merch-variant-name">Price</span>
+                        <span class="merch-option-meta">${{ '%.2f'|format(p.price) }}</span>
+                    </div>
                     {% endif %}
                 </div>
                 {% endfor %}

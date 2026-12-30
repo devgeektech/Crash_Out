@@ -358,12 +358,19 @@ class ViduEngine(BaseVideoEngine):
                 return path
         return None
 
-    def _image_to_data_uri(self, image_path: str) -> str:
+    def _image_to_data_uri(self, image_path: str, *, flatten_white: bool = False) -> str:
         mime, _ = mimetypes.guess_type(image_path)
         if mime not in {"image/png", "image/jpeg", "image/jpg", "image/webp"}:
             mime = "image/png"
-        with open(image_path, "rb") as fh:
-            encoded = base64.b64encode(fh.read()).decode("ascii")
+        if flatten_white:
+            from app.studio.character_media import flatten_portrait_on_white
+
+            raw = flatten_portrait_on_white(image_path)
+            mime = "image/png"
+        else:
+            with open(image_path, "rb") as fh:
+                raw = fh.read()
+        encoded = base64.b64encode(raw).decode("ascii")
         return f"data:{mime};base64,{encoded}"
 
     def _normalize_voice_for_vidu(self, audio_path: str) -> str:
@@ -444,7 +451,7 @@ class ViduEngine(BaseVideoEngine):
         for cid in ordered:
             path = self._resolve_character_image(cid)
             if path:
-                images.append(self._image_to_data_uri(path))
+                images.append(self._image_to_data_uri(path, flatten_white=True))
                 attached_cast.append(cid)
         cast_image_count = len(images)
         if (

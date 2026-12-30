@@ -55,13 +55,13 @@
                 {% elif p.available %}
                 {{ summary(p.available.colors|select('in', p.chosen_colors)|list, p.available.sizes|select('in', p.chosen_sizes)|list, p.swatches) }}
                 <div class="merch-variant-row">
-                    <span class="merch-variant-name">Cost</span>
-                    <span class="merch-option-meta">{{ p.pricing.cost if p.pricing else 'Not available yet' }}</span>
+                    <span class="merch-variant-name">Expenses</span>
+                    <span class="merch-option-meta">{{ p.pricing.expenses if p.pricing else 'Not available yet' }}</span>
                 </div>
                 {% if p.pricing %}
                 <div class="merch-variant-row">
-                    <span class="merch-variant-name">Profit</span>
-                    <span class="merch-option-meta {{ 'is-loss' if p.pricing.loss else '' }}">{{ p.pricing.profit }} ({{ p.pricing.margin }})</span>
+                    <span class="merch-variant-name">Net profit</span>
+                    <span class="merch-option-meta {{ 'is-loss' if p.pricing.loss else '' }}">{{ p.pricing.profit }}</span>
                 </div>
                 {% endif %}
                 {% endif %}
