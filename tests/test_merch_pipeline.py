@@ -130,25 +130,56 @@ class MerchPipelineTest(unittest.TestCase):
         created = self._connect()
         client = self._client()
         with self._sync_jobs():
+            card = client.get("/ui/merch/ep_1/card").text
+            self.assertIn("<h5>Products Preview</h5>", card)
             page = client.get("/ui/merch/ep_1/catalog")
             self.assertIn('value="oversized-tee"', page.text)
             self.assertIn('name="colors-hoodie"', page.text)
-            bad = client.post("/ui/merch/ep_1/previews", data={"blank_id": "hoodie"})
+            self.assertIn(">Colors<", page.text)
+            self.assertIn(">Sizes<", page.text)
+            self.assertIn("merch-swatch-pick", page.text)
+            self.assertIn('title="Black"', page.text)
+            self.assertIn("data-merch-color", page.text)
+            self.assertIn("merch-choice-card", page.text)
+            self.assertIn("Selling price", page.text)
+            self.assertNotIn("merch-pick-card", page.text)
+            self.assertNotIn('name="sizes-hoodie"', page.text)
+            self.assertNotIn("Preview color", page.text)
+            self.assertNotIn(">Black</span>", page.text)
+            bad = client.post("/ui/merch/ep_1/previews", data={"blank_id": "hoodie", "price-hoodie": "20000"})
             self.assertEqual(bad.headers["HX-Retarget"], "#merch-picker-error")
             done = client.post("/ui/merch/ep_1/previews", data={
                 "blank_id": ["oversized-tee", "hoodie"],
-                "colors-oversized-tee": ["Black", "Navy"], "sizes-oversized-tee": ["M"], "price-oversized-tee": "25.50",
-                "colors-hoodie": ["White"], "sizes-hoodie": ["L"], "price-hoodie": "60",
+                "colors-oversized-tee": ["Black"], "price-oversized-tee": "25.50",
+                "colors-hoodie": ["White"], "price-hoodie": "60",
             })
             self.assertIn("Review previews", done.text)
+            self.assertNotIn("Check each preview", done.text)
+            self.assertIn(">Approve</button>", done.text)
+            self.assertIn("merch-preview-card", done.text)
+            self.assertIn("data-merch-review-color", done.text)
+            self.assertIn("merch-swatch-pick", done.text)
+            self.assertIn(">Colors<", done.text)
+            self.assertIn(">Sizes<", done.text)
+            self.assertIn('title="White"', done.text)
+            self.assertNotIn("Preview color", done.text)
+            self.assertIn("merch-preview-grid", done.text)
+            self.assertIn("data-merch-remove-product", done.text)
+            self.assertNotIn("merch-preview-shots", done.text)
             by_bp = {c["blueprint_id"]: c for c in created.values()}
-            self.assertEqual(by_bp[1382]["variant_ids"], [10, 14])
+            self.assertEqual(by_bp[1382]["variant_ids"], [10, 11, 12, 13])
             self.assertEqual(by_bp[1382]["price_cents"], 2550)
-            self.assertEqual(by_bp[77]["variant_ids"], [13])
+            self.assertEqual(by_bp[77]["variant_ids"], [10, 11, 12, 13])
             approved = client.post("/ui/merch/ep_1/approve")
             self.assertIn('data-approved="1"', approved.text)
             live = client.post("/ui/merch/ep_1/publish")
+            self.assertIn("<h5>Live Products</h5>", live.text)
+            self.assertIn("merch-live-card", live.text)
+            self.assertIn("merch-swatch-pick", live.text)
+            self.assertIn(">Sizes<", live.text)
+            self.assertNotIn("<h5>Products Preview</h5>", live.text)
             self.assertIn("Live on Shopify", live.text)
+            self.assertNotIn("data-merch-remove-product", live.text)
 
     def test_setup_adds_edits_and_removes_raw_products(self):
         self._connect()
@@ -173,14 +204,20 @@ class MerchPipelineTest(unittest.TestCase):
         self._connect()
         client = self._client()
         page = client.get("/ui/merch-setup").text
-        self.assertIn("$10.00–$12.00", page)
+        self.assertIn("$15.31–$17.31", page)
+        self.assertIn("$16.69–$18.69", page)
         self.assertIn("Not available yet", page)
         details = client.get("/ui/merch-setup/details?blank_id=oversized-tee").text
         self.assertIn("Miami, US", details)
         self.assertIn("$3.99", details)
         self.assertIn("Up to 10 days", details)
+        self.assertIn("Total expenses", details)
+        self.assertIn("Net profit", details)
         self.assertEqual(catalog._paragraphs("<p>Soft &amp; warm</p><p>Cotton</p>"), ["Soft & warm", "Cotton"])
         self.assertTrue(catalog.pricing({10: 1000}, [10], 8)["loss"])
+        priced = catalog.pricing({10: 1000, 11: 1200}, [10, 11], 34, 3.99)
+        self.assertEqual(priced["expenses"], "$15.31–$17.31")
+        self.assertEqual(priced["profit"], "$16.69–$18.69")
 
     def test_raw_products_are_grouped_with_defaults(self):
         self._connect()
@@ -230,10 +267,75 @@ class MerchPipelineTest(unittest.TestCase):
             return product
 
         printify_client.create_product.side_effect = create
-        self._previews(("oversized-tee",), colors=["Black", "White"], sizes=["M"])
+        self._previews(("oversized-tee",), colors=["White"])
+        stored = next(p for p in store.list_drop_products(pipeline.episode_drop("ep_1")["id"]) if p["blank_id"] == "oversized-tee")
+        self.assertEqual([shot["color"] for shot in stored["mockup_urls"]], ["Black", "White"])
         tee = next(p for p in pipeline.episode_design_view(self.ep)["products"] if p["blank_id"] == "oversized-tee")
-        self.assertEqual([shot["color"] for shot in tee["mockups"]], ["Black", "White"])
+        self.assertEqual(tee["review_color"], "White")
+        self.assertEqual([shot["color"] for shot in tee["mockups"]], ["White"])
         self.assertEqual(len(created), 1)
+        pipeline.set_review_color(self.ep, stored["id"], "Black")
+        tee = next(p for p in pipeline.episode_design_view(self.ep)["products"] if p["blank_id"] == "oversized-tee")
+        self.assertEqual(tee["review_color"], "Black")
+        self.assertEqual([shot["color"] for shot in tee["mockups"]], ["Black"])
+        self.assertEqual(tee["mockup_url"], "https://img/" + stored["printify_product_id"] + "-Black.jpg")
+
+    def test_preview_cards_show_every_merch_product_color(self):
+        self._designed()
+        created = self._connect()
+        real = printify_client.create_product.side_effect
+
+        def create(**kwargs):
+            product = real(**kwargs)
+            colors = {10: "Black", 11: "Black", 12: "White", 13: "White", 14: "Navy"}
+            product["variants"] = [
+                {"id": vid, "title": f"M / {colors.get(vid, 'Black')}", "is_enabled": True}
+                for vid in kwargs.get("variant_ids") or []
+            ]
+            product["images"] = [
+                {"src": f"https://img/{product['id']}-{color}.jpg", "is_default": True,
+                 "variant_ids": [vid for vid in kwargs.get("variant_ids") or [] if colors.get(vid) == color]}
+                for color in dict.fromkeys(colors.get(vid, "Black") for vid in kwargs.get("variant_ids") or [])
+            ]
+            return product
+
+        def set_variants(product, variant_ids, price_cents, reprice=False):
+            colors = {10: "Black", 11: "Black", 12: "White", 13: "White", 14: "Navy"}
+            updated = {
+                **created[product["id"]],
+                "variant_ids": list(variant_ids),
+                "variants": [
+                    {"id": vid, "title": f"M / {colors.get(vid, 'Black')}", "is_enabled": True}
+                    for vid in variant_ids
+                ],
+                "images": [
+                    {"src": f"https://img/{product['id']}-{color}.jpg", "is_default": True,
+                     "variant_ids": [vid for vid in variant_ids if colors.get(vid) == color]}
+                    for color in dict.fromkeys(colors.get(vid, "Black") for vid in variant_ids)
+                ],
+            }
+            created[product["id"]] = updated
+            return updated
+
+        printify_client.create_product.side_effect = create
+        self._previews(("oversized-tee",), colors=["White"])
+        stored = next(p for p in store.list_drop_products(pipeline.episode_drop("ep_1")["id"]) if p["blank_id"] == "oversized-tee")
+        store.save_drop_product({**stored, "variant_ids": [10, 11], "mockup_urls": [{"color": "Black", "url": "https://img/black.jpg"}]})
+        card = self._client().get("/ui/merch/ep_1/card").text
+        self.assertIn('title="Black"', card)
+        self.assertIn('title="White"', card)
+        self.assertIn(">Sizes<", card)
+        self.assertIn(">M<", card)
+        self.assertNotIn(">White</span>", card)
+        tee = next(p for p in pipeline.episode_design_view(self.ep)["products"] if p["blank_id"] == "oversized-tee")
+        self.assertEqual(tee["colors"], ["Black", "White"])
+        self.assertEqual(tee["sizes"], ["M", "L"])
+        with patch.object(printify_client, "wait_until_unlocked", side_effect=lambda pid: created[pid]), \
+                patch.object(printify_client, "set_variants", side_effect=set_variants):
+            pipeline.set_review_color(self.ep, stored["id"], "White")
+        fresh = next(p for p in store.list_drop_products(pipeline.episode_drop("ep_1")["id"]) if p["id"] == stored["id"])
+        self.assertEqual(sorted(fresh["variant_ids"]), [10, 11, 12, 13])
+        self.assertEqual(fresh["review_color"], "White")
 
     def test_previews_create_drafts_from_raw_products(self):
         drop = self._designed()
@@ -245,13 +347,12 @@ class MerchPipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._previews(("missing",))
         with self.assertRaises(ValueError):
-            self._previews(colors=["Navy"], sizes=["L"])
-        with self.assertRaises(ValueError):
             pipeline.approve_episode_design(self.ep)
         result = self._previews()
         self.assertEqual(result["status"], "preview")
         self.assertEqual(sorted(c["blueprint_id"] for c in created.values()), [77, 1382])
-        self.assertTrue(all(c["variant_ids"] == [10, 11] and c["price_cents"] == 3000 for c in created.values()))
+        self.assertTrue(all(c["variant_ids"] == [10, 11, 12, 13] and c["price_cents"] == 3000 for c in created.values()))
+        self.assertTrue(all(p["review_color"] == "Black" for p in pipeline._selected_products(result)))
         self.assertTrue(all(c["position"] == "front" and catalog.GENERATED_TAG in c["tags"] for c in created.values()))
         self.assertTrue(all(c["title"].endswith(("T-shirt", "Hoodie")) for c in created.values()))
         self.assertEqual(printify_client.upload_image.call_count, 1)
@@ -277,7 +378,7 @@ class MerchPipelineTest(unittest.TestCase):
         self.assertEqual(sorted(after), [77, 1382])
         self.assertEqual(after[1382], before[1382])
         self.assertNotEqual(after[77], before[77])
-        self.assertEqual(printify_client.upload_image.call_count, 1)
+        self.assertEqual(printify_client.upload_image.call_count, 2)
 
     def test_failed_create_can_be_retried(self):
         self._designed()
@@ -353,13 +454,18 @@ class MerchPipelineTest(unittest.TestCase):
             page = self._client().get("/ui/merch/ep_1/card?edit=1").text
             self.assertIn('data-merch-choice="pose" hidden', page)
             self.assertEqual(pipeline._product_title(drop, {"label": "Tee"}), "Crash Out 'Meeting crashout' Tee")
-            self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), ["episode-drops"])
+            self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), ["text"])
             drop = pipeline.generate_episode_design(self.ep, {**form, "character_id": "all", "pose": "shrug"})
+            drop = pipeline.choose_designs(self.ep, [pipeline.gallery_of(drop)[-1]["id"]])
         self.assertEqual(gen.call_args.args[2], "all")
         self.assertIn("shrugging", gen.call_args.kwargs["pose"])
         self.assertIn("the group", gen.call_args.kwargs["template"])
-        cast = [cid for cid, _, _ in composer.cast()]
-        self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), [*cast, "episode-drops"])
+        self.assertEqual(pipeline._collection_handles(drop, {"retail_price_usd": 30}, {}), ["group"])
+        self.assertEqual(catalog.shop_tag({"product_type": "T-shirts", "label": "T-shirt"}), "Apparel")
+        self.assertEqual(catalog.shop_tag({"product_type": "Mugs", "label": "Mug"}), "Drinkware")
+        self.assertEqual(catalog.shop_tag({"product_type": "Posters", "label": "Die-Cut Magnets"}), "Stickers & Magnets")
+        self.assertEqual(catalog.shop_tag({"product_type": "Caps", "label": "Cap"}), "Accessories")
+        self.assertIn("Apparel", pipeline._tags(drop, ["group"], {"product_type": "Hoodies"}))
 
     def test_none_and_all_renders(self):
         ep = SimpleNamespace(id="ep_1", user_id=None)
@@ -479,12 +585,44 @@ class MerchPipelineTest(unittest.TestCase):
         store.save_drop({**drop, "status": "pending_sync"})
         self.assertIsNone(pipeline.episode_design_view(self.ep, editing=True)["design_form"])
 
+    def test_another_image_is_kept_beside_the_first(self):
+        drop = self._designed()
+        first = drop["design_url"]
+        with patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")):
+            after = pipeline.design_drop(drop["id"])
+        gallery = pipeline.gallery_of(after)
+        self.assertEqual(len(gallery), 2)
+        self.assertEqual(after["design_url"], first)
+        self.assertTrue(media.read(first))
+        self.assertTrue(media.read(gallery[1]["url"]))
+        self.assertEqual([row["selected"] for row in gallery], [True, False])
+        view = pipeline.episode_design_view(self.ep)
+        self.assertEqual([d["url"] for d in view["designs"]], [first, gallery[1]["url"]])
+        self.assertTrue(view["can_choose"])
+        card = self._client().get("/ui/merch/ep_1/card").text
+        self.assertIn("Use selected images", card)
+        self.assertIn(gallery[1]["url"], card)
+        chosen = pipeline.choose_designs(self.ep, [row["id"] for row in gallery])
+        self.assertEqual([row["selected"] for row in pipeline.gallery_of(chosen)], [True, True])
+        self._connect()
+        self._previews(("oversized-tee",))
+        products = pipeline._selected_products(store.get_drop(drop["id"]))
+        self.assertEqual(len(products), 2)
+        self.assertEqual({p["print_file_url"] for p in products}, {first, gallery[1]["url"]})
+        card = self._client().get("/ui/merch/ep_1/card").text
+        self.assertEqual(card.count('class="merch-option merch-choice-card merch-preview-card"'), 1)
+        self.assertEqual(card.count('data-merch-slide data-product-id='), 2)
+        self.assertIn("data-merch-slide-next", card)
+        self.assertIn("data-merch-slide-prev", card)
+        self.assertIn("Add More Products", card)
+
     def test_failed_regeneration_keeps_previous_design(self):
         drop = self._designed()
         with patch.object(designer, "generate", side_effect=RuntimeError("boom")):
             after = pipeline.design_drop(drop["id"])
-        self.assertEqual(after["status"], "design_failed")
+        self.assertEqual(after["status"], "designed")
         self.assertEqual(after["design_url"], drop["design_url"])
+        self.assertEqual(len(pipeline.gallery_of(after)), 1)
 
     def test_episode_publish_waits_for_stores(self):
         drop = self._designed()
@@ -555,30 +693,20 @@ class MerchPipelineTest(unittest.TestCase):
         drop_id, created = self._ready_to_publish()
         pipeline.publish_drop(drop_id)
         client = self._client()
-        self.assertIn("Add more", client.get("/ui/merch/ep_1/card").text)
-        self.assertIn("Add more products", client.get("/ui/merch/ep_1/card?add=1").text)
+        self.assertIn("Add More Products", client.get("/ui/merch/ep_1/card").text)
+        add_card = client.get("/ui/merch/ep_1/card?add=1").text
+        self.assertIn("Add more products", add_card)
+        self.assertNotIn("Find a new product in the Printify catalog", add_card)
         picker = client.get("/ui/merch/ep_1/catalog?add=1").text
         self.assertNotIn('value="hoodie"', picker)
         self.assertIn('value="mug"', picker)
-        self.assertIn("episode_id=ep_1", client.get("/ui/merch-setup/search?q=tote&episode_id=ep_1").text)
-        self.assertIn("/ui/merch/ep_1/catalog/new",
-                      client.get("/ui/merch-setup/editor?blueprint_id=900&episode_id=ep_1").text)
-        form = {"blueprint_id": "900", "provider_id": "99", "label": "Tote", "category": "Bags",
-                "price": "24", "colors": ["Navy"], "sizes": ["M"],
-                "blank_id": "mug", "colors-mug": ["White"], "sizes-mug": ["L"], "price-mug": "19"}
-        bad = client.post("/ui/merch/ep_1/catalog/new", data={**form, "price": "0"})
-        self.assertEqual(bad.headers["HX-Retarget"], "#merch-editor-error")
-        picker = client.post("/ui/merch/ep_1/catalog/new", data=form).text
-        self.assertIn('value="raw-900"', picker)
-        self.assertIn('value="19.00"', picker)
-        self.assertEqual(picker.count("data-merch-check\n                            checked"), 2)
 
         real = printify_client.create_product.side_effect
         printify_client.create_product.side_effect = printify_client.PrintifyError("down")
         with self._sync_jobs():
             page = client.post("/ui/merch/ep_1/previews", data={
-                "adding": "1", "blank_id": "raw-900", "colors-raw-900": ["Navy"],
-                "sizes-raw-900": ["M"], "price-raw-900": "24"}).text
+                "adding": "1", "blank_id": "mug", "colors-mug": ["White"],
+                "sizes-mug": ["L"], "price-mug": "19"}).text
             self.assertIn("Retry previews", page)
             self.assertNotIn("Edit selection", page)
             printify_client.create_product.side_effect = real
@@ -642,15 +770,18 @@ class MerchPipelineTest(unittest.TestCase):
         pipeline.publish_drop(drop_id)
         client = self._client()
         card = client.get("/ui/merch/ep_1/card").text
-        self.assertIn("Edit print", card)
-        self.assertLess(card.index("Add more"), card.index("card?options=1"))
+        self.assertIn("Generate another image", card)
+        self.assertLess(card.index("Add More Products"), card.index("card?options=1"))
         self.assertIn("Edit products", client.get("/ui/merch/ep_1/card?options=1").text)
         editor = client.get("/ui/merch/ep_1/catalog?options=1").text
-        self.assertIn('name="colors-hoodie" value="Black" checked', editor)
+        self.assertIn('name="colors-hoodie" value="Black" data-merch-color checked', editor)
+        self.assertIn(">Colors<", editor)
+        self.assertIn(">Sizes<", editor)
+        self.assertNotIn("Preview color", editor)
+        self.assertNotIn('name="sizes-hoodie"', editor)
         self.assertNotIn('value="mug"', editor)
         self.assertNotIn("data-merch-remove", editor)
-        same = {"options": "1", "blank_id": ["hoodie"], "colors-hoodie": ["Black"],
-                "sizes-hoodie": ["M", "L"], "price-hoodie": "30"}
+        same = {"options": "1", "blank_id": ["hoodie"], "colors-hoodie": ["Black"], "price-hoodie": "30"}
         with self._sync_jobs(), patch.object(printify_client, "_shop_id", return_value="1"), \
                 self._updates(created), patch.object(printify_client, "republish_variants") as again:
             empty = client.post("/ui/merch/ep_1/previews", data=same)
@@ -660,10 +791,11 @@ class MerchPipelineTest(unittest.TestCase):
         self.assertIn("Live on Shopify", page)
         again.assert_called_once()
         hoodie = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "hoodie")
-        self.assertEqual(hoodie["variant_ids"], [12, 13])
+        self.assertEqual(hoodie["variant_ids"], [10, 11, 12, 13])
+        self.assertEqual(hoodie["review_color"], "White")
         self.assertEqual(hoodie["retail_price_usd"], 35)
         sent = {v["id"]: v for v in created[hoodie["printify_product_id"]]["variants"]}
-        self.assertFalse(sent[10]["is_enabled"])
+        self.assertTrue(sent[10]["is_enabled"])
         self.assertEqual(sent[12]["price"], 3500)
         self.assertEqual(store.get_drop(drop_id)["status"], "live")
 
@@ -674,10 +806,28 @@ class MerchPipelineTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pipeline.edit_options(self.ep, {}, {"hoodie", "oversized-tee"})
             result = pipeline.edit_options(
-                self.ep, {"hoodie": {"colors": ["White"], "sizes": ["M"], "price": 30}}, {"oversized-tee"})
+                self.ep, {"hoodie": {"colors": ["White"], "price": 30}}, {"oversized-tee"})
         again.assert_not_called()
         self.assertEqual(result["status"], "preview")
-        self.assertEqual([p["variant_ids"] for p in pipeline._selected_products(store.get_drop(drop_id))], [[12]])
+        hoodie = pipeline._selected_products(store.get_drop(drop_id))[0]
+        self.assertEqual(hoodie["variant_ids"], [10, 11, 12, 13])
+        self.assertEqual(hoodie["review_color"], "White")
+        self.assertEqual(len(created), 1)
+
+    def test_preview_card_can_remove_one_draft(self):
+        drop_id, created = self._ready_to_publish()
+        client = self._client()
+        card = client.get("/ui/merch/ep_1/card").text
+        self.assertIn("data-merch-remove-product", card)
+        tee = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "oversized-tee")
+        hoodie = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "hoodie")
+        removed = client.post("/ui/merch/ep_1/remove-product", data={"product_id": tee["id"]})
+        self.assertNotIn("oversized-tee", [p["blank_id"] for p in pipeline._selected_products(store.get_drop(drop_id))])
+        self.assertIn("merch-preview-card", removed.text)
+        self.assertNotIn("data-merch-remove-product", removed.text)
+        last = client.post("/ui/merch/ep_1/remove-product", data={"product_id": hoodie["id"]})
+        self.assertIn("Keep at least one product.", last.text)
+        self.assertEqual(len(pipeline._selected_products(store.get_drop(drop_id))), 1)
         self.assertEqual(len(created), 1)
 
     def test_mixed_merch_can_be_edited(self):
@@ -688,11 +838,21 @@ class MerchPipelineTest(unittest.TestCase):
         pipeline.approve_episode_design(self.ep)
         client = self._client()
         card = client.get("/ui/merch/ep_1/card").text
-        self.assertIn("Edit print", card)
+        self.assertIn("Generate another image", card)
         self.assertIn("card?options=1", card)
-        self.assertIn("<h6>New products</h6>", card)
-        self.assertIn("<h6>Live on Shopify</h6>", card)
-        self.assertIn("<h6>Live on Shopify</h6>", client.get("/ui/merch/ep_1/catalog?options=1").text)
+        self.assertIn("<h5>Products Preview</h5>", card)
+        self.assertIn("<h5>Live Products</h5>", card)
+        self.assertIn("merch-live-card", card)
+        self.assertIn("1 product", card)
+        self.assertNotIn("3 products", card)
+        self.assertIn("data-merch-discard", card)
+        self.assertIn("Removing…", card)
+        self.assertIn("data-merch-new", card)
+        self.assertLess(card.index("Remove new products"), card.index("Add More Products"))
+        self.assertLess(card.index("Add More Products"), card.index('aria-label="Edit products"'))
+        self.assertLess(card.index("Products Preview"), card.index("data-merch-new"))
+        self.assertLess(card.index("data-merch-new"), card.index("Live Products"))
+        self.assertIn("<h6>Live Products</h6>", client.get("/ui/merch/ep_1/catalog?options=1").text)
         form = {"punchline": "Meeting crashout", "character_id": "gary"}
         with self._sync_jobs(), patch.object(designer, "generate", side_effect=RuntimeError("boom")):
             self.assertEqual(pipeline.generate_episode_design(self.ep, form)["status"], "ready")
@@ -700,16 +860,24 @@ class MerchPipelineTest(unittest.TestCase):
                 patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")), \
                 patch.object(printify_client, "republish_print") as reprint, \
                 patch.object(printify_client, "republish_variants") as again:
-            after = pipeline.generate_episode_design(self.ep, form)
+            kept = pipeline.generate_episode_design(self.ep, form)
+            self.assertEqual(kept["status"], "ready")
+            self.assertEqual(len(pipeline.gallery_of(kept)), 2)
+            self.assertEqual(reprint.call_count, 0)
+            mug = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "mug")
+            self.assertNotEqual(mug["print_file_url"], pipeline.gallery_of(kept)[1]["url"])
+            after = pipeline.choose_designs(self.ep, [pipeline.gallery_of(kept)[1]["id"]])
             self.assertEqual(after["status"], "preview")
             self.assertEqual(reprint.call_count, 2)
             mug = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "mug")
             self.assertEqual((mug["status"], mug["print_file_url"]), ("created", after["design_url"]))
             result = pipeline.edit_options(self.ep, {
-                "hoodie": {"colors": ["White"], "sizes": ["M"], "price": 30},
-                "mug": {"colors": ["White"], "sizes": ["M"], "price": 19}})
+                "hoodie": {"colors": ["White"], "price": 30},
+                "mug": {"colors": ["White"], "price": 19}})
             self.assertEqual(result["status"], "preview")
-            again.assert_called_once()
+            again.assert_not_called()
+            hoodie = next(p for p in store.list_drop_products(drop_id) if p["blank_id"] == "hoodie")
+            self.assertEqual(hoodie["review_color"], "White")
             self.assertEqual(pipeline.edit_options(self.ep, {}, {"mug"})["status"], "live")
         self.assertEqual(printify_client.publish_product.call_count, 2)
 
@@ -729,7 +897,10 @@ class MerchPipelineTest(unittest.TestCase):
                 patch.object(designer, "generate", side_effect=lambda *a, **k: (_art(), "ai", "")), \
                 patch.object(printify_client, "republish_print",
                              side_effect=[None, printify_client.PrintifyError("down"), None]) as again:
-            after = pipeline.generate_episode_design(self.ep, form)
+            kept = pipeline.generate_episode_design(self.ep, form)
+            self.assertEqual((kept["status"], kept["design_url"]), ("live", before["design_url"]))
+            self.assertEqual(len(pipeline.gallery_of(kept)), 2)
+            after = pipeline.choose_designs(self.ep, [pipeline.gallery_of(kept)[1]["id"]])
             self.assertEqual(after["status"], "failed")
             self.assertNotEqual(after["design_url"], before["design_url"])
             self.assertEqual(pipeline.publish_drop(drop_id)["status"], "live")
@@ -737,9 +908,34 @@ class MerchPipelineTest(unittest.TestCase):
         self.assertEqual(len(created), 2)
         for product in store.list_drop_products(drop_id):
             self.assertEqual(product["print_file_url"], after["design_url"])
-            self.assertEqual(product["variant_ids"], [10, 11])
+            self.assertEqual(product["variant_ids"], [10, 11, 12, 13])
             area = created[product["printify_product_id"]]["print_areas"][0]
             self.assertEqual(area["placeholders"][0]["images"][0]["id"], "img2")
+
+    def test_print_file_is_resized_to_the_product_area(self):
+        art = Image.new("RGBA", (400, 800), (0, 0, 0, 0))
+        ImageDraw.Draw(art).rectangle([40, 40, 360, 760], fill=(255, 0, 120, 255))
+        fitted = composer.resize_for_print(art, 1500, 600)
+        self.assertEqual(fitted.size, (1500, 600))
+        box = fitted.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
+        self.assertIsNotNone(box)
+        self.assertGreaterEqual(box[0], 0)
+        self.assertGreaterEqual(box[1], 0)
+        self.assertLessEqual(box[2], 1500)
+        self.assertLessEqual(box[3], 600)
+        self.assertLess(box[2] - box[0], 1500)
+        drop = self._designed()
+        self._connect()
+        uploaded = []
+
+        def capture(name, data=None, url=""):
+            uploaded.append(composer.decode(data).size)
+            return {"id": "img1", "width": 600, "height": 720}
+
+        with patch.object(printify_client, "upload_image", side_effect=capture):
+            self._previews(("oversized-tee",))
+        self.assertEqual(uploaded, [(1000, 1200)])
+        self.assertEqual(len(pipeline._selected_products(store.get_drop(drop["id"]))), 1)
 
 
 class MerchPartsTest(unittest.TestCase):

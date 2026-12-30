@@ -8,7 +8,148 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `097405f` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `87ac25d` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-30 18:12 — Studio nav returns to the last stage and episode
+- Leaving AI Production Studio for Merch Products and coming back opens the same studio stage and episode.
+- The sidebar Studio link now uses the stage and episode last opened, including the script scene on A1.
+- Files: `app/ui.py`, `app/templates/base.html`, `app/static/js/ui.js`, `tests/test_studio_stage.py`.
+
+### 2026-12-30 17:58 — Preview cards show Merch Products colors and sizes
+- Products Preview and Live Products cards show color circles with the color name on hover, plus the same Colors and Sizes rows used in Merch Products.
+- Every color and size saved on the Merch Products item is listed on the card. Choosing a color still updates that card’s preview.
+- New previews, publish, and a later color change send those same Merch Products colors and sizes to Printify and Shopify.
+- Files: `app/templates/partials/merch_options.html`, `app/templates/partials/merch_preview_cards.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options_editor.html`, `app/merch/pipeline.py`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 17:20 — Live merch sits in its own Live Products section
+- Products already on Shopify are listed under Live Products, separate from Products Preview.
+- Live product cards are smaller and still show the preview, color options, and price.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_preview_cards.html`, `app/templates/partials/merch_options_editor.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 17:05 — Merch Products shows net profit after expenses
+- Merch Products price setting now shows selling price, total expenses, and net profit.
+- Total expenses are Printify production, US shipping, and a payment fee of 3% + $0.30.
+- Files: `app/merch/catalog.py`, `app/templates/partials/merch_details.html`, `app/templates/partials/merch_setup.html`, `app/static/js/ui.js`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 15:35 — Product previews use a resized print file
+- Before a product preview is created, the merch image is resized onto that product’s Printify print area.
+- The sized file is what Printify receives, so the preview matches the product instead of the original portrait canvas.
+- Files: `app/merch/composer.py`, `app/merch/pipeline.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 15:12 — Shopify publish uses store tags and collections
+- Publishing a product now tags it Apparel, Drinkware, Stickers & Magnets, or Accessories from the merch product.
+- The product joins the Gary, Linda, Chris, Chloe, Group, or Text collection for that design. Group and Text are created if the store does not have them yet.
+- Files: `app/merch/catalog.py`, `app/merch/pipeline.py`, `app/merch/shopify_client.py`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 14:15 — Same product previews slide in one card
+- When more than one merch image is used, each product stays in one card. Left and right arrows slide through that product’s design options.
+- Add more is now a pink Add More Products button.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_preview_cards.html`, `app/merch/pipeline.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 14:08 — Products Preview cards can remove a draft
+- Each unpublished Products Preview card has a cross that removes that product from the merch.
+- Live Shopify products stay, and at least one product remains.
+- Files: `app/templates/partials/merch_preview_cards.html`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:50 — Products Preview uses Merch Products cards
+- Products Preview shows the same compact cards as Merch Products. Each card has a preview color to select and a price to view.
+- After Create previews, the Printify mockup appears on that same card with the color choice and price still there. Choosing another color loads the new preview on that card. Color chips list the colors on that product, so the preview matches the selected color.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_preview_cards.html`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:35 — Products Preview picker uses equal cards and one preview color
+- The product chooser heading now reads Products Preview.
+- Products sit in equal-size cards. Each card lets you pick one preview color, and the card preview updates with that color and the merch image.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/merch/routes.py`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:10 — Remove new products shows Removing while it works
+- After confirmation, Remove new products switches to Removing… and the new product cards show a removing loader until the drafts are gone.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/js/ui.js`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:06 — Products section renamed to Products Preview
+- The merch products heading now reads Products Preview.
+- Files: `app/templates/partials/merch_image_card.html`.
+
+### 2026-12-30 13:05 — Merch Approve stays with the new products
+- The review line “Check each preview. Approve sends them to Shopify when the episode is published.” is gone.
+- Approve sits under New products, above Live on Shopify.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:00 — Merch product actions sit on one row
+- Remove new products, Add more, and Edit sit together on the Products heading.
+- Files: `app/templates/partials/merch_image_card.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 13:05 — Merch loading cards, full variants, and one preview color
+- While Printify previews are being made, product cards show a loading card instead of the merch sticker.
+- Episode product selection no longer lists sizes. Every color and size saved in Merch Products is sent as variants. One preview color is chosen for review. Draft products are aligned to those Merch Products variants before they go to Shopify.
+- Files: `app/merch/pipeline.py`, `app/merch/catalog.py`, `app/merch/store.py`, `app/merch/routes.py`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_options.html`, `app/templates/partials/merch_options_editor.html`, `app/templates/partials/merch_image_card.html`, `app/static/js/ui.js`, `migrations/017_merch_review_color.sql`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 12:15 — Product group counts and Remove new products
+- The Products heading no longer shows a combined total. New products and Live on Shopify each show their own count, such as 1 product and 5 products.
+- Remove new products sits on the New products heading instead of under the live products.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_options_editor.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 12:05 — Merch images use compact product boxes
+- The Generate another image form no longer says the existing images stay.
+- Generated merch images sit in the same compact boxes as product previews. Clicking an image opens the full file.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`.
+
+### 2026-12-30 12:00 — Publish buttons moved on the merch and social cards
+- Authorize publish is gone from the Publishing header. Publish sits next to Approve all, and it becomes Publish all after YouTube, TikTok, and Instagram are approved.
+- Publish to Shopify now sits next to Manage on the merch card.
+- Files: `app/templates/partials/stages/stage_4.html`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/page_skeletons.html`, `app/static/js/ui.js`, `app/static/css/app.css`.
+
+### 2026-12-30 11:55 — Public character portraits are transparent
+- The website fetches `/characters/{id}_9x16.png`. Those files were stored with a white background, so the Next.js site received opaque portraits.
+- The public portrait files are now the transparent PNGs. New uploads keep transparency, and a plain light background is removed. Vidu and episode artwork still get the portrait flattened onto white.
+- The same portrait files and save path are on live, and the public image URLs were given a new `?v=` so the website does not keep the old white copies.
+- Live backup: `/home/ubuntu/deploy-backups/20261230_061514_transparent_portraits/`.
+- Files: `characters/gary_9x16.png`, `characters/linda_9x16.png`, `characters/chris_9x16.png`, `characters/chloe_9x16.png`, `characters/ff_9x16.png`, `characters/fff_9x16.png`, `app/studio/character_media.py`, `app/studio/character_display.py`, `app/studio/characters.py`, `app/studio/artwork.py`, `app/engines/vidu_engine.py`, `app/paths.py`, `docs/PUBLIC_API.md`, `tests/test_character_portrait.py`.
+
+### 2026-12-30 11:42 — Characters Library panes scroll separately
+- The Cast Roster and the character editor each keep their own scroll. The page itself stays put in the window.
+- Saving a character still returns to the same place in the editor.
+- Files: `app/templates/characters.html`, `app/static/css/app.css`.
+
+### 2026-12-30 11:38 — Bios filled to 150 and save stays put
+- The four website bios now sit at the 150-character library cap.
+- Saving a character keeps the Characters Library scrolled where it was, instead of jumping back to the top.
+- Files: `migrations/003_public_website.sql`, `migrations/016_character_bios_150.sql`, `app/templates/characters.html`, `docs/PUBLIC_API.md`.
+
+### 2026-12-30 11:32 — Character bio cap raised to 150
+- Characters Library bios can now be up to 150 characters. The form count, save checks, and database constraint all use that cap.
+- Files: `migrations/015_character_bio_limit_150.sql`, `app/studio/characters.py`, `app/templates/characters.html`, `tests/test_character_bio.py`.
+
+### 2026-12-30 11:28 — Nicer character bios
+- Rewrote the four website bios so they read more like character cards, still within the 134-character library cap.
+- Files: `migrations/003_public_website.sql`, `migrations/013_character_bio_limit.sql`, `migrations/014_character_bios_rewrite.sql`, `docs/PUBLIC_API.md`.
+
+### 2026-12-30 11:55 — Larger merch gallery and Merch Products in Add more
+- Gallery images fill their boxes again. A later stylesheet rule had been shrinking them to thumbnails.
+- Download sits beside each image choice, and Use selected images sits with Generate another image.
+- The checkbox and image title now sit on one row under each gallery image.
+- Add more lists only products already set up in Merch Products. The Printify catalog search is no longer on that step.
+- Files: `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_catalog_picker.html`, `app/templates/partials/merch_details.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 11:20 — Merch image gallery
+- Generating another merch image keeps the images already made. The Merch Image card shows every image, and the user can select one image or several.
+- One selected image is used on the products. Several selected images each get the same product set. A new option does not replace the current print until the selection is used.
+- Files: `migrations/012_merch_design_gallery.sql`, `app/merch/store.py`, `app/merch/pipeline.py`, `app/merch/routes.py`, `app/templates/partials/merch_image_card.html`, `app/templates/partials/merch_design_form.html`, `app/static/css/app.css`, `tests/test_merch_pipeline.py`.
+
+### 2026-12-30 11:25 — Character bios capped at Gary's length
+- Gary's short public bio is 134 characters. Linda and Chloe match that length, and Chris is 132. The library cap is 134.
+- Characters Library Bio fields stop at 134 characters, with a live count. Saving or adding a longer bio is refused. The database also rejects bios over 134.
+- Files: `migrations/003_public_website.sql`, `migrations/013_character_bio_limit.sql`, `app/studio/characters.py`, `app/public_api/services/admin.py`, `app/ui.py`, `app/templates/characters.html`, `docs/PUBLIC_API.md`, `tests/test_character_bio.py`.
+
+### 2026-12-30 11:08 — Studio current stage follows the episode
+- The pipeline bar marks Current stage on the agent the open episode is actually at. An episode whose script is already written shows A1 Scriptwriter even while the Approved Pitches list is open.
+- A generated script also unlocks A1 when the stored gateway has not caught up yet.
+- Files: `app/ui.py`, `app/templates/partials/workspace.html`, `tests/test_studio_stage.py`.
+
+### 2026-12-29 19:25 — Pulled master on live
+- Updated live from `097405f` to `87ac25d`. The earlier partial live patches were already in master and were stashed as `pre-pull-master-20261229_134920`.
+- Applied migrations 006 to 011 and restarted `crashout.service`.
+- Printify and Shopify are not connected on live yet.
+- Backup: `/home/ubuntu/deploy-backups/20261229_134920_pull_master/`.
 
 ### 2026-12-29 18:45 — Character-only merch images
 - Leaving the Custom merch line empty in the merch Design settings generates an image of the chosen character, or the whole cast, with no lettering.

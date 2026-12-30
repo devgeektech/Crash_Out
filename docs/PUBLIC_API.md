@@ -44,7 +44,7 @@ All on `admin.crashout.tv`:
 | Path | Used for |
 | --- | --- |
 | `/api/v1/public/media/**` | Posters and hero banners |
-| `/characters/**` | Character portraits (the URL has a `?v=` query, so do not restrict `search`) |
+| `/characters/**` | Transparent character portrait PNGs (the URL has a `?v=` query, so do not restrict `search`) |
 | `/static/assets/brand/**` | Stand-in image while an episode has no poster or banner yet |
 
 ## Homepage
@@ -170,7 +170,7 @@ Unknown slug: `404 {"detail": "Episode not found."}`
       "slug": "gary",
       "name": "Gary",
       "signature_quote": "I am holding space for your feelings, but touch that thermostat and I tariff the Wi-Fi!",
-      "bio": "Gary is trying very hard to be a calm, gentle dad. ...",
+      "bio": "Gary holds space, barely. Then the thermostat moves, the HOA sends a fine, or his stress watch beeps, and gentle dad turns the driveway into a rally.",
       "stress_level": 85,
       "image_url": "https://admin.crashout.tv/characters/gary_9x16.png?v=1796887623",
       "voice_clip_url": "https://admin.crashout.tv/characters/gary_voice_sample.mp3?v=1796887623"

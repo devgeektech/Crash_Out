@@ -1,16 +1,15 @@
 {% macro pricing(d, live=False) %}
-<div class="merch-pricing" {% if live %}data-merch-pricing data-costs="{{ d.variant_costs|tojson|forceescape }}"{% endif %}>
+<div class="merch-pricing" {% if live %}data-merch-pricing data-costs="{{ d.variant_costs|tojson|forceescape }}" data-ship="{{ '%.2f'|format((d.pricing.shipping if d.pricing else 0) or 0) }}"{% endif %}>
     {% if d.pricing or (live and d.variant_costs) %}
     {% set p = d.pricing or {} %}
     <dl class="merch-pricing-grid">
         <div><dt>Selling price</dt><dd data-merch-sell>${{ '%.2f'|format(d.price) }}</dd></div>
-        <div><dt>Printify cost</dt><dd data-merch-cost>{{ p.cost or '—' }}</dd></div>
-        <div><dt>Profit</dt><dd data-merch-profit class="{{ 'is-loss' if p.loss else '' }}">{{ p.profit or '—' }}</dd></div>
-        <div><dt>Margin</dt><dd data-merch-margin class="{{ 'is-loss' if p.loss else '' }}">{{ p.margin or '—' }}</dd></div>
+        <div><dt>Total expenses</dt><dd data-merch-expenses>{{ p.expenses or '—' }}</dd></div>
+        <div><dt>Net profit</dt><dd data-merch-profit class="{{ 'is-loss' if p.loss else '' }}">{{ p.profit or '—' }}</dd></div>
     </dl>
-    <p class="merch-option-meta">Cost is Printify's production cost for the selected colors and sizes, taken from a product already in your Printify shop. Profit excludes shipping and fees.</p>
+    <p class="merch-option-meta">Total expenses are Printify production, US shipping, and a payment fee of 3% + $0.30. Net profit is the selling price minus those expenses.</p>
     {% else %}
-    <p class="merch-option-meta">Printify cost will appear here after the first product is created from this item with this print provider.</p>
+    <p class="merch-option-meta">These figures will appear here after the first product is created from this item with this print provider.</p>
     {% endif %}
 </div>
 {% endmacro %}
@@ -18,7 +17,7 @@
 {% macro body(d) %}
 <div class="merch-details">
     {% if d.images|length > 1 %}
-    <div class="merch-gallery">
+    <div class="merch-shot-gallery">
         {% for src in d.images %}
         <a href="{{ src }}" target="_blank" rel="noopener" aria-label="Open image {{ loop.index }} of {{ d.blueprint.title }}">
             <img src="{{ src }}" alt="" loading="lazy">

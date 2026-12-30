@@ -101,7 +101,28 @@ def collection_tag(handle: str) -> str:
 
 
 def _collection_title(handle: str) -> str:
-    return {"episode-drops": "Episode Drops", "under-15": "Under $15"}.get(handle, handle.replace("-", " ").title())
+    return {
+        "episode-drops": "Episode Drops",
+        "under-15": "Under $15",
+        "group": "Group",
+        "text": "Text",
+    }.get(handle, handle.replace("-", " ").title())
+
+
+def _collection_by_title(title: str) -> Dict[str, Any]:
+    data = graphql(
+        """
+        query($query: String!) {
+          collections(first: 10, query: $query) { nodes { id handle title sources { title } } }
+        }
+        """,
+        {"query": f"title:{title}"},
+    )
+    wanted = title.strip().lower()
+    for node in ((data.get("collections") or {}).get("nodes") or []):
+        if str(node.get("title") or "").strip().lower() == wanted:
+            return node
+    return {}
 
 
 def _tag_source(handle: str) -> Dict[str, Any]:
@@ -151,6 +172,26 @@ def _publish_like_product(collection_gid: str, product_gid: str) -> None:
         logger.info("Could not publish collection %s: %s", collection_gid, exc)
 
 
+def _add_product_to_collection(collection_gid: str, product_gid: str) -> None:
+    """Put the product in a manual collection. Smart collections ignore this."""
+    if not collection_gid or not product_gid:
+        return
+    try:
+        result = graphql(
+            """
+            mutation($id: ID!, $productIds: [ID!]!) {
+              collectionAddProducts(id: $id, productIds: $productIds) { userErrors { field message } }
+            }
+            """,
+            {"id": collection_gid, "productIds": [product_gid]},
+        )
+        errors = ((result.get("collectionAddProducts") or {}).get("userErrors") or [])
+        if errors:
+            logger.info("Shopify collection add %s: %s", collection_gid, errors)
+    except ShopifyError as exc:
+        logger.info("Shopify collection add %s: %s", collection_gid, exc)
+
+
 def ensure_collection(handle: str, product_gid: str = "") -> str:
     """Find or create a collection that holds every product tagged for it."""
     data = graphql(
@@ -163,18 +204,24 @@ def ensure_collection(handle: str, product_gid: str = "") -> str:
     )
     node = data.get("collectionByIdentifier") or {}
     source = _tag_source(handle)
+    if not node.get("id"):
+        node = _collection_by_title(_collection_title(handle))
     if node.get("id"):
         titles = {s.get("title") for s in node.get("sources") or []}
         if source["source"]["title"] not in titles:
-            result = graphql(
-                """
-                mutation($collection: CollectionUpdateInput!) {
-                  collectionUpdate(collection: $collection) { userErrors { field message } }
-                }
-                """,
-                {"collection": {"id": node["id"], "sourcesToCreate": [source]}},
-            )
-            _errors(result, "collectionUpdate")
+            try:
+                result = graphql(
+                    """
+                    mutation($collection: CollectionUpdateInput!) {
+                      collectionUpdate(collection: $collection) { userErrors { field message } }
+                    }
+                    """,
+                    {"collection": {"id": node["id"], "sourcesToCreate": [source]}},
+                )
+                _errors(result, "collectionUpdate")
+            except ShopifyError as exc:
+                logger.info("Shopify collection %s stayed as it is: %s", handle, exc)
+        _add_product_to_collection(node["id"], product_gid)
         return node["id"]
     result = graphql(
         """
@@ -193,13 +240,15 @@ def ensure_collection(handle: str, product_gid: str = "") -> str:
     return cid
 
 
-def add_product_to_collections(product_gid: str, handles: List[str]) -> List[str]:
+def add_product_to_collections(product_gid: str, handles: List[str], extra_tags: Optional[List[str]] = None) -> List[str]:
     handles = [h for h in handles if h]
-    if not handles:
+    tags = [collection_tag(h) for h in handles]
+    tags.extend(tag for tag in (extra_tags or []) if tag and tag not in tags)
+    if not tags:
         return []
     result = graphql(
         "mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { field message } } }",
-        {"id": product_gid, "tags": [collection_tag(h) for h in handles]},
+        {"id": product_gid, "tags": tags},
     )
     _errors(result, "tagsAdd")
     added = []

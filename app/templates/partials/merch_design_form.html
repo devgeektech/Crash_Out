@@ -68,14 +68,11 @@
         <textarea class="input" name="description" rows="3" maxlength="{{ f.max_description }}"
             placeholder="Describe anything else you want in the image, such as props, colours or mood.">{{ v.description }}</textarea>
     </label>
-    {% if m.live_design %}
-    <p class="merch-products-hint">{% if m.mixed %}The new print replaces the current one on your Shopify products and the new drafts.{% else %}The new print replaces the current one on your Shopify products.{% endif %} Colors, sizes and prices stay the same.</p>
-    {% endif %}
     <div class="merch-image-actions">
         {% if designs and m.status != 'design_failed' %}
         <button class="btn btn-ghost" type="button" hx-get="/ui/merch/{{ ep.id }}/card" hx-params="none"
             hx-target="#merch-image-card" hx-swap="outerHTML" hx-disabled-elt="this">Cancel</button>
         {% endif %}
-        <button class="btn btn-primary" type="submit">{{ 'Regenerate image' if designs else 'Generate image' }}</button>
+        <button class="btn btn-primary" type="submit">{{ 'Generate another image' if designs else 'Generate image' }}</button>
     </div>
 </form>

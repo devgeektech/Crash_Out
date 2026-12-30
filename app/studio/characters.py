@@ -22,7 +22,7 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from app.paths import CHARACTERS_DIR
+from app.paths import CHARACTER_SOURCES_DIR, CHARACTERS_DIR
 from app.core.personas import (
     CHARACTERS,
     VISIBLE_GESTURE_SHORT,
@@ -34,6 +34,8 @@ logger = logging.getLogger("app.studio.characters")
 LIBRARY_PATH = os.path.join(CHARACTERS_DIR, "library.json")
 LIBRARY_SEED_PATH = os.path.join(CHARACTERS_DIR, "library.seed.json")
 CHAR_IDS = ("gary", "linda", "chris", "chloe")
+# Website / library Bio field.
+BIO_MAX_CHARS = 150
 
 # Editable / craft fields stored on each library character (non-visual SoT).
 LIBRARY_CRAFT_KEYS: Sequence[str] = (
@@ -704,6 +706,8 @@ def create_character(
     clean_name = (name or "").strip()
     if not clean_name:
         raise ValueError("Character name cannot be empty.")
+    if len((description or "").strip()) > BIO_MAX_CHARS:
+        raise ValueError(f"Keep the bio to {BIO_MAX_CHARS} characters or fewer.")
     slug = re.sub(r"[^a-z0-9]+", "_", clean_name.lower()).strip("_") or "character"
     lib = load_library()
     chars = lib.setdefault("characters", {})
@@ -835,7 +839,7 @@ def update_character(char_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save_character_image(char_id: str, src_path: str, *, ext: str = ".png") -> str:
-    """Validate + store a Vidu-ready PNG portrait as characters/{id}_9x16.png."""
+    """Validate + store a transparent PNG portrait as characters/{id}_9x16.png."""
     from app.studio.character_media import prepare_vidu_portrait_png
 
     cid = (char_id or "").lower()
@@ -852,9 +856,14 @@ def save_character_image(char_id: str, src_path: str, *, ext: str = ".png") -> s
     dest = os.path.join(CHARACTERS_DIR, dest_name)
     meta = prepare_vidu_portrait_png(src_path, dest)
     try:
+        source_dest = os.path.join(CHARACTER_SOURCES_DIR, f"{cid}.png")
+        shutil.copyfile(dest, source_dest)
+    except OSError:
+        logger.warning("Could not store the transparent source for %s", cid, exc_info=True)
+    try:
         from app.studio import character_display
 
-        character_display.ensure(cid, dest, upload=src_path)
+        character_display.ensure(cid, dest, upload=dest)
     except Exception:
         logger.warning("Could not prepare the transparent portrait for %s", cid, exc_info=True)
 

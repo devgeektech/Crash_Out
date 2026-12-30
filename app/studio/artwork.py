@@ -94,11 +94,14 @@ def _png(path: str, max_side: int) -> bytes:
     from PIL import Image
 
     with Image.open(path) as im:
-        picture = im.convert("RGB")
+        rgba = im.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        background.alpha_composite(rgba)
+        picture = background.convert("RGB")
         picture.thumbnail((max_side, max_side))
         buffer = io.BytesIO()
         picture.save(buffer, format="PNG")
-    return buffer.getvalue()
+        return buffer.getvalue()
 
 
 def _references(kind: str, ep: Any) -> Tuple[List[Tuple[str, bytes]], List[str], str]:

@@ -1,6 +1,6 @@
 """Transparent portraits for the Characters Library.
 
-The stored portraits stay flattened on white for Vidu. These copies are only for display.
+The stored portraits are transparent for the website. These copies are shrunk for display.
 """
 from __future__ import annotations
 
@@ -46,9 +46,9 @@ def _matches(source: Image.Image, portrait: Image.Image) -> bool:
     return sum(diff.histogram()[24:]) < size[0] * size[1] * 0.01
 
 
-def cut_out(image: Image.Image) -> Image.Image:
+def clear_plain_background(image: Image.Image) -> Image.Image:
     """Clear a plain light background that touches the edges of the image."""
-    rgb = _shrink(image.convert("RGB"))
+    rgb = image.convert("RGB")
     w, h = rgb.size
     r, g, b = rgb.split()
     darkest = ImageChops.darker(ImageChops.darker(r, g), b)
@@ -68,6 +68,11 @@ def cut_out(image: Image.Image) -> Image.Image:
     out = rgb.convert("RGBA")
     out.putalpha(keep)
     return out
+
+
+def cut_out(image: Image.Image) -> Image.Image:
+    """Clear a plain light background, then shrink the display copy."""
+    return _shrink(clear_plain_background(image))
 
 
 def _load(path: str) -> Image.Image:
