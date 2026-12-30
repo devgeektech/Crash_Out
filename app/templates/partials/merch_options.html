@@ -10,7 +10,52 @@
 </div>
 {% endmacro %}
 
-{% macro summary(colors, sizes, swatches) %}
+{% macro radios(name, values, chosen, swatches=None) %}
+<div class="merch-chips">
+    {% for v in values %}
+    <label class="merch-chip">
+        <input type="radio" name="{{ name }}" value="{{ v }}" {% if v == chosen %}checked{% endif %}>
+        {% if swatches and swatches.get(v) %}<span class="merch-swatch" style="background: {{ swatches.get(v) }};"></span>{% endif %}
+        <span>{{ v }}</span>
+    </label>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro card_options(colors, sizes, swatches, review='', field='', review_pick=false, disabled=false) %}
+{% set swatches = swatches or {} %}
+<div class="merch-variant-row">
+    <span class="merch-variant-name">Colors</span>
+    <span class="merch-variant-values">
+        {% if colors %}
+        {% for c in colors %}
+        {% if field %}
+        <label class="merch-swatch-pick{% if c == review %} is-selected{% endif %}" title="{{ c }}">
+            <input class="sr-only" type="radio" name="{{ field }}" value="{{ c }}" {% if review_pick %}data-merch-review-color{% else %}data-merch-color{% endif %} {% if c == review %}checked{% endif %} {% if disabled %}disabled{% endif %}>
+            <span class="merch-swatch" style="background: {{ swatches.get(c) or '#d9d9d9' }};"></span>
+        </label>
+        {% else %}
+        <span class="merch-swatch" title="{{ c }}" role="img" aria-label="{{ c }}" style="background: {{ swatches.get(c) or '#d9d9d9' }};"></span>
+        {% endif %}
+        {% endfor %}
+        {% else %}
+        <span class="merch-option-meta">—</span>
+        {% endif %}
+    </span>
+</div>
+<div class="merch-variant-row">
+    <span class="merch-variant-name">Sizes</span>
+    <span class="merch-variant-values">
+        {% if sizes %}
+        {% for s in sizes %}<span class="merch-size">{{ s }}</span>{% endfor %}
+        {% else %}
+        <span class="merch-option-meta">—</span>
+        {% endif %}
+    </span>
+</div>
+{% endmacro %}
+
+{% macro summary(colors, sizes, swatches, show_sizes=true) %}
 {% set swatches = swatches or {} %}
 {% set color_limit = 4 %}
 {% set color_overflow = colors|length > color_limit + 1 %}
@@ -43,6 +88,7 @@
     </span>
     {% endif %}
 </div>
+{% if show_sizes %}
 <div class="merch-variant-row">
     <span class="merch-variant-name">Sizes</span>
     <span class="merch-variant-values">
@@ -53,4 +99,5 @@
         {% endif %}
     </span>
 </div>
+{% endif %}
 {% endmacro %}

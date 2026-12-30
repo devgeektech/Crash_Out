@@ -196,11 +196,32 @@ def ensure_vidu_ready_voice_file(
     return meta
 
 
+def _portrait_has_transparency(image) -> bool:
+    histogram = image.getchannel("A").histogram()
+    return sum(histogram[:16]) > image.width * image.height * 0.02
+
+
+def flatten_portrait_on_white(path: str) -> bytes:
+    """PNG bytes of the portrait composited onto white, for Vidu and artwork refs."""
+    import io
+
+    from PIL import Image
+
+    with Image.open(path) as im:
+        rgba = im.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        background.alpha_composite(rgba)
+        buffer = io.BytesIO()
+        background.convert("RGB").save(buffer, format="PNG")
+        return buffer.getvalue()
+
+
 def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
     """
-    Validate + convert portrait to PNG for Vidu reference images.
+    Validate + store the public portrait PNG.
     Rules: png/jpeg/webp, ≥128×128, aspect ratio between 1:5 and 5:1, ≤50MB.
     Prefers keeping 9:16-ish portraits; does not force-crop (warns only).
+    Transparent uploads stay transparent. A plain light background is removed.
     """
     from PIL import Image
 
@@ -220,14 +241,8 @@ def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
             width, height = im.size
             fmt = (im.format or "").upper()
             mode = im.mode
-            # Flatten alpha onto white for consistent PNG refs.
-            if mode in ("RGBA", "LA") or (mode == "P" and "transparency" in im.info):
-                rgba = im.convert("RGBA")
-                background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-                background.paste(rgba, mask=rgba.split()[-1])
-                rgb = background.convert("RGB")
-            else:
-                rgb = im.convert("RGB")
+            rgba = im.convert("RGBA")
+            has_alpha = mode in ("RGBA", "LA") or (mode == "P" and "transparency" in im.info)
     except Exception as exc:
         raise ValueError(f"Could not read portrait image: {exc}") from exc
 
@@ -244,11 +259,18 @@ def prepare_vidu_portrait_png(src_path: str, dest_path: str) -> Dict[str, Any]:
     parent = os.path.dirname(dest)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    rgb.save(dest, format="PNG", optimize=True)
+    # Keep a transparent portrait for the website. Vidu still receives a white flatten.
+    if has_alpha and _portrait_has_transparency(rgba):
+        portrait = rgba
+    else:
+        from app.studio.character_display import clear_plain_background
+
+        portrait = clear_plain_background(rgba)
+    portrait.save(dest, format="PNG", optimize=True)
     if not os.path.isfile(dest) or os.path.getsize(dest) < 500:
         raise ValueError("Failed to write PNG portrait.")
 
-    notes = [f"Stored as PNG {width}×{height}."]
+    notes = [f"Stored as transparent PNG {width}×{height}."]
     # Soft guidance for Crash Out vertical pipeline (9:16 ≈ 0.5625).
     if abs(aspect - (9 / 16)) > 0.12:
         notes.append("Tip: 9:16 portraits match the vertical episode pipeline best.")

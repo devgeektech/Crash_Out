@@ -25,6 +25,9 @@ _CATEGORIES = (
     ("Stickers", r"\bstickers?\b", 8.0),
 )
 CATEGORY_ORDER = ["T-shirts", *(c for c, _, _ in _CATEGORIES if c != "T-shirts"), "Other"]
+SHOP_TAGS = ("Apparel", "Drinkware", "Stickers & Magnets", "Accessories")
+_SHOP_APPAREL = ("T-shirts", "Hoodies", "Sweatshirts", "Apparel")
+_SHOP_DRINKWARE = ("Mugs", "Drinkware")
 _APPAREL = ("S", "M", "L", "XL", "2XL")
 _SIZE_ORDER = ["XS", "S", "M", "L", "XL", "2XL", "XXL", "3XL", "4XL", "5XL"]
 _SWATCHES = {
@@ -54,6 +57,24 @@ def category_of(title: str) -> str:
 
 def default_price(category: str) -> float:
     return next((price for label, _, price in _CATEGORIES if label == category), 30.0)
+
+
+def shop_tag(blank: Dict[str, Any]) -> str:
+    """Shopify tag for the product family shown on the store."""
+    kind = str(blank.get("product_type") or "").strip()
+    text = " ".join(
+        str(blank.get(key) or "")
+        for key in ("product_type", "label", "catalog_title", "title")
+    ).lower()
+    if re.search(r"\b(stickers?|magnets?)\b", text) or kind == "Stickers":
+        return "Stickers & Magnets"
+    if kind in _SHOP_APPAREL or re.search(
+        r"\b(t-?shirts?|tees?|hood(?:ie|ed|s)?|sweatshirts?|jackets?|tanks?|apparel)\b", text
+    ):
+        return "Apparel"
+    if kind in _SHOP_DRINKWARE or re.search(r"\b(mugs?|tumblers?|cups?|bottles?|drinkware)\b", text):
+        return "Drinkware"
+    return "Accessories"
 
 
 def swatch(name: str) -> str:
@@ -281,21 +302,37 @@ def _costs(blueprint_id: int, provider_id: int) -> Dict[int, int]:
         return {}
 
 
-def pricing(costs: Dict[int, int], variant_ids: Iterable[int], price: float) -> Optional[Dict[str, Any]]:
-    """Printify cost range for the chosen variants and the profit left at this price."""
+# Payment fee used for net profit. Same rate already given in the pricing note.
+PAYMENT_FEE_RATE = 0.03
+PAYMENT_FEE_FIXED = 0.30
+
+
+def payment_fee(price: float) -> float:
+    price = float(price or 0)
+    if price <= 0:
+        return 0.0
+    return round(price * PAYMENT_FEE_RATE + PAYMENT_FEE_FIXED, 2)
+
+
+def pricing(costs: Dict[int, int], variant_ids: Iterable[int], price: float,
+            shipping: float = 0) -> Optional[Dict[str, Any]]:
+    """Selling price, total expenses, and net profit for the chosen variants."""
     picked = [costs[int(v)] / 100 for v in variant_ids if int(v) in costs]
     if not picked:
         return None
     low, high = min(picked), max(picked)
     price = float(price or 0)
-    profit_low, profit_high = price - high, price - low
-    margin_low = round(profit_low / price * 100) if price > 0 else 0
-    margin_high = round(profit_high / price * 100) if price > 0 else 0
+    ship = max(0.0, float(shipping or 0))
+    fee = payment_fee(price)
+    expense_low, expense_high = low + ship + fee, high + ship + fee
+    net_low, net_high = price - expense_high, price - expense_low
     return {
         "cost": _span(low, high),
-        "profit": _span(profit_low, profit_high),
-        "margin": f"{margin_low}%" if margin_low == margin_high else f"{margin_low}–{margin_high}%",
-        "loss": profit_low < 0,
+        "expenses": _span(expense_low, expense_high),
+        "profit": _span(net_low, net_high),
+        "shipping": ship,
+        "fee": fee,
+        "loss": net_low < 0,
     }
 
 
@@ -308,8 +345,14 @@ def add_pricing(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for row in rows:
         if row.get("error"):
             continue
-        costs = known.get((int(row["printify_blueprint_id"]), int(row["printify_provider_id"])), {})
-        row["pricing"] = pricing(costs, row.get("variant_ids") or [], row.get("retail_price_usd") or 0)
+        blueprint = int(row["printify_blueprint_id"])
+        provider = int(row["printify_provider_id"])
+        costs = known.get((blueprint, provider), {})
+        variant_ids = row.get("variant_ids") or []
+        row["pricing"] = pricing(
+            costs, variant_ids, row.get("retail_price_usd") or 0,
+            _us_shipping(blueprint, provider, variant_ids),
+        )
     return rows
 
 
@@ -355,14 +398,24 @@ def _shipping(blueprint_id: int, provider_id: int, variant_ids: Iterable[int]) -
                 region["extra"].append(int(extra) / 100)
     order = sorted(regions, key=lambda c: (c != "US", c == "REST_OF_THE_WORLD", c))
     handling = data.get("handling_time") or {}
+    us = regions.get("US") or {}
     return {
         "handling": _duration(handling.get("value"), handling.get("unit")),
+        "us_first": max(us["first"]) if us.get("first") else 0.0,
         "regions": [{
             "name": _COUNTRIES.get(c, c),
             "first": _span(min(regions[c]["first"]), max(regions[c]["first"])),
             "extra": _span(min(regions[c]["extra"]), max(regions[c]["extra"])) if regions[c]["extra"] else "",
         } for c in order],
     }
+
+
+def _us_shipping(blueprint_id: int, provider_id: int, variant_ids: Iterable[int]) -> float:
+    try:
+        return float(_shipping(blueprint_id, provider_id, variant_ids).get("us_first") or 0)
+    except Exception as exc:
+        logger.warning("Printify shipping could not load: %s", exc)
+        return 0.0
 
 
 def details(blueprint_id: int, provider_id: int, variant_ids: Iterable[int], price: float) -> Dict[str, Any]:
@@ -420,7 +473,7 @@ def details(blueprint_id: int, provider_id: int, variant_ids: Iterable[int], pri
         "handling": ship["handling"],
         "shipping": ship["regions"],
         "price": float(price or 0),
-        "pricing": pricing(costs, [v["id"] for v in chosen], price),
+        "pricing": pricing(costs, [v["id"] for v in chosen], price, float(ship.get("us_first") or 0)),
         "variant_costs": [{"color": _option(v, "color"), "size": _option(v, "size"), "cost": costs[int(v["id"])]}
                           for v in variants if int(v["id"]) in costs],
     }
@@ -516,6 +569,20 @@ def save(*, blank_id: str, blueprint_id: int, provider_id: int, label: str, cate
 def remove(blank_id: str) -> None:
     # Kept disabled so products already made from it still resolve.
     store.save_blank({**get(blank_id), "enabled": False})
+
+
+def blank_variants(blank: Dict[str, Any]) -> List[int]:
+    """Every color and size saved on the Merch Products item."""
+    blank = resolve(blank)
+    chosen = [int(v) for v in (blank.get("variant_ids") or []) if str(v).isdigit() or isinstance(v, int)]
+    if chosen:
+        if len(chosen) > MAX_VARIANTS:
+            raise ValueError(f"{blank.get('label')} has more than {MAX_VARIANTS} color and size combinations.")
+        return chosen
+    available = options(int(blank["printify_blueprint_id"]), int(blank["printify_provider_id"]))
+    colors = split(blank.get("colors")) or available["colors"]
+    sizes = split(blank.get("sizes")) or available["sizes"]
+    return selection(blank, colors, sizes)
 
 
 def selection(blank: Dict[str, Any], colors: List[str], sizes: List[str]) -> List[int]:

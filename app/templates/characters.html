@@ -2,7 +2,7 @@
 {% block title %}Characters Library — Crash Out{% endblock %}
 
 {% block content %}
-<section class="page-shell">
+<section class="page-shell characters-page">
     <div class="page-head">
         <div>
             <h1>Characters Library</h1>
@@ -43,7 +43,7 @@
 
             <div class="char-list">
                 {% for c in characters %}
-                <div class="char-list-item {% if c.id == active.id %}active{% endif %}" onclick="window.location.href='/characters?char_id={{ c.id }}'" style="cursor: pointer;">
+                <div class="char-list-item {% if c.id == active.id %}active{% endif %}" onclick="openCharacter('{{ c.id }}')" style="cursor: pointer;">
                     <img src="{{ c.display_url or c.image_url }}" alt="{{ c.name }}">
                     <span class="char-item-name">{{ c.name }}</span>
                 </div>
@@ -88,9 +88,10 @@
 
         {% set website = web_profile or {} %}
         {% set accents = accents or ['pink', 'cyan', 'yellow'] %}
+        {% set bio_max = bio_max_chars|default(150) %}
         {% set dynamics = web_dynamics or [{'title': '', 'accent': 'pink', 'body': ''}] %}
         {% set quote = website.signature_quote or (active.catchphrases if active.catchphrases is string else ((active.catchphrases or [''])[0])) %}
-        <form method="post" action="/ui/characters/{{ active.id }}/save" class="form-grid">
+        <form method="post" action="/ui/characters/{{ active.id }}/save" class="form-grid" id="character-save-form">
             <label>Name <input class="input" name="name" value="{{ active.name }}"></label>
             <label>Role <input class="input" name="role" value="{{ active.role }}"></label>
             <div class="full">
@@ -107,7 +108,8 @@
                 <textarea class="input" name="signature_quote" rows="1">{{ quote }}</textarea>
             </label>
             <label class="full">Bio
-                <textarea class="input" name="bio" rows="3" placeholder="Who they are">{{ website.bio or active.description or active.psychological_profile }}</textarea>
+                <textarea class="input" name="bio" rows="3" maxlength="{{ bio_max }}" data-bio-limit="{{ bio_max }}" placeholder="Who they are">{{ website.bio or '' }}</textarea>
+                <p class="muted form-hint"><span data-bio-count>0</span> / {{ bio_max }}</p>
             </label>
             <label class="full">Inner conflict
                 <textarea class="input" name="inner_conflict" rows="2" placeholder="Contradiction that drives the crash-out">{{ active.inner_conflict }}</textarea>
@@ -257,7 +259,8 @@
                 <input class="input" name="archetype" placeholder="e.g. Overzealous Authority, Skeptical Boomer">
             </label>
             <label class="full">Bio
-                <textarea class="input" name="description" rows="3" placeholder="Who they are, and what sets them off..."></textarea>
+                <textarea class="input" name="description" rows="3" maxlength="{{ bio_max_chars|default(150) }}" data-bio-limit="{{ bio_max_chars|default(150) }}" placeholder="Who they are, and what sets them off..."></textarea>
+                <p class="muted form-hint"><span data-bio-count>0</span> / {{ bio_max_chars|default(150) }}</p>
             </label>
             <label class="full">Behavior / mannerisms
                 <textarea class="input" name="personality" rows="2" placeholder="How they talk and move..."></textarea>
@@ -388,5 +391,72 @@ document.addEventListener('keydown', function(e) {
         closeDeleteCharacterModal();
     }
 });
+
+function updateBioCount(textarea) {
+    if (!textarea) return;
+    var max = parseInt(textarea.getAttribute('data-bio-limit') || '150', 10);
+    var label = textarea.parentElement ? textarea.parentElement.querySelector('[data-bio-count]') : null;
+    if (label) label.textContent = String((textarea.value || '').length);
+    if ((textarea.value || '').length > max) {
+        textarea.value = textarea.value.slice(0, max);
+        if (label) label.textContent = String(textarea.value.length);
+    }
+}
+
+document.querySelectorAll('textarea[data-bio-limit]').forEach(function(textarea) {
+    updateBioCount(textarea);
+    textarea.addEventListener('input', function() { updateBioCount(textarea); });
+});
+
+function rememberRosterScroll() {
+    var roster = document.querySelector('.char-nav');
+    if (!roster) return;
+    try {
+        sessionStorage.setItem('crashout.characters.rosterScroll', String(roster.scrollTop || 0));
+    } catch (err) {}
+}
+
+function openCharacter(charId) {
+    rememberRosterScroll();
+    window.location.href = '/characters?char_id=' + encodeURIComponent(charId);
+}
+
+(function keepCharacterPaneScroll() {
+    var rosterKey = 'crashout.characters.rosterScroll';
+    var editorKey = 'crashout.characters.editorScroll';
+    var roster = document.querySelector('.char-nav');
+    var editor = document.querySelector('.char-editor');
+    var form = document.getElementById('character-save-form');
+    if (form) {
+        form.addEventListener('submit', function() {
+            rememberRosterScroll();
+            try {
+                sessionStorage.setItem(editorKey, String(editor ? editor.scrollTop || 0 : 0));
+            } catch (err) {}
+        });
+    }
+    var rosterY = null;
+    var editorY = null;
+    try {
+        rosterY = sessionStorage.getItem(rosterKey);
+        editorY = sessionStorage.getItem(editorKey);
+        if (editorY !== null) sessionStorage.removeItem(editorKey);
+    } catch (err) {}
+    var restore = function() {
+        if (roster && rosterY !== null) {
+            var ry = parseInt(rosterY, 10);
+            if (isFinite(ry) && ry >= 0) roster.scrollTop = ry;
+        }
+        if (editor && editorY !== null) {
+            var ey = parseInt(editorY, 10);
+            if (isFinite(ey) && ey >= 0) editor.scrollTop = ey;
+        }
+    };
+    restore();
+    requestAnimationFrame(restore);
+    window.addEventListener('load', restore);
+    setTimeout(restore, 50);
+    setTimeout(restore, 250);
+})();
 </script>
 {% endblock %}

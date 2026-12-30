@@ -59,10 +59,16 @@ MAX_VIRAL_LIST = 10  # Trend Research list: top viral across media + youth socia
 MIN_JOINT_BOARD_SCORE = 75
 # Board policy (client test): prefer 2+ social platform families; social-only allowed.
 MIN_CROSS_SOCIAL_FAMILIES = 2
-MIN_SINGLE_SOCIAL_FILL = 55  # pad Top-10 with strong single-platform social if needed
+MIN_SINGLE_SOCIAL_FILL = 38  # pad Top-10 with usable single-platform social
+MIN_SATIRE_FIT = 28  # Crash Out fit floor for Top-10 fill
 MAX_THEME_PER_BOARD = 1  # cleaner Top-10: one story per theme lane
-BOARD_TITLE_DEDUP_JACCARD = 0.55  # drop near-duplicate headlines on final board
+BOARD_TITLE_DEDUP_JACCARD = 0.42  # drop near-duplicate headlines on final board
 PRESENCE_JACCARD = 0.28  # post-scrape topic merge threshold
+_STORY_STOP = {
+    "the", "and", "for", "with", "from", "that", "this", "what", "when",
+    "why", "how", "after", "over", "into", "about", "says", "said",
+    "news", "today", "live", "video", "watch",
+}
 
 # Titles that look like feed noise rather than a pitched trending topic.
 _JUNK_TITLE_RE = re.compile(
@@ -102,11 +108,17 @@ RESEARCH_LAYERS = frozenset({"A", "B"})
 
 
 def _research_feed_items(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Keep only Layer A/B items (drop any legacy Layer C rows)."""
+    """Keep Layer A/B items that are US topics. Manual briefs stay."""
+    try:
+        from app.trends.filter import is_us_relevant_trend
+    except Exception:
+        is_us_relevant_trend = None  # type: ignore
     out: List[Dict[str, Any]] = []
     for it in items or []:
         layer = str(it.get("layer") or "").upper()
-        if layer in RESEARCH_LAYERS:
+        if layer not in RESEARCH_LAYERS:
+            continue
+        if it.get("manual") or is_us_relevant_trend is None or is_us_relevant_trend(it):
             out.append(it)
     return out
 
@@ -1058,6 +1070,55 @@ def _card_is_cross_social(card: Dict[str, Any]) -> bool:
     return int(card.get("social_family_count") or 0) >= MIN_CROSS_SOCIAL_FAMILIES
 
 
+def _story_tokens(title: str) -> set[str]:
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", (title or "").lower())
+        if len(tok) >= 4 and tok not in _STORY_STOP
+    }
+
+
+def _same_board_story(left: str, right: str) -> bool:
+    """True when two headlines are the same event with different wording."""
+    if jaccard(left, right) >= BOARD_TITLE_DEDUP_JACCARD:
+        return True
+    left_tokens = _story_tokens(left)
+    right_tokens = _story_tokens(right)
+    shared = left_tokens & right_tokens
+    if len(shared) >= 2:
+        return True
+    event_words = {"strike", "strikes", "attack", "attacks", "attacking", "airstrike", "airstrikes"}
+    if shared and (left_tokens | right_tokens) & event_words:
+        return True
+    return False
+
+
+def _card_payload(card: Dict[str, Any]) -> Dict[str, Any]:
+    item = card.get("item") if isinstance(card.get("item"), dict) else {}
+    return {
+        "title": str(card.get("title") or item.get("title") or ""),
+        "snippet": str(card.get("summary") or card.get("snippet") or item.get("snippet") or ""),
+        "outlet": str(card.get("outlet") or item.get("outlet") or ""),
+        "source": str(card.get("source") or item.get("source") or ""),
+    }
+
+
+def _card_satire_fit(card: Dict[str, Any]) -> int:
+    if _card_is_manual(card):
+        return 100
+    try:
+        from app.trends.filter import satire_fit_score
+    except Exception:
+        return 40
+    return int(satire_fit_score(_card_payload(card)))
+
+
+def _blend_viral_score(joint: int, satire_fit: int) -> int:
+    """Keep one list/ring number: heat plus Crash Out episode fit."""
+    blended = 0.48 * float(joint or 0) + 0.52 * float(satire_fit or 0)
+    return max(1, min(99, int(round(blended))))
+
+
 def _clean_trending_title(title: str) -> bool:
     """True when the headline is usable as a Top-10 trending topic."""
     text = re.sub(r"\s+", " ", (title or "").strip())
@@ -1068,6 +1129,17 @@ def _clean_trending_title(title: str) -> bool:
         return False
     if _JUNK_TITLE_RE.search(text):
         return False
+    try:
+        from app.trends.filter import (
+            is_clipbait_title,
+            is_hard_news_trend,
+            is_thin_social_title,
+        )
+
+        if is_clipbait_title(text) or is_hard_news_trend(text) or is_thin_social_title(text):
+            return False
+    except Exception:
+        pass
     # Reject all-caps spammy short banners.
     letters = [c for c in text if c.isalpha()]
     if letters and sum(1 for c in letters if c.isupper()) / max(1, len(letters)) > 0.85 and len(words) < 8:
@@ -1165,14 +1237,26 @@ def trending_board_quality(card: Dict[str, Any]) -> float:
     small bonuses only break ties so the list order matches the number shown.
     """
     title = str(card.get("title") or "")
+    if _card_is_manual(card):
+        return float(_card_display_score(card) or 1)
     if not _clean_trending_title(title):
         return -1000.0
     if not _card_is_us_relevant(card):
         return -1000.0
     if _card_is_gaming_only_noise(card):
         return -500.0
+    try:
+        from app.trends.filter import is_hard_news_trend
+
+        if is_hard_news_trend(_card_payload(card)):
+            return -1000.0
+    except Exception:
+        pass
 
     joint = float(_card_display_score(card))
+    fit = float(card.get("satire_fit") or _card_satire_fit(card))
+    if fit < MIN_SATIRE_FIT and not (_card_is_media_x_social(card) or _card_is_cross_social(card)):
+        return -200.0
     # Tiny tie-breakers only — never outweigh a several-point joint gap.
     bonus = 0.0
     if _card_is_media_x_social(card):
@@ -1184,7 +1268,7 @@ def trending_board_quality(card: Dict[str, Any]) -> float:
     theme = str(card.get("theme_key") or _theme_key(title))
     if theme in {"suburban", "youth", "lifestyle", "work", "tech"}:
         bonus += 0.1
-    return joint + bonus
+    return joint + (fit * 0.05) + bonus
 
 
 def finalize_clean_trending_board(
@@ -1209,7 +1293,7 @@ def finalize_clean_trending_board(
 
     def too_similar(title: str) -> bool:
         for prev in kept_titles:
-            if jaccard(title, prev) >= BOARD_TITLE_DEDUP_JACCARD:
+            if _same_board_story(title, prev):
                 return True
         return False
 
@@ -1247,7 +1331,11 @@ def finalize_clean_trending_board(
             cid = str(card.get("id") or "")
             if not cid or cid in have:
                 continue
-            if not _card_is_media_x_social(card) and not _card_is_cross_social(card):
+            if (
+                not _card_is_media_x_social(card)
+                and not _card_is_cross_social(card)
+                and int(card.get("satire_fit") or _card_satire_fit(card)) < MIN_SATIRE_FIT
+            ):
                 continue
             title = str(card.get("title") or "")
             if too_similar(title):
@@ -1315,17 +1403,20 @@ def select_top_viral_cards(
         c
         for c in cards
         if (_card_is_cross_social(c) or _card_is_media_x_social(c))
-        and _clean_trending_title(str(c.get("title") or ""))
-        and not _card_is_gaming_only_noise(c)
+        and trending_board_quality(c) > -100
     ]
     fill = [
         c
         for c in cards
         if c not in preferred
-        and int(c.get("social_proof_score") or 0) >= MIN_SINGLE_SOCIAL_FILL
-        and int(c.get("social_family_count") or 0) >= 1
-        and _clean_trending_title(str(c.get("title") or ""))
-        and not _card_is_gaming_only_noise(c)
+        and trending_board_quality(c) > -100
+        and (
+            int(c.get("satire_fit") or _card_satire_fit(c)) >= MIN_SATIRE_FIT
+            or (
+                int(c.get("social_proof_score") or 0) >= MIN_SINGLE_SOCIAL_FILL
+                and int(c.get("social_family_count") or 0) >= 1
+            )
+        )
     ]
     preferred = sorted(preferred, key=trending_board_quality, reverse=True)
     fill = sorted(fill, key=trending_board_quality, reverse=True)
@@ -2306,12 +2397,19 @@ def build_signal_card(
     has_cross = bool(topic.get("has_cross_layer")) or (
         "mainstream" in buckets and "social" in buckets
     )
-    # Rank by unified joint score; presence_rank is a tiny tie-break only.
-    rank_score = float(score) + float(topic.get("presence_rank") or 0) * 0.001
     # Pasted topics have their own tab instead of Mainstream / Social proof.
     pasted_label = _pasted_label(topic)
     if pasted_label:
         bucket, buckets = "manual", {"manual"}
+    satire_fit = 100 if pasted_label else _card_satire_fit(
+        {"title": title, "summary": snippet, "item": rep, "outlet": outlets[0] if outlets else ""}
+    )
+    if not pasted_label:
+        score = _blend_viral_score(int(score), satire_fit)
+        joint_score = score
+        cross_social_score = score
+    # Rank by unified joint score; presence_rank is a tiny tie-break only.
+    rank_score = float(score) + float(topic.get("presence_rank") or 0) * 0.001
     card = {
         "id": sid,
         "index": index + 1,
@@ -2334,6 +2432,7 @@ def build_signal_card(
         "has_cross_layer": has_cross,
         "theme_key": str(topic.get("theme_key") or _theme_key(title)),
         "score": score,
+        "satire_fit": satire_fit,
         "cross_media_score": cross_media_score,
         "social_proof_score": social_proof_score,
         "joint_score": score,
@@ -2406,11 +2505,13 @@ def build_signal_detail(card: Dict[str, Any], pool_cards: Sequence[Dict[str, Any
     if topic:
         topic = dict(topic)
         topic["is_cross_social"] = is_cross_social
-    display_score = (
-        joint_score
+    display_score = int(
+        card.get("score")
+        or card.get("joint_score")
+        or joint_score
         or social_proof_score
         or presence_confidence
-        or int(card.get("score") or 0)
+        or 0
     )
     unanimous = _unanimous_copy(topic, display_score)
     social = _social_proof_from_topic(topic)
@@ -2482,7 +2583,7 @@ def build_research_context(
 
     # Heavy grouping/scoring is cached; selection/filter applied cheaply below.
     base = _cached_board_base(run_date)
-    items = list(base.get("items") or [])
+    items = _research_feed_items(base.get("items") or [])
     cards = list(base.get("cards") or [])
     viral_cards: List[Dict[str, Any]] = list(base.get("viral_cards") or [])
     board = dict(base.get("board") or {})
@@ -2503,13 +2604,18 @@ def build_research_context(
             key=trending_board_quality,
             reverse=True,
         )
+        kept_titles = [str(c.get("title") or "") for c in viral_cards]
         for c in extras:
             if len(viral_cards) >= MAX_VIRAL_LIST:
                 break
             if trending_board_quality(c) <= -100:
                 continue
+            title = str(c.get("title") or "")
+            if any(_same_board_story(title, prev) for prev in kept_titles):
+                continue
             viral_cards.append(c)
             have.add(str(c.get("id") or ""))
+            kept_titles.append(title)
 
     # Manually pasted briefs always stay on the board so their pitch can be reopened.
     manual_cards = [c for c in cards if _card_is_manual(c)]

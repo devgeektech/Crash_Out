@@ -68,6 +68,20 @@ def merch_punchlines(request: Request, episode_id: str, current: str = ""):
     return templates.TemplateResponse(request, "partials/punchline_select.html", {"ep": ep, "picker": picker})
 
 
+@router.post("/ui/merch/{episode_id}/designs", response_class=HTMLResponse)
+async def merch_designs(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    form = await request.form()
+    try:
+        await run_in_threadpool(pipeline.choose_designs, ep, form.getlist("design_id"))
+    except Exception as exc:
+        logger.warning("Merch images for %s could not be selected: %s", episode_id, exc)
+        return _card(request, ep, str(exc))
+    return await run_in_threadpool(_card, request, ep)
+
+
 @router.post("/ui/merch/{episode_id}/design", response_class=HTMLResponse)
 def merch_design(
     request: Request,
@@ -108,7 +122,10 @@ def merch_catalog(request: Request, episode_id: str, add: str = "", options: str
 def _picker(request: Request, ep: Any, *, adding: bool = False,
             picked: Optional[Dict[str, Dict[str, Any]]] = None) -> HTMLResponse:
     drop = pipeline.episode_drop(ep.id) or {}
-    previous = {p.get("blank_id"): p for p in pipeline._selected_products(drop)}
+    selected = pipeline._selected_products(drop)
+    previous = {}
+    for product in selected:
+        previous.setdefault(product.get("blank_id"), product)
     picked = picked or {}
     rows: List[Dict[str, Any]] = []
     error = ""
@@ -118,26 +135,29 @@ def _picker(request: Request, ep: Any, *, adding: bool = False,
             rows = [row for row in rows if row["id"] not in previous]
         for row in rows:
             row["price"] = row.get("retail_price_usd") or 0
+            colors = list(row.get("chosen_colors") or [])
+            row["review_color"] = colors[0] if colors else ""
             if adding:
                 choice = picked.get(row["id"])
                 row["selected"] = choice is not None
                 if choice and choice.get("price"):
                     row["price"] = choice["price"]
-                    row["chosen_colors"], row["chosen_sizes"] = choice["colors"], choice["sizes"]
+                if choice and choice.get("colors"):
+                    row["review_color"] = pipeline._review_color(row, choice)
                 continue
             row["selected"] = row["id"] in previous
             prior = previous.get(row["id"])
             if prior and not row.get("error"):
                 row["price"] = float(prior.get("retail_price_usd") or row["price"])
-                if prior.get("variant_ids"):
-                    chosen = catalog.chosen_from(row, prior["variant_ids"])
-                    row["chosen_colors"], row["chosen_sizes"] = chosen["colors"], chosen["sizes"]
+                row["review_color"] = pipeline._effective_review(prior, colors)
     except Exception as exc:
         logger.warning("Merch products could not load: %s", exc)
         error = "The merch products could not be loaded."
+    designs = pipeline.selected_designs(drop)
     return templates.TemplateResponse(request, "partials/merch_catalog_picker.html", {
         "ep": ep, "groups": catalog.grouped(rows), "error": error, "adding": adding,
-        "max_products": pipeline.MAX_PRODUCTS - (len(previous) if adding else 0),
+        "max_products": max(0, (pipeline.MAX_PRODUCTS - (len(selected) if adding else 0))
+                            // max(1, len(designs))),
     })
 
 
@@ -231,6 +251,35 @@ def merch_retry_previews(request: Request, episode_id: str):
     except Exception as exc:
         return _card(request, ep, str(exc))
     return _card(request, ep)
+
+
+@router.post("/ui/merch/{episode_id}/preview-color", response_class=HTMLResponse)
+async def merch_preview_color(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    form = await request.form()
+    try:
+        await run_in_threadpool(
+            pipeline.set_review_color, ep, str(form.get("product_id") or ""), str(form.get("color") or ""))
+    except Exception as exc:
+        logger.warning("Merch preview color for %s could not be changed: %s", episode_id, exc)
+        return _card(request, ep, str(exc))
+    return await run_in_threadpool(_card, request, ep)
+
+
+@router.post("/ui/merch/{episode_id}/remove-product", response_class=HTMLResponse)
+async def merch_remove_product(request: Request, episode_id: str):
+    ep = _episode(request, episode_id)
+    if ep is None:
+        return Response(status_code=204)
+    form = await request.form()
+    try:
+        await run_in_threadpool(pipeline.remove_product, ep, str(form.get("product_id") or ""))
+    except Exception as exc:
+        logger.warning("Merch product for %s could not be removed: %s", episode_id, exc)
+        return _card(request, ep, str(exc))
+    return await run_in_threadpool(_card, request, ep)
 
 
 @router.post("/ui/merch/{episode_id}/discard", response_class=HTMLResponse)

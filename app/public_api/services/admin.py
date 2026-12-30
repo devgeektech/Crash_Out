@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from app.public_api import repository
 from app.public_api.services import episodes as catalog
 from app.public_api.services import sync
+from app.studio.characters import BIO_MAX_CHARS
 from app.studio.episode_info import public_title
 
 logger = logging.getLogger("app.public_api.admin")
@@ -135,6 +136,8 @@ def save_character_page(character_id: str, fields: Dict[str, Any], dynamics: Lis
     }
     if len(data["stress_label"]) > 60:  # the database column holds 60
         raise ValueError("Keep the stress label to 60 characters or fewer.")
+    if len(data["bio"]) > BIO_MAX_CHARS:
+        raise ValueError(f"Keep the bio to {BIO_MAX_CHARS} characters or fewer.")
     try:
         data["stress_level"] = min(100, max(0, int(fields.get("stress_level") or 0)))
     except (TypeError, ValueError):

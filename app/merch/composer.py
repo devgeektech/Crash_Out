@@ -202,6 +202,21 @@ def prepare_print(image: Image.Image) -> Image.Image:
     return art
 
 
+def resize_for_print(image: Image.Image, width: int, height: int, *, margin: float = 0.04) -> Image.Image:
+    """Fit the design onto a transparent canvas of the product print size."""
+    width, height = max(1, int(width or 1)), max(1, int(height or 1))
+    art = image.convert("RGBA")
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    inset = min(0.2, max(0.0, float(margin)))
+    inner_w = max(1, int(round(width * (1 - 2 * inset))))
+    inner_h = max(1, int(round(height * (1 - 2 * inset))))
+    scale = min(inner_w / max(1, art.width), inner_h / max(1, art.height))
+    size = (max(1, round(art.width * scale)), max(1, round(art.height * scale)))
+    fitted = art.convert("RGBa").resize(size, Image.Resampling.LANCZOS).convert("RGBA")
+    canvas.paste(fitted, ((width - fitted.width) // 2, (height - fitted.height) // 2), fitted)
+    return canvas
+
+
 def encode(image: Image.Image, ext: str = "png") -> bytes:
     buffer = io.BytesIO()
     if ext == "webp":

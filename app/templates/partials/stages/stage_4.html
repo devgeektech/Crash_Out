@@ -29,26 +29,13 @@
     <div class="panel-header">
         <div>
             <h1 class="panel-title">Publishing & Merchandising</h1>
-            <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Authorize publish to post the episode to all three.</p>
+            <p class="panel-desc">Edit YouTube, TikTok, and Instagram, approve each card, then Publish all to post the episode to all three.</p>
         </div>
+        {% if gate_done %}
         <div class="panel-actions">
-            {% if gate_done %}
             <span class="badge badge-ok">Publish complete</span>
-            {% else %}
-            <button
-                id="authorize-publish-btn"
-                class="btn btn-primary"
-                type="button"
-                data-merch-publish="{% if merch_publish_on_authorize|default(false) %}1{% else %}0{% endif %}"
-                {% if package_ready and all_approved %}
-                onclick="return window.startPublishAuthorize && window.startPublishAuthorize(this)"
-                {% else %}
-                disabled
-                title="Approve YouTube, TikTok, and Instagram first"
-                {% endif %}
-            >Authorize publish</button>
-            {% endif %}
         </div>
+        {% endif %}
     </div>
 
     {% if gate_done %}
@@ -138,7 +125,7 @@
         <div class="section-head">
             <div>
                 <h3>Social platforms</h3>
-                <p>Edit each card, then approve it. Approve all marks YouTube, TikTok, and Instagram Approved.</p>
+                <p>Edit each card, then approve it. Approve all marks YouTube, TikTok, and Instagram Approved. Publish all posts them together.</p>
             </div>
             {% if not gate_done %}
             <div class="publish-social-head-actions" id="publish-social-head-actions">
@@ -156,6 +143,18 @@
                     data-publish-approve-all
                 >Approve all</button>
                 {% endif %}
+                <button
+                    id="publish-social-btn"
+                    class="btn btn-primary publish-social-btn"
+                    type="button"
+                    data-merch-publish="{% if merch_publish_on_authorize|default(false) %}1{% else %}0{% endif %}"
+                    {% if package_ready and all_approved %}
+                    onclick="return window.startPublishAuthorize && window.startPublishAuthorize(this)"
+                    {% else %}
+                    disabled
+                    title="Approve YouTube, TikTok, and Instagram first"
+                    {% endif %}
+                >{% if social_all_approved %}Publish all{% else %}Publish{% endif %}</button>
             </div>
             {% endif %}
         </div>

@@ -1,4 +1,4 @@
-{% from "partials/merch_options.html" import chips %}
+{% from "partials/merch_options.html" import card_options %}
 <form
     id="merch-picker-form"
     data-merch-catalog
@@ -13,12 +13,12 @@
     <div class="merch-live-options">
         {% set live_rows = rows|selectattr('live')|list %}
         {% set new_rows = rows|rejectattr('live')|list %}
-        {% set groups = [('New products', new_rows), ('Live on Shopify', live_rows)] if live_rows and new_rows else [('', rows)] %}
+        {% set groups = [('New products', new_rows), ('Live Products', live_rows)] if live_rows and new_rows else [('', rows)] %}
         {% for heading, items in groups %}
         {% if heading %}
         <div class="merch-group-head">
             <h6>{{ heading }}</h6>
-            <span class="merch-option-meta">{{ items|length }}</span>
+            <span class="merch-option-meta">{{ items|length }} product{{ '' if items|length == 1 else 's' }}</span>
         </div>
         {% endif %}
         {% for p in items %}
@@ -44,17 +44,12 @@
             <input type="hidden" name="blank_id" value="{{ p.id }}">
             <fieldset class="merch-adjust" data-merch-adjust>
                 <legend class="sr-only">{{ p.label }} options</legend>
-                {% if p.available.colors %}
-                <div class="merch-adjust-group" data-merch-required="color">
-                    <span class="merch-variant-name">Colors</span>
-                    {{ chips('colors-' ~ p.id, p.available.colors, p.colors, p.swatches) }}
+                {% if p.colors %}
+                <div data-merch-required="preview color">
+                    {{ card_options(p.colors, p.sizes, p.swatches, p.review_color, 'colors-' ~ p.id) }}
                 </div>
-                {% endif %}
-                {% if p.available.sizes %}
-                <div class="merch-adjust-group" data-merch-required="size">
-                    <span class="merch-variant-name">Sizes</span>
-                    {{ chips('sizes-' ~ p.id, p.available.sizes, p.sizes) }}
-                </div>
+                {% else %}
+                {{ card_options(p.colors, p.sizes, p.swatches) }}
                 {% endif %}
                 <label class="merch-price">
                     <span class="merch-variant-name">Price ($)</span>

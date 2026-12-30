@@ -38,6 +38,7 @@ from app.core.catalog import (
 )
 from app.config import CHARACTERS, config
 from app.studio.characters import (
+    BIO_MAX_CHARS,
     create_character,
     delete_character,
     format_speed_hint,
@@ -852,6 +853,18 @@ def _selected_concept_index(ep: Episode) -> Optional[int]:
     return None
 
 
+def _script_ready(ep: Optional[Episode]) -> bool:
+    """True once Agent 1 has written the episode script."""
+    if not ep:
+        return False
+    script = getattr(ep, "script", None)
+    if isinstance(script, dict) and (
+        script.get("scenes") or script.get("dialogue_lines") or script.get("clips")
+    ):
+        return True
+    return bool(script)
+
+
 def _video_pipeline_unlocked(ep: Optional[Episode]) -> bool:
     """True once Animation & Rendering (A2) should be clickable."""
     if not ep:
@@ -882,6 +895,8 @@ def _effective_gateway_for_ui(ep: Optional[Episode]) -> int:
     if not ep:
         return 1
     gw = int(getattr(ep, "current_gateway", 1) or 1)
+    if gw < 2 and _script_ready(ep):
+        gw = 2
     if gw < 3 and _video_pipeline_unlocked(ep):
         return 3
     return gw
@@ -2002,6 +2017,8 @@ def build_context(
         "disabled_stages": DISABLED_STAGES,
         # Stepper lock uses this so A2 unlocks as soon as a clip is queued.
         "ui_gateway": _effective_gateway_for_ui(ep),
+        # The agent the episode is actually at, even while an earlier tab is open.
+        "progress_stage": _stage_for_selected_episode(ep) if ep else 0,
         "video_pipeline_unlocked": _video_pipeline_unlocked(ep),
         "family": FAMILY,
         "scene_bounds": _scene_bounds_for_ep(ep),
@@ -2127,6 +2144,7 @@ def build_context(
     except Exception:
         ctx["publish_credentials"] = {}
         ctx["publish_mode"] = "auto"
+    ctx["studio_nav_url"] = _studio_resume_url(ep, user_id)
     return ctx
 
 
@@ -2184,6 +2202,7 @@ def _shell_context(request: Request, page: str, **extra: Any) -> Dict[str, Any]:
         "toast": extra.pop("toast", None),
         "toast_kind": extra.pop("toast_kind", "info"),
         "viewing_stage": extra.pop("viewing_stage", 0),
+        "studio_nav_url": _studio_resume_url(user_id=user_id),
         # Safe defaults so base/partials never hit UndefinedError
         "revision_notes": [],
         "production_statuses": PRODUCTION_STATUSES,
@@ -2310,6 +2329,21 @@ def _remember_studio_ui(
     ep.updated_at = time.time()
     if persist:
         state_manager.save()
+
+
+def _studio_resume_url(ep: Optional[Episode] = None, user_id: Optional[int] = None) -> str:
+    """Studio link that returns to the stage and episode last opened."""
+    if ep is None:
+        ep = state_manager.get_active_episode(user_id=user_id)
+    if not ep:
+        return "/studio?stage=0"
+    saved = getattr(ep, "studio_ui_stage", None)
+    stage = int(saved) if saved is not None else _stage_for_selected_episode(ep)
+    stage = max(0, min(5, stage))
+    url = f"/studio?stage={stage}&episode={ep.id}"
+    if stage == 2 and getattr(ep, "studio_ui_scene", None):
+        url += f"&scene={int(ep.studio_ui_scene)}"
+    return url
 
 
 def _studio_push_url(
@@ -7005,6 +7039,7 @@ def ui_characters_page(
             height_ref=height_ref_status(),
             toast=toast,
             toast_kind=toast_kind or "info",
+            bio_max_chars=BIO_MAX_CHARS,
             **website,
         ),
     )
@@ -7096,6 +7131,8 @@ async def ui_characters_create(
             raise ValueError("Reference portrait image is mandatory.")
         if not audio or not audio.filename:
             raise ValueError("Voice audio sample is mandatory.")
+        if len((description or "").strip()) > BIO_MAX_CHARS:
+            raise ValueError(f"Keep the bio to {BIO_MAX_CHARS} characters or fewer.")
 
         raw_img = await image.read()
         if not raw_img:
@@ -7166,6 +7203,7 @@ async def ui_characters_create(
                 height_ref=height_ref_status(),
                 toast=f"{exc}",
                 toast_kind="error",
+                bio_max_chars=BIO_MAX_CHARS,
             ),
         )
 
@@ -7186,6 +7224,9 @@ async def ui_characters_save(request: Request, char_id: str):
     voice_tone = str(form.get("voice_tone") or "")
     note, kind = "Character saved", "ok"
     try:
+        bio = str(form.get("bio") or "").strip()
+        if len(bio) > BIO_MAX_CHARS:
+            raise ValueError(f"Keep the bio to {BIO_MAX_CHARS} characters or fewer.")
         update_character(
             char_id,
             {
