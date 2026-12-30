@@ -10,6 +10,23 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
 **Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `87ac25d` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
 
+### 2026-12-30 19:08 — Trend Research keeps US topics only
+- Fetched topics now stay US-only. Stories about other countries, including Canada, the UK, Greece, Mozambique, and India culture pieces, are dropped at ingest and again when the board loads.
+- US-framed stories still stay, such as a Florida HOA fight or a Trump headline that also names Cuba. Search queries that were missing a US scope now ask for United States results.
+- Files: `app/trends/filter.py`, `app/trends/research_ui.py`, `app/trends/sources.py`, `app/trends/sources_a.py`, `app/trends/sources_b.py`, `tests/test_trend_virality.py`.
+
+### 2026-12-30 18:47 — Trend Research uses public Reddit headlines
+- Reddit app credentials are no longer required. Direct Reddit JSON and RSS are blocked, so Trend Research reads public Reddit post titles through Google News.
+- Thin Reddit prompts, shopping listicles, sports pregame clips, and heat-only “viral TikTok” titles stay off the Top 10. HOA, Gen Z job-market, workplace, and neighbor stories fill those slots.
+- Extra HOA and fired-after-viral searches were added so social coverage does not depend on a Reddit client id.
+- Files: `app/trends/sources_b.py`, `app/trends/sources.py`, `app/trends/filter.py`, `app/trends/research_ui.py`, `tests/test_trend_virality.py`.
+
+### 2026-12-30 18:28 — Trend Research ranks Crash Out viral topics
+- Top 10 now scores Crash Out fit with feed heat, and drops hard-news strikes, YouTube Shorts/clip titles, sports recaps, and non-US stories such as NHS posts.
+- Duplicate Cuba-style headlines collapse to one story. Empty slots fill with HOA, parenting, workplace, and Gen Z debate topics instead of leftover clipbait.
+- Google Trends keeps up to 20 rows and scores by traffic. YouTube Trending drops videos under 3 minutes. Reddit tries public JSON with upvotes before Google News syndication. Youth feeds keep 8 items, plus a workplace virality query. Know Your Meme keeps a 72-hour window.
+- Files: `app/trends/filter.py`, `app/trends/research_ui.py`, `app/trends/sources.py`, `app/trends/sources_a.py`, `app/trends/sources_b.py`, `tests/test_trend_virality.py`.
+
 ### 2026-12-30 18:12 — Studio nav returns to the last stage and episode
 - Leaving AI Production Studio for Merch Products and coming back opens the same studio stage and episode.
 - The sidebar Studio link now uses the stage and episode last opened, including the script scene on A1.

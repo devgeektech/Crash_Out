@@ -180,7 +180,7 @@ def fetch_google_trends_us() -> List[Dict[str, Any]]:
     rows = _fetch_rss(GOOGLE_TRENDS_RSS)
     out: List[Dict[str, Any]] = []
     rank = 0
-    for row in rows[:5]:
+    for row in rows[:20]:
         title = row.get("title") or ""
         lower_t = title.lower()
         if any(spam in lower_t for spam in GOOGLE_TRENDS_SPAM):
@@ -190,10 +190,12 @@ def fetch_google_trends_us() -> List[Dict[str, Any]]:
         traffic = 0
         desc = row.get("description") or ""
         for token in desc.replace(",", "").split():
-            if token.isdigit():
-                traffic = max(traffic, int(token))
-        # Prefer spikes; keep lower-volume as soft signals
-        score = 92.0 - rank + (15.0 if traffic >= 50000 else 0.0)
+            digits = token.rstrip("+").replace(",", "")
+            if digits.isdigit():
+                traffic = max(traffic, int(digits))
+        # Rank by search heat first, then chart position.
+        traffic_boost = min(30.0, (traffic ** 0.5) / 8.0) if traffic else 0.0
+        score = 78.0 - (rank * 0.6) + traffic_boost
         out.append(
             _item(
                 title=title,
@@ -491,7 +493,7 @@ def collect_layer_a(
 
             for q in (
                 "US inflation housing costs news today",
-                "corporate return to office layoffs news",
+                "corporate return to office layoffs news US",
             ):
                 for rank, row in enumerate(_search_once(q, max_results=5)):
                     title = (row.get("title") or "").strip()
