@@ -8,7 +8,12 @@ Do **not** treat the JD as a delivery checklist — see [PRODUCT.md](PRODUCT.md)
 **Snapshot date:** 2026-12-11  
 **Active branch:** `users/vikas/Agent3_Social`  
 **Merged tips:** `master` / `dev` @ `c9c6988` / `583eafb`  
-**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `87ac25d` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+**Live:** host `crashout.service` (venv + uvicorn `:8000`) @ git `d69ce1c` — **no Docker**; Postgres 18 + pgvector on host; Temporal empty → in-process fallback
+
+### 2026-12-30 19:14 — Pulled master on live
+- Updated live from `87ac25d` to `d69ce1c`. The transparent portrait patches on live were stashed as `pre-pull-master-20261230_134401`.
+- Applied migrations 012 to 017 and restarted `crashout.service`. Login and the public characters API returned 200.
+- Backup: `/home/ubuntu/deploy-backups/20261230_134401_pull_master/`.
 
 ### 2026-12-30 19:08 — Trend Research keeps US topics only
 - Fetched topics now stay US-only. Stories about other countries, including Canada, the UK, Greece, Mozambique, and India culture pieces, are dropped at ingest and again when the board loads.
